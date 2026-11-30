@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LENOIR · Control de Vehículos</title>
+<meta name="description" content="Seguimiento de vehículos por placa y OT, semáforo de entregas, llegadas y salidas, y ronda diaria de Lenoir Automotriz.">
+<meta name="theme-color" content="#050607">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="LENOIR">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;500&family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: taller ordenado, directo; pizarra de control de patio
+   COLOUR and TYPE: celeste, negro y blanco (pedido de Lenoir); el semáforo solo para el estado. Montserrat (logo) + Barlow
+   LAYOUT: PC = menú lateral + tabla ordenable + ficha lateral · tablet = riel de íconos · celular = menú abajo y tarjetas */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#07090b);--panel:light-dark(#f4f8fb,#11161b);--line:light-dark(#dde6ee,#232c35);
+--ink:light-dark(#0a0a0a,#f2f6f9);--mute:light-dark(#53606b,#9aa7b2);--cel:#29abe2;--celD:light-dark(#0b7fb3,#5cc8f2);--celS:light-dark(#e3f4fc,#0d2633);
+--side:#050607;--navh:0px;
+--verde:#2e9e4f;--amar:#f2c200;--nara:#ff6d01;--rojo:#d50000;--para:#6a1b9a;--entr:#29abe2;--rev:#8a96a0}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.cond{font-family:"Barlow Condensed",Barlow,sans-serif;letter-spacing:.2px}
+h1{font-size:34px;line-height:1.05;margin:0}h2{font-size:24px;margin:0 0 10px}h3{font-size:18px;margin:0 0 8px}
+.app{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
+
+/* menú */
+nav.side{background:var(--side);color:#fff;padding:18px 12px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:4px;z-index:15}
+.brand{padding:6px 8px 18px;color:#fff}.brand .wordmark{width:100%;max-width:190px;height:auto;display:block}.brand .mk{display:none;width:40px;height:34px}
+.navl{display:flex;flex-direction:column;gap:3px;overflow:auto}
+.navl a{color:#cfe9f6;text-decoration:none;padding:9px 12px;border-radius:9px;font-weight:600;display:flex;gap:11px;align-items:center;min-height:44px}
+.navl a svg{width:21px;height:21px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.navl a span.l{flex:1}
+.navl a:hover{background:#12202a}.navl a.on{background:var(--cel);color:#000}
+.cnt{background:#d50000;color:#fff;border-radius:10px;padding:0 7px;font-size:12px;font-weight:700;line-height:18px}
+.cnt.blue{background:var(--cel);color:#000}.navl a.on .cnt{background:#000;color:#fff}
+.who{margin-top:auto;font-size:13px;color:#9fb6c3;padding:10px;border-top:1px solid #1b2730}
+.who b{color:#fff}.who a{color:#9fd8f3}.who .rl,.who #bOut{display:block}
+.install a{background:var(--cel);color:#000;justify-content:center;display:flex;border-radius:9px;padding:10px;font-weight:700;text-decoration:none;margin-top:6px}
+
+main{padding:22px clamp(14px,3vw,36px) 60px}
+.top{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between;margin-bottom:16px}
+.sub{color:var(--mute);margin-top:4px}
+.btn{font:600 15px Barlow;border:1.5px solid var(--ink);background:var(--bg);color:var(--ink);padding:9px 14px;border-radius:9px;cursor:pointer;min-height:44px}
+.btn.p{background:var(--cel);border-color:var(--cel);color:#000}.btn.k{background:var(--ink);color:var(--bg)}.btn.s{min-height:34px;padding:4px 10px;font-size:13.5px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible,th:focus-visible{outline:3px solid var(--cel);outline-offset:2px}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 14px;align-items:center}
+input,select,textarea{font:16px Barlow;padding:9px 10px;border:1.5px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);min-height:44px}
+input[type=checkbox]{min-height:auto;width:20px;height:20px;accent-color:var(--cel)}
+textarea{width:100%;min-height:70px}
+.filters input[type=search]{flex:1 1 220px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.kpi{background:var(--panel);border-radius:12px;padding:12px 14px;border-left:6px solid var(--k,var(--cel))}
+.kpi[data-al],.kpi[data-go]{cursor:pointer}
+.kpi b{display:block;font:800 clamp(28px,4vw,38px)/1 "Barlow Condensed"}.kpi span{color:var(--mute);font-size:13px;font-weight:600}
+.kpi small{display:block;color:var(--mute);font-size:12px}
+/* franja de carros (por placa) */
+.carros{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:0 0 12px;background:var(--side);color:#fff;border-radius:14px;padding:14px}
+.carros div{padding:2px 8px;border-left:3px solid var(--cel)}
+.carros b{display:block;font:800 34px/1 "Barlow Condensed"}.carros span{font-size:13px;color:#bfe6f7;font-weight:600}.carros small{display:block;color:#8fa6b3;font-size:12px}
+.carros [data-go]{cursor:pointer}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mute);margin:6px 0 12px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{font:700 13px "Barlow Condensed";text-align:left;padding:8px;background:var(--side);color:#fff;position:sticky;top:0;white-space:nowrap}
+th[data-s]{cursor:pointer;user-select:none}th[data-s]:hover{color:var(--cel)}th .ar{color:var(--cel);margin-left:3px}
+td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+tr.row{cursor:pointer}tr.row:hover td{background:var(--celS)}
+td.n{text-align:right;white-space:nowrap}td.nw{white-space:nowrap}
+.bar{width:6px;padding:0}
+.pill{display:inline-block;padding:2px 8px;border-radius:12px;font:700 12px Barlow;white-space:nowrap;color:#fff}
+.tag{display:inline-block;padding:0 6px;border-radius:5px;font:700 11px Barlow;background:var(--celS);color:var(--celD);border:1px solid var(--cel);vertical-align:1px;margin-left:4px;white-space:nowrap}
+.tag.w{background:light-dark(#fff4e5,#2a1b08);color:var(--nara);border-color:var(--nara)}
+.al{display:inline-flex;align-items:center;gap:6px;font-weight:700;white-space:nowrap}.al i{width:12px;height:12px;border-radius:50%}
+.motivo{font-size:12.5px;color:var(--mute)}
+.empty{padding:30px;text-align:center;color:var(--mute);background:var(--panel);border-radius:12px}
+.note{background:var(--celS);border-left:4px solid var(--cel);padding:10px 12px;border-radius:8px;font-size:14px;margin:10px 0}
+.warn{background:light-dark(#fff4e5,#2a1b08);border-left-color:var(--nara)}
+.ok{background:light-dark(#e8f6ec,#0c2414);border-left-color:var(--verde)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+.card{background:var(--panel);border-radius:14px;padding:16px}
+.hb{display:grid;grid-template-columns:minmax(90px,170px) minmax(0,1fr) 54px;gap:8px;align-items:center;font-size:13.5px;margin:5px 0}
+.hb .t{height:16px;background:var(--line);border-radius:4px;overflow:hidden;display:flex}.hb .t i{display:block;height:100%}
+.hb .v{text-align:right;font-weight:700}
+/* gráfico de llegadas/salidas */
+.cols{display:flex;align-items:flex-end;gap:4px;height:150px;padding-top:8px;border-bottom:1px solid var(--line)}
+.cols .c{flex:1;display:flex;gap:2px;align-items:flex-end;height:100%;position:relative}
+.cols .c i{flex:1;display:block;border-radius:3px 3px 0 0;min-height:2px}
+.cols .c b{position:absolute;top:-2px;left:0;right:0;text-align:center;font-size:11px;color:var(--mute)}
+.colx{display:flex;gap:4px;font-size:11px;color:var(--mute)}.colx span{flex:1;text-align:center}
+
+/* ficha lateral */
+.drawer{position:fixed;top:0;right:0;bottom:0;left:232px;background:var(--bg);display:none;z-index:30}
+.drawer.on{display:block}
+.drawer .in{position:absolute;inset:0;background:var(--bg);overflow:auto;padding:0 clamp(16px,3vw,36px) 36px;box-shadow:inset 1px 0 0 var(--line)}
+.dhead{position:sticky;top:0;background:var(--bg);padding:16px 0 10px;z-index:2;border-bottom:1px solid var(--line);margin-bottom:8px}
+.fx{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp{flex:1}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 14px;margin:12px 0}
+.facts div span{display:block;font-size:12px;color:var(--mute);font-weight:600}
+.facts div b{font-weight:600}
+form.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:8px 0}
+form.f label{display:flex;flex-direction:column;gap:3px;font-size:13px;font-weight:600;color:var(--mute)}
+form.f label.ck{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:14px}
+form.f .w{grid-column:1/-1}
+details.sec{border-top:1px solid var(--line);padding:4px 0}
+details.sec>summary{font:700 19px "Barlow Condensed";cursor:pointer;padding:10px 0;list-style:none;display:flex;gap:8px;align-items:center}
+details.sec>summary::before{content:"›";color:var(--cel);font-size:22px;transition:transform .15s}details.sec[open]>summary::before{transform:rotate(90deg)}
+.tl{border-left:3px solid var(--cel);padding-left:14px;margin:8px 0}
+.tl div{margin-bottom:10px;font-size:14px}.tl small{color:var(--mute)}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}.thumbs img{width:92px;height:92px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:zoom-in}
+.toast{position:fixed;bottom:calc(18px + var(--navh));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:9px;z-index:60;display:none;max-width:90vw}
+.ronda th{background:#000;font-size:12px}.ronda td{font-size:13px;padding:5px 6px}
+.hide{display:none!important}
+
+/* tarjetas (chofer, trabajador, buscar) */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.vc{background:var(--panel);border-radius:14px;padding:12px 14px;border-left:6px solid var(--k,var(--cel))}
+.vc h3{margin:0;font-size:22px}.vc .r{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;margin-top:4px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:0;border:2px solid var(--ink);border-radius:12px;overflow:hidden}
+.seg button{font:800 20px "Barlow Condensed";padding:14px;border:0;background:var(--bg);color:var(--ink);cursor:pointer;min-height:56px}
+.seg button.on{background:var(--ink);color:var(--bg)}
+.seg button.on[data-tipo=LLEGADA]{background:var(--cel);color:#000}
+.big{font:700 28px "Barlow Condensed";letter-spacing:2px;text-transform:uppercase;text-align:center;width:100%;min-height:60px}
+.sugg{display:grid;gap:6px;margin-top:6px}.sugg button{text-align:left;font:15px Barlow;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);cursor:pointer}
+.chofer{max-width:560px}
+.chofer .stp{font:700 13px Barlow;color:var(--mute);margin:16px 0 6px;text-transform:uppercase;letter-spacing:.5px}
+.foto-in{display:flex;align-items:center;justify-content:center;gap:10px;border:2px dashed var(--cel);border-radius:12px;padding:18px;cursor:pointer;font-weight:700;color:var(--celD);background:var(--celS)}
+.foto-in input{display:none}
+.zoom{position:fixed;inset:0;background:rgba(0,0,0,.9);z-index:70;display:none;place-items:center;padding:16px}.zoom.on{display:grid}.zoom img{max-width:100%;max-height:100%;border-radius:8px}
+
+/* acceso */
+.wordmark text{font-family:Montserrat,Barlow,sans-serif}
+.auth{min-height:100vh;display:grid;place-items:center;background:#d6f1fd;color:#0a0a0a;padding:24px}
+.auth .box{width:min(420px,100%)}
+.auth .wm{color:#0a0a0a;margin:0 auto 6px;max-width:300px;display:block}.auth .tag2{text-align:center;color:#2d3a44;margin:0 0 22px;font-size:16px}
+.auth form,.auth .pendbox{background:#fff;border-radius:14px;padding:22px;display:grid;gap:12px;box-shadow:0 10px 30px rgba(10,60,90,.12)}
+.auth label{display:grid;gap:4px;font-size:13px;font-weight:600;color:#53606b}
+.auth input{background:#fff;color:#0a0a0a;border-color:#c9dbe6}
+.auth h2{margin:0;color:#0a0a0a}
+.auth .links{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:14px}
+.auth .links a{color:#0b7fb3;font-weight:600}
+.auth .btn{background:#fff;color:#0a0a0a;border-color:#0a0a0a}.auth .btn.p{background:#0a0a0a;color:#fff;border-color:#0a0a0a}
+#authMsg{margin-top:12px;text-align:center;font-size:14px;color:#0a0a0a;min-height:20px}
+#iosTip{font-size:13px;background:#fff;color:#0a0a0a;border-radius:10px;padding:10px;margin-top:8px}
+
+/* ---------- TABLET: riel de íconos ---------- */
+@media (max-width:1099px) and (min-width:760px){
+  .app{grid-template-columns:84px minmax(0,1fr)}
+  nav.side{padding:14px 6px;align-items:stretch}
+  .brand{padding:2px 0 12px;display:grid;place-items:center}.brand .wordmark{display:none}.brand .mk{display:block}
+  .navl a{flex-direction:column;gap:2px;padding:8px 2px;font-size:11px;line-height:1.15;text-align:center;position:relative}
+  .navl a span.l{flex:none}.navl a .cnt{position:absolute;top:3px;right:8px;font-size:10px;padding:0 5px;line-height:15px}
+  .who{font-size:11px;padding:8px 2px;text-align:center;word-break:break-word}.who .rl{display:none}
+  .install a{font-size:11px;padding:8px 2px}
+  .drawer{left:84px}
+}
+/* ---------- CELULAR: barra arriba, menú abajo, tarjetas ---------- */
+@media (max-width:759px){
+  :root{--navh:66px}
+  .app{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+  nav.side{position:sticky;top:0;height:auto;flex-direction:row;align-items:center;padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top))}
+  .brand{padding:0;width:118px}
+  .who{margin:0 0 0 auto;padding:0;border:0;text-align:right;font-size:12px;line-height:1.3}.who .rl{display:block}
+  .install{display:none}
+  .navl{position:fixed;left:0;right:0;bottom:0;flex-direction:row;gap:0;background:var(--side);border-top:1px solid #1b2730;padding:4px 4px max(4px,env(safe-area-inset-bottom));overflow-x:auto;scrollbar-width:none;z-index:25}
+  .navl::-webkit-scrollbar{display:none}
+  .navl a{flex:1 0 68px;flex-direction:column;gap:1px;padding:6px 2px;font-size:11px;line-height:1.1;text-align:center;border-radius:10px;position:relative;min-height:56px;justify-content:center}
+  .navl a span.l{flex:none}.navl a .cnt{position:absolute;top:2px;right:10px;font-size:10px;padding:0 5px;line-height:15px}
+  main{padding:14px 12px calc(var(--navh) + 30px)}
+  h1{font-size:27px}
+  .top .fx{width:100%}.top .fx .btn{flex:1}
+  .filters select,.filters label{flex:1 1 45%}
+  .kpi{padding:8px 10px}.kpi b{font-size:26px}
+  .carros{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 4px;padding:10px 8px}.carros b{font-size:24px}.carros span{font-size:11.5px;line-height:1.2;display:block}.carros small{display:none}.carros div{padding:0 6px}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+    /* tablero como tarjetas */
+  .tbl thead{display:none}.tbwrap{border:0}
+  .tbl,.tbl tbody{display:block}
+  .tbl tr.row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"pl di" "et fg" "al al";gap:4px 10px;padding:12px 12px 12px 18px;border:1px solid var(--line);border-radius:14px;margin-bottom:10px;position:relative;background:var(--bg)}
+  .tbl td:not(.bar){border:0;padding:0;background:none!important}
+  .tbl td.bar{border:0;padding:0;position:absolute;left:0;top:0;bottom:0;width:7px;border-radius:14px 0 0 14px}
+  .tbl .c-pl{grid-area:pl}.tbl .c-pl b{font-size:19px}.tbl .c-di{grid-area:di;font-weight:700;text-align:right}
+  .tbl .c-et{grid-area:et}.tbl .c-fg{grid-area:fg;text-align:right}.tbl .c-fg::before{content:"Entrega ";color:var(--mute);font-size:12px}
+  .tbl .c-al{grid-area:al;border-top:1px dashed var(--line)!important;padding-top:6px}
+  .tbl .c-ot,.tbl .c-x{display:none}
+  .tbl tr:not(.row) td{display:block}
+  body .hero{padding:12px;margin-left:-2px;margin-right:-2px}body .hero .tot b{font-size:34px}
+  body .hero .chipsal{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;width:100%;padding-bottom:2px}body .hero .chipsal::-webkit-scrollbar{display:none}
+  body .chipal{flex:none;padding:5px 10px;font-size:13px;min-height:38px}
+  body .modal{place-items:end stretch;padding:0}body .modal .box,body .modal .box.wide{width:100%;border-radius:18px 18px 0 0;max-height:88vh}
+  body .mgridf{grid-template-columns:1fr 1fr}
+  .segm{margin-left:0;width:100%}.segm button{flex:1;justify-content:center;padding:9px 6px;font-size:14px;gap:5px}#v-liq #bLqXls,#v-asig #bAsXls{display:none}.daynav{width:100%}.daynav input{flex:1}
+  #v-meta .top .fx .btn,#v-asig .top .fx .btn,#v-liq .top .fx .btn{flex:1 1 40%;font-size:14px;padding:8px 10px}
+  #v-mov .top .fx .btn{flex:1 1 0;font-size:14px;padding:8px 10px}#v-mov #bMreg{flex-basis:100%;order:-1}
+  #v-tablero .top .fx .btn{flex:1 1 0;font-size:14px;padding:8px 10px}#v-tablero #bXls{display:none}
+  /* otras tablas: filas apiladas */
+  .stack thead{display:none}.stack,.stack tbody{display:block}.stack tr{display:grid;padding:10px 4px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:2px 0 2px 8.2em;text-align:start}.stack td::before{content:attr(data-l);float:left;width:7.8em;margin-left:-8.2em;font-weight:600;color:var(--mute);font-size:13px}.stack td:empty,.stack td.bar{display:none}
+  .drawer{left:0;z-index:40}body .drawer .in{padding-bottom:30px}
+  .hb{grid-template-columns:minmax(80px,120px) minmax(0,1fr) 50px}
+}
+@media(prefers-reduced-motion:no-preference){.drawer .in{animation:fade .15s ease-out}@keyframes fade{from{opacity:.4}}.modal .box{animation:pop .16s ease-out}@keyframes pop{from{transform:translateY(12px) scale(.98);opacity:.5}}}
+.erp{margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--card,transparent)}.erph{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline;margin-bottom:6px}.erpb{border-left:4px solid var(--k);padding:4px 0 4px 10px;margin:8px 0}.erpt{display:flex;justify-content:space-between;gap:8px}.erpt b{color:var(--k)}.erpt span{font-weight:700}.erpb ul{margin:4px 0 0;padding-left:18px}.erpb li{margin:2px 0;line-height:1.35}.erpm summary{cursor:pointer;color:var(--celD);font-weight:600;margin-top:6px}.note.ok{border-left-color:var(--verde)}.erpsteps{margin:0 0 12px;padding-left:20px;line-height:1.6}.erpup{display:inline-flex;margin-bottom:8px}
+.foto-dos{display:grid;grid-template-columns:1fr 1fr;gap:8px}.foto-dos .foto-in{margin:0}
+@media print{nav.side,.filters,.btn{display:none!important}.app{display:block}}
+body{padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+#nl-badge-frame{bottom:calc(var(--navh) + 10px)!important}
+/* tablero */
+.hero{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;background:var(--panel);border-radius:16px;padding:14px 18px;margin-bottom:14px}
+.hero .tot{display:flex;align-items:baseline;gap:8px;margin-right:8px}.hero .tot b{font:800 40px/1 "Barlow Condensed"}.hero .tot span{color:var(--mute);font-weight:600}
+.hero .chipsal{display:flex;flex-wrap:wrap;gap:8px}
+.chipal{display:inline-flex;align-items:center;gap:8px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:22px;padding:6px 12px;font:600 14px Barlow;cursor:pointer;min-height:40px}
+.chipal i{width:11px;height:11px;border-radius:50%}.chipal b{font:800 18px "Barlow Condensed"}
+.chipal.on{border-color:var(--ink);background:var(--ink);color:var(--bg)}.chipal.zero{opacity:.45}
+.tbbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}.tbbar input[type=search]{flex:1 1 260px}
+.sw{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;cursor:pointer}
+.fchips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}.fchips:empty{display:none}
+.fchip{display:inline-flex;align-items:center;gap:6px;background:var(--celS);color:var(--celD);border:1px solid var(--cel);border-radius:16px;padding:3px 6px 3px 10px;font-size:13px;font-weight:600}
+.fchip button{border:0;background:none;color:inherit;font-size:16px;line-height:1;cursor:pointer;padding:2px 4px;border-radius:8px;min-height:24px}
+.tbwrap{border:1px solid var(--line);border-radius:12px}
+.tbl th{background:var(--panel);color:var(--mute);border-bottom:1px solid var(--line);font-size:12.5px;letter-spacing:.3px}
+.tbl th[data-s]:hover{color:var(--ink)}
+.tbl td{padding:10px 8px}.tbl .sm{font-size:12.5px;color:var(--mute);margin-top:2px}
+.tbl .c-pl b{font-size:16px}
+.atlist{display:grid;gap:6px;margin-bottom:8px}.atlist button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;padding:10px 12px;font:600 15px Barlow;cursor:pointer;min-height:48px}
+.atlist button i{width:12px;height:12px;border-radius:50%;flex:none}.atlist button span{flex:1}.atlist button b{font:800 20px "Barlow Condensed"}.atlist button.on{border-color:var(--ink);background:var(--celS)}.atlist button.zero{opacity:.5}
+.solrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line)}.solrow .sp{min-width:240px}
+.daynav{display:flex;gap:6px;align-items:center}.daynav .btn{min-width:44px;padding:8px 12px}
+.segm{display:inline-flex;border:1.5px solid var(--line);border-radius:12px;overflow:hidden;margin-left:auto}
+.segm button{border:0;background:var(--bg);color:var(--ink);font:600 15px Barlow;padding:9px 16px;cursor:pointer;min-height:44px;display:flex;gap:8px;align-items:center}
+.segm button b{font:800 18px "Barlow Condensed"}.segm button.on{background:var(--ink);color:var(--bg)}.segm button.on[data-mvt=LLEGADA]{background:var(--cel);color:#000}
+.chipal.info{cursor:default}
+#mvTable th:nth-child(5),#mvTable td.c-di{text-align:center}
+@media (min-width:760px){#rpTable th:nth-child(n+5):nth-child(-n+8),#rpTable td:nth-child(n+5):nth-child(-n+8){text-align:center!important}#rpTable td{vertical-align:middle}#lqTable th:nth-child(n+3):nth-child(-n+8),#lqTable td:nth-child(n+3):nth-child(-n+8){text-align:center!important}#lqTable td{vertical-align:middle}#rpTable td.c-al .tag{display:block;margin:4px auto 0;width:max-content}}
+.r-mob,.r-pp{display:none}
+@media (max-width:759px){.tbl [data-lbl]::before{content:attr(data-lbl);color:var(--mute);font-size:12px}.r-mob,.r-pp{display:block}}
+.urow{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line)}.urow:last-child{border-bottom:0}
+.urow .av{width:38px;height:38px;border-radius:50%;background:var(--celS);color:var(--celD);display:grid;place-items:center;font:800 16px "Barlow Condensed";flex:none}
+.urow .nm{flex:1 1 200px}.urow select{min-width:190px}.urow .ps{flex:1 1 100%;display:flex;gap:8px;align-items:center;font-size:13px;color:var(--mute);font-weight:600;padding-left:50px}
+.hero .big{display:flex;flex-direction:column;align-items:flex-start;flex:0 0 auto;margin-right:10px}.hero .big span{text-transform:none;letter-spacing:0}.hero .big b{font:800 40px/1 "Barlow Condensed"}.hero .big span{color:var(--mute);font-weight:600;font-size:13px}
+.mini{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:4px;max-width:220px}.mini i{display:block;height:100%;background:var(--cel)}
+/* ventanas */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;z-index:45;place-items:center;padding:16px}.modal.on{display:grid}
+.modal .box{background:var(--bg);border-radius:18px;width:min(620px,100%);max-height:88vh;overflow:auto;padding:0 22px 20px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.modal .box.wide{width:min(860px,100%)}
+.mhead{position:sticky;top:0;background:var(--bg);display:flex;justify-content:space-between;align-items:center;padding:16px 0 10px;margin-bottom:6px;border-bottom:1px solid var(--line);z-index:1}.mhead h2{margin:0}
+.mgridf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px;margin:12px 0}.mgridf label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--mute)}
+.mopts{display:grid;gap:10px;margin:6px 0 16px}
+.mfoot{display:flex;justify-content:space-between;gap:10px;position:sticky;bottom:-20px;background:var(--bg);padding:12px 0 4px;border-top:1px solid var(--line)}
+.leg2{display:grid;gap:8px;font-size:14px}.leg2 div{display:flex;gap:10px;align-items:flex-start}.leg2 i{flex:none;width:14px;height:14px;border-radius:50%;margin-top:3px}
+/* ficha en pestañas */
+.dhead .ftabs{flex-basis:100%}
+.ftabs{display:flex;gap:4px;overflow-x:auto;margin-top:10px;scrollbar-width:none}.ftabs::-webkit-scrollbar{display:none}
+.ftabs button{flex:none;border:0;background:none;font:600 14.5px Barlow;color:var(--mute);padding:8px 12px;border-bottom:3px solid transparent;cursor:pointer;min-height:40px}
+.ftabs button.on{color:var(--ink);border-bottom-color:var(--cel)}
+.fsec{background:var(--panel);border-radius:14px;padding:14px 16px;margin:12px 0}.fsec h3{margin:0 0 6px}
+.fsub{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}
+/* metas */
+.card.meta{border-top:6px solid var(--k)}
+.mbig{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.mbig b{font:800 46px/1 "Barlow Condensed"}.mbig span{color:var(--mute);font-weight:600}.mbig i{font:800 26px "Barlow Condensed";font-style:normal;color:var(--k);margin-left:auto}
+.mbar{position:relative;height:16px;background:var(--line);border-radius:8px;margin:10px 0 14px}.mbar span{display:block;height:100%;background:var(--k);border-radius:8px}.mbar em{position:absolute;top:-4px;bottom:-4px;width:3px;background:var(--ink);border-radius:2px}
+.mgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}.mgrid span{display:block;font-size:12.5px;color:var(--mute);font-weight:600}.mgrid b{font:800 24px/1.1 "Barlow Condensed"}.mgrid small{display:block;font-size:12.5px;color:var(--mute)}
+table.asig th{white-space:normal;text-align:center;font-size:11.5px;line-height:1.15;border:1px solid #1b2730}table.asig td{text-align:right}table.asig td:first-child{text-align:left}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.chipc{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--line);border-radius:20px;padding:4px 10px;font-size:13.5px;cursor:pointer}.chipc input{width:16px;height:16px}.chipc.off{opacity:.55;text-decoration:line-through}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-tablero" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-atencion" viewBox="0 0 24 24"><path d="M12 3 2 20.5h20L12 3z"/><path d="M12 10v4.5M12 17.5v.01"/></symbol>
+  <symbol id="i-mov" viewBox="0 0 24 24"><path d="M3 12h11M10 8l4 4-4 4"/><path d="M18 4h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-2"/></symbol>
+  <symbol id="i-ronda" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.5h6V4M9 10h6M9 14h6M9 18h3"/></symbol>
+  <symbol id="i-repuestos" viewBox="0 0 24 24"><path d="M3 7.5 12 3l9 4.5-9 4.5-9-4.5z"/><path d="M3 7.5v9L12 21l9-4.5v-9M12 12v9"/></symbol>
+  <symbol id="i-dashboard" viewBox="0 0 24 24"><path d="M5 20V11M10.5 20V5M16 20v-6M21 20H3"/></symbol>
+  <symbol id="i-historial" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-config" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+  <symbol id="i-mis" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></symbol>
+  <symbol id="i-buscar" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-meta" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/></symbol>
+  <symbol id="i-asig" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16.5 14.2c2.8.2 4.5 2.2 4.5 5"/></symbol>
+  <symbol id="i-liq" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v.01M18 14.5v.01"/></symbol>
+  <symbol id="i-chofer" viewBox="0 0 24 24"><path d="M3 15l2-6.5h14L21 15v4H3z"/><path d="M5 15h14"/><circle cx="7.5" cy="19" r="1.6"/><circle cx="16.5" cy="19" r="1.6"/></symbol>
+</svg>
+
+<div class="auth" id="auth">
+  <div class="box">
+    <svg class="wordmark wm" viewBox="0 0 252 66" role="img" aria-label="LENOIR Automotriz"><g fill="currentColor"><rect x="2" y="6" width="2.6" height="34"/><rect x="2" y="37.4" width="20" height="2.6"/><rect x="40" y="6" width="22" height="2.6"/><rect x="40" y="21.7" width="22" height="2.6" fill="#29abe2"/><rect x="40" y="37.4" width="22" height="2.6"/><text x="80" y="40" font-size="47" font-weight="300">N</text><text x="133" y="40" font-size="47" font-weight="300">O</text><text x="190" y="40" font-size="47" font-weight="300">I</text><text x="215" y="40" font-size="47" font-weight="300">R</text><text x="2" y="62" font-size="8.5" font-weight="500" textLength="246" lengthAdjust="spacing">AUTOMOTRIZ</text></g></svg>
+    <p class="tag2">Planchado y pintura · Control de vehículos</p>
+    <form id="fLogin"><h2>Iniciar sesión</h2>
+      <label>Correo<input type="email" name="email" autocomplete="email" required></label>
+      <label>Contraseña<input type="password" name="password" autocomplete="current-password" required></label>
+      <button class="btn p">Entrar</button>
+      <div class="links"><a href="#" data-auth="fSignup">Crear cuenta</a><a href="#" data-auth="fForgot">Olvidé mi contraseña</a></div>
+    </form>
+    <form id="fSignup" class="hide"><h2>Crear cuenta</h2>
+      <label>Nombre y apellido<input name="nombre" autocomplete="name" required></label>
+      <label>Correo<input type="email" name="email" autocomplete="email" required></label>
+      <label>Contraseña (mínimo 6 caracteres)<input type="password" name="password" minlength="6" autocomplete="new-password" required></label>
+      <button class="btn p">Crear cuenta</button>
+      <div class="links"><a href="#" data-auth="fLogin">Ya tengo cuenta</a></div>
+    </form>
+    <form id="fForgot" class="hide"><h2>Recuperar contraseña</h2>
+      <label>Correo<input type="email" name="email" autocomplete="email" required></label>
+      <button class="btn p">Enviar enlace</button>
+      <div class="links"><a href="#" data-auth="fLogin">Volver</a></div>
+    </form>
+    <form id="fNewPass" class="hide"><h2>Nueva contraseña</h2>
+      <label>Nueva contraseña<input type="password" name="password" minlength="6" autocomplete="new-password" required></label>
+      <button class="btn p">Guardar contraseña</button>
+    </form>
+    <div id="pend" class="pendbox hide"><h2>Cuenta en espera</h2>
+      <p style="margin:0">Tu cuenta ya existe. Administración de Lenoir debe aprobarla y asignarte un rol para que entres.</p>
+      <button class="btn p" id="bRecheck" type="button">Ya me aprobaron</button><button class="btn" id="bOut2" type="button">Cerrar sesión</button>
+    </div>
+    <div id="authMsg"></div>
+    <div class="install hide" style="text-align:center"><button class="btn" id="bInstall2" type="button">Instalar la app en este equipo</button></div>
+    <div id="iosTip" class="hide">En iPhone o iPad: abre esta página en <b>Safari</b>, toca el botón <b>Compartir</b> (el cuadrado con flecha) y elige <b>Agregar a inicio</b>.</div>
+  </div>
+</div>
+
+<div class="app hide" id="app">
+<nav class="side" id="nav">
+  <div class="brand"><svg class="wordmark" viewBox="0 0 252 66" role="img" aria-label="LENOIR Automotriz"><g fill="currentColor"><rect x="2" y="6" width="2.6" height="34"/><rect x="2" y="37.4" width="20" height="2.6"/><rect x="40" y="6" width="22" height="2.6"/><rect x="40" y="21.7" width="22" height="2.6" fill="#29abe2"/><rect x="40" y="37.4" width="22" height="2.6"/><text x="80" y="40" font-size="47" font-weight="300">N</text><text x="133" y="40" font-size="47" font-weight="300">O</text><text x="190" y="40" font-size="47" font-weight="300">I</text><text x="215" y="40" font-size="47" font-weight="300">R</text><text x="2" y="62" font-size="8.5" font-weight="500" textLength="246" lengthAdjust="spacing">AUTOMOTRIZ</text></g></svg>
+    <svg class="mk" viewBox="0 0 40 34" aria-hidden="true"><rect x="3" y="4" width="2.6" height="26" fill="#fff"/><rect x="3" y="27.4" width="12" height="2.6" fill="#fff"/><rect x="21" y="4" width="16" height="2.6" fill="#fff"/><rect x="21" y="15.7" width="16" height="2.6" fill="#29abe2"/><rect x="21" y="27.4" width="16" height="2.6" fill="#fff"/></svg></div>
+  <div class="navl" id="navl">
+    <a href="#tablero" data-v="tablero"><svg><use href="#i-tablero"/></svg><span class="l">Tablero</span></a>
+    <a href="#atencion" data-v="atencion"><svg><use href="#i-atencion"/></svg><span class="l">Atención</span><span class="cnt" id="cntAt">0</span></a>
+    <a href="#mov" data-v="mov"><svg><use href="#i-mov"/></svg><span class="l">Llegadas y salidas</span></a>
+    <a href="#ronda" data-v="ronda"><svg><use href="#i-ronda"/></svg><span class="l">Ronda</span></a>
+    <a href="#repuestos" data-v="repuestos"><svg><use href="#i-repuestos"/></svg><span class="l">Repuestos</span></a>
+    <a href="#meta" data-v="meta"><svg><use href="#i-meta"/></svg><span class="l">Metas</span></a>
+    <a href="#asig" data-v="asig"><svg><use href="#i-asig"/></svg><span class="l">Asignación</span></a>
+    <a href="#liq" data-v="liq"><svg><use href="#i-liq"/></svg><span class="l">Liquidaciones</span></a>
+    <a href="#dashboard" data-v="dashboard"><svg><use href="#i-dashboard"/></svg><span class="l">Dashboard</span></a>
+    <a href="#historial" data-v="historial"><svg><use href="#i-historial"/></svg><span class="l">Historial</span></a>
+    <a href="#config" data-v="config"><svg><use href="#i-config"/></svg><span class="l">Config.</span><span class="cnt blue hide" id="cntPend">0</span></a>
+    <a href="#chofer" data-v="chofer"><svg><use href="#i-chofer"/></svg><span class="l">Registrar</span></a>
+    <a href="#mis" data-v="mis"><svg><use href="#i-mis"/></svg><span class="l">Mis trabajos</span></a>
+    <a href="#buscar" data-v="buscar"><svg><use href="#i-buscar"/></svg><span class="l">Buscar placa</span></a>
+  </div>
+  <div class="who" id="who"></div>
+  <div class="install hide"><a href="#" id="bInstall">Instalar app</a></div>
+</nav>
+<main id="main">
+  <div class="note warn" id="conn">Cargando…</div>
+
+  <!-- ===== TABLERO ===== -->
+  <section id="v-tablero" class="hide">
+    <div class="top"><div><h1>Tablero</h1><div class="sub" id="tbSub"></div></div>
+      <div class="fx"><button class="btn" id="bResumen" type="button">Resumen del día</button><button class="btn hide" id="bErp" type="button">Cargar ERP</button><button class="btn" id="bXls" type="button">Exportar</button><button class="btn p" id="bNuevo" type="button">+ Registrar vehículo</button></div></div>
+    <div class="hero" id="tbHero"></div>
+    <div class="modal" id="mdErp" role="dialog" aria-modal="true" aria-labelledby="mdErpT"><div class="box">
+      <div class="mhead"><h2 id="mdErpT">Cargar detalle del ERP</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
+      <ol class="erpsteps"><li>En el ERP entra a <b>Taller → 17. Detalle de Ordenes</b>.</li><li>Pon el rango de fechas (por ejemplo, del 1 del mes a hoy) y presiona <b>Buscar</b>.</li><li>Presiona el botón verde de <b>Excel</b> y elige aquí ese archivo.</li></ol>
+      <label class="btn p erpup">Elegir el Excel del ERP<input type="file" id="erpFile" accept=".xlsx,.xls" hidden></label>
+      <p class="motivo">Si una OT ya estaba cargada, se reemplaza con lo nuevo (por ejemplo, cuando hay ampliación). Nada del Excel de la ronda ni de lo registrado en la app se borra.</p>
+      <div id="erpRes"></div></div></div>
+    <div class="tbbar">
+      <input type="search" id="fQ" placeholder="Buscar placa, OT o modelo" aria-label="Buscar">
+      <button class="btn" id="bFil" type="button">Filtros <span class="cnt blue hide" id="fCnt">0</span></button>
+      <label class="sw"><input type="checkbox" id="fGrp"> <span>Agrupar por placa</span></label>
+    </div>
+    <div class="fchips" id="fChips"></div>
+    <div class="scroll tbwrap"><table id="tbTable" class="tbl"><thead id="tbHead"></thead><tbody id="tbBody"></tbody></table></div>
+    <div class="motivo" id="tbMore" style="margin-top:8px"></div>
+
+    <!-- ventana: filtros -->
+    <div class="modal" id="mdFil" role="dialog" aria-modal="true" aria-labelledby="mdFilT"><div class="box">
+      <div class="mhead"><h2 id="mdFilT">Filtros</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
+      <div class="mgridf">
+        <label>Sede<select id="fSede"></select></label>
+        <label>Aseguradora<select id="fCia"></select></label>
+        <label>Etapa<select id="fEtapa"></select></label>
+        <label>Estado general<select id="fEstado"></select></label>
+        <label>Alerta<select id="fAl"></select></label>
+        <span></span>
+        <label>F. GILDE desde<input type="date" id="fD1"></label>
+        <label>F. GILDE hasta<input type="date" id="fD2"></label>
+      </div>
+      <div class="mopts">
+        <label class="sw"><input type="checkbox" id="fEnt"> <span>Incluir entregados</span></label>
+        <label class="sw"><input type="checkbox" id="fCols"> <span>Mostrar sede, aseguradora, planchador y pintor en la tabla</span></label>
+      </div>
+      <div class="mfoot"><button class="btn" type="button" id="bClr">Limpiar filtros</button><button class="btn p" type="button" data-close id="bVer">Ver resultados</button></div>
+    </div></div>
+
+    <!-- ventana: resumen del día -->
+    <div class="modal" id="mdRes" role="dialog" aria-modal="true" aria-labelledby="mdResT"><div class="box wide">
+      <div class="mhead"><h2 id="mdResT">Resumen del día</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
+      <p class="motivo" style="margin-top:0">Carros = placas distintas. Una placa con varias OT cuenta como un carro.</p>
+      <div class="carros" id="tbCarros"></div>
+      <h3>Semáforo</h3>
+      <div class="kpis" id="tbKpis"></div>
+      <h3>¿Qué significa cada color?</h3>
+      <div class="leg2" id="legend"></div>
+    </div></div>
+  </section>
+
+  <section id="v-atencion" class="hide">
+    <div class="top"><div><h1>Requieren atención</h1><div class="sub" id="atSub">Primero lo que ya venció o está en riesgo real.</div></div></div>
+    <div class="hero" id="atHero"></div>
+    <div id="solic"></div>
+    <div class="tbbar">
+      <input type="search" id="atQ" placeholder="Buscar placa, OT o modelo" aria-label="Buscar">
+      <button class="btn" id="bAtMas" type="button">Todos los motivos</button>
+    </div>
+    <div class="fchips" id="atChips"></div>
+    <div class="scroll tbwrap"><table class="tbl" id="atTable"><thead><tr><th class="bar"></th><th>PLACA</th><th>OT</th><th>MOTIVO</th><th>ENTREGA</th><th>DÍAS</th><th>ALERTA</th></tr></thead><tbody id="atBody"></tbody></table></div>
+
+    <div class="modal" id="mdAt" role="dialog" aria-modal="true" aria-labelledby="mdAtT"><div class="box">
+      <div class="mhead"><h2 id="mdAtT">Motivos de atención</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
+      <p class="motivo" style="margin-top:0">Elige un motivo para ver solo esos carros. Un carro puede estar en varios.</p>
+      <div class="atlist" id="atTabs"></div>
+    </div></div>
+    <div class="modal" id="mdSol" role="dialog" aria-modal="true" aria-labelledby="mdSolT"><div class="box wide">
+      <div class="mhead"><h2 id="mdSolT">Solicitudes de cambio de fecha</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
+      <div id="solList"></div>
+    </div></div>
+  </section>
+
+  <!-- ===== LLEGADAS Y SALIDAS ===== -->
+  <section id="v-mov" class="hide">
+    <div class="top"><div><h1>Llegadas y salidas</h1><div class="sub" id="mvSub">Se cuenta por carro (placa), no por OT.</div></div>
+      <div class="fx"><button class="btn" id="bMgraf" type="button">Gráfico 30 días</button><button class="btn" id="bMhist" type="button">Historial diario</button><button class="btn p" id="bMreg" type="button">+ Registrar llegada o salida</button></div></div>
+    <div class="hero" id="mvHero"></div>
+    <div class="tbbar">
+      <div class="daynav"><button class="btn" type="button" id="mPrev" aria-label="Día anterior">‹</button><input type="date" id="mDia" aria-label="Día"><button class="btn" type="button" id="mNext" aria-label="Día siguiente">›</button><button class="btn s" type="button" id="mHoy">Hoy</button></div>
+      <div class="segm" role="tablist" id="mvSeg"></div>
+    </div>
+    <div class="scroll tbwrap"><table class="tbl" id="mvTable"><thead><tr><th class="bar"></th><th>PLACA</th><th>OT</th><th>CHOFER Y ETAPA</th><th>HORA</th><th>ESTADO</th></tr></thead><tbody id="mvBody"></tbody></table></div>
+    <p class="motivo" id="mvNota"></p>
+
+    <div class="modal" id="mdGraf" role="dialog" aria-modal="true" aria-labelledby="mdGrafT"><div class="box wide">
+      <div class="mhead"><h2 id="mdGrafT">Carros por día · últimos 30 días</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
+      <div id="mChart"></div>
+      <div class="legend"><span><i style="background:var(--cel)"></i>Llegaron</span><span><i style="background:var(--ink)"></i>Salieron</span></div>
+    </div></div>
+    <div class="modal" id="mdHist" role="dialog" aria-modal="true" aria-labelledby="mdHistT"><div class="box wide">
+      <div class="mhead"><h2 id="mdHistT">Historial diario fijo</h2><div class="fx"><button class="btn s" type="button" id="bMxls">Exportar Excel</button><button class="btn s" type="button" data-close>Cerrar</button></div></div>
+      <p class="motivo" style="margin-top:0">El conteo de cada día queda guardado y no se puede cambiar.</p>
+      <div class="scroll"><table class="stack"><thead><tr><th>DÍA</th><th>EN TALLER</th><th>OT ABIERTAS</th><th>LLEGARON</th><th>SALIERON</th><th>PLACAS QUE LLEGARON</th><th>PLACAS QUE SALIERON</th></tr></thead><tbody id="mHist"></tbody></table></div>
+    </div></div>
+  </section>
+
+  <section id="v-ronda" class="hide">
+    <div class="top"><div><h1>Ronda diaria</h1><div class="sub" id="rSub">Se arma sola con los datos de la app.</div></div>
+      <div class="fx"><button class="btn" id="bRguard" type="button">Rondas guardadas</button><button class="btn" id="bRxls" type="button">Excel</button><button class="btn p" id="bRpdf" type="button">Descargar PDF</button></div></div>
+    <div id="rVer"></div>
+    <div class="hero" id="rHero"></div>
+    <div class="tbbar">
+      <label class="daynav" style="font-weight:600">Ronda del <input type="date" id="rDia"></label>
+      <button class="btn" id="bRopt" type="button">Sede y fecha <span class="cnt blue hide" id="rCnt">0</span></button>
+    </div>
+    <div class="fchips" id="rChips"></div>
+    <div class="scroll tbwrap"><table class="tbl" id="rTable"><thead><tr><th class="bar"></th><th>PLACA</th><th>OT</th><th>SEDE Y ASESOR</th><th>PLANCHADO · PINTURA</th><th>ETAPA</th><th>FIN TRAB.</th><th>F. GILDE</th><th>SITUACIÓN</th></tr></thead><tbody id="rBody"></tbody></table></div>
+    <p class="motivo">FIN TRAB. = F. PROM TRAB TERM (en el PDF sale como F. SALIDA) · F. GILDE = fecha de entrega (F. PROM SALIDA), igual que en la Hoja 787.</p>
+
+    <div class="modal" id="mdRopt" role="dialog" aria-modal="true" aria-labelledby="mdRoptT"><div class="box">
+      <div class="mhead"><h2 id="mdRoptT">Sede y fecha</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
+      <select id="rTipo" class="hide"><option value="activos">Todos los activos</option><option value="sede">Por sede</option><option value="fecha">Por fecha de salida</option><option value="atrasados">Atrasados</option><option value="atencion">Requieren atención</option></select>
+      <div class="mgridf"><label>Solo una sede<select id="rSede"></select></label><label>Solo los que salen el (F. GILDE)<input type="date" id="rFecha"></label></div>
+      <div class="mfoot"><button class="btn" type="button" id="bRclr">Quitar</button><button class="btn p" type="button" data-close>Ver ronda</button></div>
+    </div></div>
+    <div class="modal" id="mdRguard" role="dialog" aria-modal="true" aria-labelledby="mdRguardT"><div class="box">
+      <div class="mhead"><h2 id="mdRguardT">Rondas guardadas</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
+      <p class="motivo" style="margin-top:0">Cada vez que descargas el PDF, la ronda de ese día queda guardada tal como estaba.</p>
+      <div class="atlist" id="rHistList"></div>
+    </div></div>
+  </section>
+
+  <section id="v-repuestos" class="hide">
+    <div class="top"><div><h1>Repuestos</h1><div class="sub" id="rpSub">Repuestos de los carros que están en el taller, enlazados por placa.</div></div>
+      <div class="fx"><button class="btn" id="bRpInfo" type="button">¿Cómo se calcula?</button></div></div>
+    <div class="hero" id="rpHero"></div>
+    <div class="tbbar">
+      <input type="search" id="rpQ" placeholder="Buscar placa, código o descripción" aria-label="Buscar repuesto">
+      <div class="segm" role="tablist" id="rpSeg"></div>
+      <select id="rpEst" class="hide"><option value="pend">Pendientes</option><option value="">Todos</option><option value="rec">Recibidos</option></select>
+    </div>
+    <div class="fchips" id="rpChips"></div>
+    <div class="scroll tbwrap"><table class="tbl" id="rpTable"><thead><tr><th class="bar"></th><th>PLACA</th><th>OT</th><th>REPUESTO</th><th>CANT.</th><th>LLEGA</th><th>DÍAS</th><th>SEMÁFORO</th><th></th></tr></thead><tbody id="rpBody"></tbody></table></div>
+    <div class="motivo" id="rpMore" style="margin-top:8px"></div>
+    <div class="modal" id="mdRpInfo" role="dialog" aria-modal="true" aria-labelledby="mdRpInfoT"><div class="box">
+      <div class="mhead"><h2 id="mdRpInfoT">¿Cómo se calcula?</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
+      <div class="leg2">
+        <div><i style="background:var(--cel)"></i><span><b>Fecha en que llega:</b> F. INICIO + 35 días (tipo A), 65 días (tipo B) o 185 días (tipo C), igual que en el Excel.</span></div>
+        <div><i style="background:var(--rojo)"></i><span><b>Atrasado:</b> ya pasó la fecha en que debía llegar y no se ha recibido.</span></div>
+        <div><i style="background:var(--nara)"></i><span><b>Se recibe hoy:</b> la fecha esperada es hoy.</span></div>
+        <div><i style="background:var(--verde)"></i><span><b>En fecha:</b> todavía no le toca llegar.</span></div>
+        <div><i style="background:var(--para)"></i><span><b>Llega tarde para la entrega:</b> llegará en o después de la F. GILDE del carro, así que pone en riesgo la entrega.</span></div>
+        <div><i style="background:var(--entr)"></i><span><b>Recibido:</b> está en almacén, entregado, devuelto o ya no se requiere.</span></div>
+      </div>
+    </div></div>
+  </section>
+
+  <!-- ===== METAS ===== -->
+  <section id="v-meta" class="hide">
+    <div class="top"><div><h1>Metas del mes</h1><div class="sub" id="mtSub"></div></div>
+      <div class="fx"><label class="daynav" style="font-weight:600">Mes <input type="month" id="mtMes"></label><button class="btn" id="bMtDia" type="button">Entregas por día</button><button class="btn" id="bMtEdit" type="button">Editar meta</button></div></div>
+    <div class="hero" id="mtHero"></div>
+    <div id="mtBody"></div>
+    <div class="modal" id="mdMtDia" role="dialog" aria-modal="true" aria-labelledby="mdMtDiaT"><div class="box wide">
+      <div class="mhead"><h2 id="mdMtDiaT">Entregas por día</h2><button class="btn s" type="button" data-close>Cerrar</button></div><div id="mtDia"></div></div></div>
+    <div class="modal" id="mdMtEdit" role="dialog" aria-modal="true" aria-labelledby="mdMtEditT"><div class="box">
+      <div class="mhead"><h2 id="mdMtEditT">Editar meta</h2><button class="btn s" type="button" data-close>Cerrar</button></div><div id="mtEdit"></div></div></div>
+  </section>
+
+  <!-- ===== ASIGNACIÓN ===== -->
+  <section id="v-asig" class="hide">
+    <div class="top"><div><h1>Asignación y producción</h1><div class="sub" id="asSub"></div></div>
+      <div class="fx"><label class="daynav" style="font-weight:600">Mes <input type="month" id="asMes"></label><select id="asQ" aria-label="Periodo"><option value="mes">Mes completo</option><option value="1">1ra quincena</option><option value="2">2da quincena</option></select><button class="btn" id="bAsDet" type="button">Asignación detallada</button><button class="btn" id="bAsXls" type="button">Exportar</button></div></div>
+    <div class="hero" id="asHero"></div>
+    <div class="tbbar"><div class="segm" role="tablist" id="asSeg" style="margin-left:0"></div></div>
+    <div class="scroll tbwrap"><table class="tbl" id="asTable"><thead id="asHead"></thead><tbody id="asBody"></tbody></table></div>
+    <p class="motivo">Entregado = carros entregados con F. SALIDA en el periodo. En proceso = carros EN PROCESO con F. GILDE en el periodo (como la hoja PROYECTADO). Horas y paños = lo que se paga.</p>
+    <div class="modal" id="mdAsDet" role="dialog" aria-modal="true" aria-labelledby="mdAsDetT"><div class="box" style="width:min(1200px,100%)">
+      <div class="mhead"><h2 id="mdAsDetT">Asignación detallada</h2><button class="btn s" type="button" data-close>Cerrar</button></div><div id="asDet"></div></div></div>
+  </section>
+
+  <!-- ===== LIQUIDACIONES ===== -->
+  <section id="v-liq" class="hide">
+    <div class="top"><div><h1>Liquidaciones</h1><div class="sub" id="lqSub">Lo que se paga a planchadores y pintores por quincena. Solo administración.</div></div>
+      <div class="fx"><label class="daynav" style="font-weight:600">Mes <input type="month" id="lqMes"></label><select id="lqQ" aria-label="Periodo"><option value="1">1ra quincena</option><option value="2">2da quincena</option><option value="mes">Mes completo</option></select>
+      <button class="btn" id="bLqAj" type="button">Ajustes <span class="cnt blue hide" id="ajCnt">0</span></button><button class="btn" id="bLqTar" type="button">Tarifas y descuento</button><button class="btn" id="bLqHist" type="button">Cerradas</button><button class="btn" id="bLqXls" type="button">Exportar</button></div></div>
+    <div class="hero" id="lqHero"></div>
+    <div id="lqWarn"></div>
+    <div class="scroll tbwrap"><table class="tbl" id="lqTable"><thead><tr><th class="bar"></th><th>CONTRATISTA</th><th>CANTIDAD</th><th>BRUTO</th><th>DESCUENTO</th><th>AJUSTES</th><th>NETO</th><th>ESTADO</th><th></th></tr></thead><tbody id="lqBody"></tbody></table></div>
+    <p class="motivo">Se paga por cada trabajo ENTREGADO con F. SALIDA en el periodo (sin reprocesos ni "sin pago"). Tarifa según el grupo de la sede del carro + IGV. Neto = bruto − descuento + ajustes. Una liquidación CERRADA ya no cambia.</p>
+    <div class="modal" id="mdLqAj" role="dialog" aria-modal="true" aria-labelledby="mdLqAjT"><div class="box wide">
+      <div class="mhead"><h2 id="mdLqAjT">Ajustes (adelantos, descuentos, bonos)</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
+      <form class="f" id="fAj"><label>Contratista<input name="contratista" list="lPersL" required></label><label>Tipo<select name="tipo"><option>ADELANTO</option><option>DESCUENTO</option><option>BONO</option><option>OTRO</option></select></label><label>Monto (S/)<input name="monto" type="number" step="0.01" min="0" required></label><label>Fecha<input name="fecha" type="date"></label><label class="w">Motivo<input name="motivo" required placeholder="Ej. adelanto del 10/11"></label><div class="w"><button class="btn p">Agregar ajuste</button></div></form>
+      <div id="ajList"></div><p class="motivo">ADELANTO y DESCUENTO restan; BONO y OTRO suman. Entran en la próxima liquidación que se cierre de esa persona.</p></div></div>
+    <div class="modal" id="mdLqTar" role="dialog" aria-modal="true" aria-labelledby="mdLqTarT"><div class="box wide">
+      <div class="mhead"><h2 id="mdLqTarT">Tarifas y descuento</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
+      <div class="fx" style="margin:8px 0 14px"><label class="daynav" style="font-weight:600">Descuento % <input type="number" id="lDesc" min="0" max="100" step="0.5" style="width:90px"></label><button class="btn s" id="bDesc" type="button">Guardar descuento</button></div>
+      <h3>Tarifas de pago</h3><div id="tfList"></div>
+      <form class="f" id="fTar" style="margin-top:8px"><label>Grupo<input name="grupo" list="lGrupos" required placeholder="HYUNDAI"></label><label>Tipo<select name="tipo"><option>PLANCHADO</option><option>PINTURA</option><option>MECANICA</option></select></label><label>Tarifa sin IGV<input name="base" type="number" step="0.01" required></label><label>IGV %<input name="igv" type="number" value="18" step="0.5"></label><label>Vigente desde<input name="desde" type="date" required></label><div class="w"><button class="btn p">Guardar tarifa</button></div></form>
+      <p class="motivo">Para cambiar una tarifa, agrega una nueva con la fecha desde la que rige; la anterior queda para los periodos pasados.</p>
+      <h3 style="margin-top:14px">Grupo de tarifa por sede</h3><div id="sgList"></div></div></div>
+    <div class="modal" id="mdLqHist" role="dialog" aria-modal="true" aria-labelledby="mdLqHistT"><div class="box wide">
+      <div class="mhead"><h2 id="mdLqHistT">Liquidaciones cerradas</h2><button class="btn s" type="button" data-close>Cerrar</button></div><div id="lqHist"></div></div></div>
+    <datalist id="lPersL"></datalist><datalist id="lGrupos"><option value="HYUNDAI"><option value="LA MOLINA"></datalist>
+  </section>
+
+  <section id="v-dashboard" class="hide">
+    <div class="top"><div><h1 id="dbTitle">Dashboard gerencial</h1><div class="sub" id="dbSub"></div></div></div>
+    <div class="hero" id="dbHero"></div>
+    <div class="tbbar"><div class="segm" role="tablist" id="dbSeg" style="margin-left:0"></div></div>
+    <div class="grid2" data-dpanel="ent">
+      <div class="card"><h3>Cumplimiento de fecha</h3><div id="dbMes"></div><p class="motivo">A tiempo = salió en o antes de su F. GILDE. Antes de noviembre: datos del Excel; desde noviembre: registros de la app.</p></div>
+      <div class="card"><h3>Entregas programadas (próximos días hábiles)</h3><p class="motivo" style="margin-top:-4px">Barra naranja = carros en riesgo de no salir ese día.</p><div id="dbProx"></div></div>
+      <div class="card"><h3>Carros que llegaron y salieron por mes</h3><div id="dbMov"></div></div>
+    </div>
+    <div class="grid2 hide" data-dpanel="tal">
+      <div class="card"><h3>Cuellos de botella por etapa</h3><div id="dbCuello"></div><p class="motivo">Barra = carros en la etapa; naranja = los que ya pasaron el tiempo estimado en ella.</p></div>
+      <div class="card"><h3>Carros por alerta</h3><div id="dbAl"></div></div>
+      <div class="card"><h3>Carros por sede</h3><div id="dbSede"></div></div>
+      <div class="card"><h3>Carros por aseguradora</h3><div id="dbCia"></div></div>
+    </div>
+    <div class="grid2 hide" data-dpanel="eq">
+      <div class="card"><h3>Carga por planchador (horas en proceso)</h3><div id="dbPl"></div></div>
+      <div class="card"><h3>Carga por pintor (paños en proceso)</h3><div id="dbPt"></div></div>
+      <div class="card"><h3>Reprocesos por falla</h3><div id="dbRepro"></div></div>
+      <div class="card"><h3>Tiempo real por etapa (aprendido de la app)</h3><div id="dbReal"></div></div>
+    </div>
+  </section>
+
+  <section id="v-historial" class="hide">
+    <div class="top"><div><h1>Historial y auditoría</h1><div class="sub" id="hSub">Cada cambio queda registrado con usuario, fecha y hora. Nadie puede editarlo ni borrarlo.</div></div></div>
+    <div class="hero" id="hHero"></div>
+    <div class="tbbar"><input type="search" id="hQ" placeholder="Buscar placa u OT" aria-label="Buscar en el historial">
+      <select id="hTipo" class="hide"><option value="">Todos</option><option value="cambio">Estado / etapa</option><option value="asignacion">Asignaciones</option><option value="fecha">Fechas</option><option value="avance">Avances</option><option value="movimiento">Llegadas y salidas</option><option value="trabajo">Trabajos</option><option value="reproceso">Reprocesos</option><option value="otpc">OT y PC</option><option value="registro">Registros</option><option value="repuesto">Repuestos</option></select></div>
+    <div class="scroll tbwrap"><table class="tbl" id="hTable"><thead><tr><th class="bar"></th><th>PLACA</th><th>FECHA Y HORA</th><th>CAMBIO</th><th>OBSERVACIÓN</th><th>USUARIO</th></tr></thead><tbody id="hBody"></tbody></table></div>
+    <div class="motivo" id="hMore" style="margin-top:8px"></div>
+  </section>
+
+  <section id="v-config" class="hide">
+    <div class="top"><div><h1>Configuración</h1><div class="sub">Usuarios, tiempos de cada etapa, listas y umbrales de alerta. Solo administración puede guardar.</div></div>
+      <div class="fx"><button class="btn" id="bRoles" type="button">¿Qué puede hacer cada rol?</button><button class="btn p" id="bCfgSave" type="button">Guardar configuración</button></div></div>
+    <div class="tbbar"><div class="segm" role="tablist" id="cSeg" style="margin-left:0"></div></div>
+    <div data-cpanel="usu" class="card"><p class="motivo" style="margin-top:0">Cada persona crea su cuenta desde la app y entra como PENDIENTE. En "Nombre en el taller" pon cómo aparece en las órdenes (ej. ELOY, EDGAR, JUAN LESCANO): así un TRABAJADOR ve solo sus carros y un CHOFER queda elegido al registrar.</p><div id="cRoles"></div></div>
+    <div data-cpanel="eta" class="card hide"><p class="motivo" style="margin-top:0">"Faltan" = días hábiles que normalmente faltan para la salida cuando el carro está en esa etapa. "Máx. en etapa" = días hábiles que puede quedarse ahí antes de marcarse como estancado.</p>
+      <div class="scroll"><table><thead><tr><th>ETAPA</th><th>GRUPO</th><th>FALTAN (DÍAS)</th><th>MÁX. EN ETAPA</th><th>ÁREA RESPONSABLE</th></tr></thead><tbody id="cEt"></tbody></table></div></div>
+    <div data-cpanel="lis" class="card hide"><div id="catBody"></div></div>
+    <div data-cpanel="umb" class="card hide">
+      <form class="f" onsubmit="return false"><label>Días hábiles sin actualizar para alertar<input type="number" min="1" id="cSinAct"></label>
+      <label class="w">Feriados (AAAA-MM-DD, separados por coma)<input id="cFer"></label></form>
+      <p class="motivo">Días hábiles = lunes a sábado (como la fórmula del desfase AGP del Excel), sin feriados.</p></div>
+    <div class="modal" id="mdRoles" role="dialog" aria-modal="true" aria-labelledby="mdRolesT"><div class="box">
+      <div class="mhead"><h2 id="mdRolesT">¿Qué puede hacer cada rol?</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
+      <div class="leg2">
+        <div><i style="background:var(--cel)"></i><span><b>DEVELOPER:</b> todo, incluida la configuración técnica.</span></div>
+        <div><i style="background:var(--ink)"></i><span><b>ADMINISTRADOR:</b> todo; es el único que ve montos, liquidaciones y cambia fechas programadas.</span></div>
+        <div><i style="background:var(--verde)"></i><span><b>SUPERVISOR y CONTROL DE CALIDAD:</b> editan estado, etapa, asignaciones, trabajos, reprocesos, llegadas y salidas. Piden el cambio de fecha a administración.</span></div>
+        <div><i style="background:var(--amar)"></i><span><b>TRABAJADOR:</b> ve solo sus propios carros con sus horas o paños y busca placas. No edita.</span></div>
+        <div><i style="background:var(--nara)"></i><span><b>CHOFER:</b> registra llegadas y salidas con fotos y busca placas.</span></div>
+        <div><i style="background:var(--rev)"></i><span><b>INACTIVO:</b> sin acceso.</span></div>
+      </div>
+    </div></div>
+  </section>
+
+  <!-- ===== CHOFER ===== -->
+  <section id="v-chofer" class="hide">
+    <div class="chofer" id="chWrap"></div>
+  </section>
+
+  <!-- ===== TRABAJADOR ===== -->
+  <section id="v-mis" class="hide">
+    <div class="top"><div><h1>Mis trabajos</h1><div class="sub" id="misSub">Los carros donde estás asignado, con tus horas o paños.</div></div><button class="btn" id="bMisRef">Actualizar</button></div>
+    <div class="kpis" id="misKpis"></div>
+    <div class="filters"><input type="search" id="misQ" placeholder="Buscar placa u OT"><label class="fx" style="font-size:14px"><input type="checkbox" id="misEnt"> Ver también los entregados</label></div>
+    <div class="cards" id="misList"></div>
+  </section>
+
+  <section id="v-buscar" class="hide">
+    <div class="top"><div><h1>Buscar placa</h1><div class="sub">Mira en qué etapa está un carro del taller.</div></div></div>
+    <input type="search" class="big" id="bqQ" placeholder="ABC-123" autocomplete="off" autocapitalize="characters">
+    <div class="cards" id="bqList" style="margin-top:12px"></div>
+  </section>
+</main>
+</div>
+
+<div class="drawer" id="dr"><div class="in" id="drIn"></div></div>
+<div class="zoom" id="zoom"><img alt="Foto del vehículo" id="zoomImg"></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.3"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

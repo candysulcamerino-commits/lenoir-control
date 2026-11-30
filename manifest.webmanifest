@@ -1,0 +1,17 @@
+{
+  "name": "LENOIR · Control de Vehículos",
+  "short_name": "LENOIR",
+  "description": "Seguimiento de vehículos por placa y OT, semáforo de entregas y ronda diaria de Lenoir Automotriz.",
+  "lang": "es-PE",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#050607",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

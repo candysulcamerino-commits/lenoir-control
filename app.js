@@ -1,0 +1,1344 @@
+// =============================================================
+//  LENOIR · Sistema de Control de Vehículos (PWA) · versión 4
+//  Datos: Supabase (PostgreSQL) en tiempo real
+// =============================================================
+(() => {
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm = p => String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const toast = m => { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 4000); };
+const camel = k => k.replace(/_([a-z])/g, (m, c) => c.toUpperCase());
+const snake = k => k.replace(/[A-Z]/g, m => '_' + m.toLowerCase());
+const fromRow = r => { const o = {}; for (const k in r) o[camel(k)] = r[k]; o._id = r.id; return o; };
+const toRow = o => { const r = {}; for (const k in o) if (k !== '_id') r[snake(k)] = o[k]; return r; };
+
+/* ---------- conexión ---------- */
+const CFG = window.LENOIR_CONFIG || {};
+const cfgOk = /^https:\/\//.test(CFG.url || '') && CFG.anonKey && !/^PEGA/.test(CFG.anonKey);
+const sb = cfgOk && window.supabase ? window.supabase.createClient(CFG.url, CFG.anonKey) : null;
+async function q(p) { const { data, error } = await p; if (error) throw error; return data; }
+async function fetchAll(t, f, key) { let out = [], from = 0; for (;;) { let b = sb.from(t).select('*'); if (f) b = f(b); const d = await q(b.order(key || 'id').range(from, from + 999)); out = out.concat(d); if (d.length < 1000) break; from += 1000; } return out; }
+const soft = p => p.catch(() => []); // tablas de la etapa 4: si aún no existen, la app sigue funcionando
+
+/* ---------- catálogos ---------- */
+const NIV = {roja:{c:'var(--rojo)',t:'Atrasado',r:6},naranja:{c:'var(--nara)',t:'Riesgo de retraso',r:5},paralizado:{c:'var(--para)',t:'Paralizado',r:4},amarilla:{c:'var(--amar)',t:'Próximo a vencer',r:3},revisar:{c:'var(--rev)',t:'Requiere revisión',r:2},verde:{c:'var(--verde)',t:'Dentro de fecha',r:1},entregado:{c:'var(--entr)',t:'Entregado',r:0}};
+const ESTC = {'ENTREGADO':'#274e13','EN PROCESO':'#ff6d01','PENDIENTE':'#cc0000','PARALIZADO':'#990000','AVANCE':'#0000ff','RECHAZADO':'#b8860b','DEVOLUCION':'#9a8600','PERDIDA':'#9a8600','FUERA DE TALLER':'#555','EN COCHERA':'#555','SIN PC':'#555'};
+const ESTADOS = ['EN PROCESO','AVANCE','PENDIENTE','PARALIZADO','EN COCHERA','SIN PC','ENTREGADO','RECHAZADO','PERDIDA','DEVOLUCION','FUERA DE TALLER'];
+const CERR = ['ENTREGADO','RECHAZADO','PERDIDA','DEVOLUCION','FUERA DE TALLER'];
+const ED = {est:1,et:1,asig:1,reg:1,rep:1,mov:1,trab:1,repro:1,otpc:1};
+const ROLES = {DEVELOPER:Object.assign({fecha:1,cfg:1,money:1,dev:1}, ED), ADMINISTRADOR:Object.assign({fecha:1,cfg:1,money:1}, ED), SUPERVISOR:ED, 'CONTROL DE CALIDAD':ED, TRABAJADOR:{mis:1}, CHOFER:{chofer:1}};
+const ROL_LIST = ['PENDIENTE','DEVELOPER','ADMINISTRADOR','SUPERVISOR','CONTROL DE CALIDAD','TRABAJADOR','CHOFER','INACTIVO'];
+const VIEWS_ED = ['tablero','atencion','mov','ronda','repuestos','meta','asig','dashboard','historial','config'];
+const viewsOf = r => viewsOf0(r).filter(v => v !== 'config' || r === 'DEVELOPER');
+const viewsOf0 = r => ROLES[r] && ROLES[r].money ? VIEWS_ED.slice(0, 7).concat(['liq'], VIEWS_ED.slice(7)) : ROLES[r] && ROLES[r].est ? VIEWS_ED : r === 'TRABAJADOR' ? ['mis','buscar'] : r === 'CHOFER' ? ['chofer','buscar'] : [];
+const TIPOS_T = ['ORIGINAL','AMPLIACION','INTERNO','RECLAMO','REPROCESO'];
+const RESP_T = ['PLANCHADOR','PINTOR','MECANICO','OTRO'];
+const DEF_ET = [
+['POR ABRIR Y ASIG','inicio',9,1,'ADMINISTRACIÓN'],['SIN PC','inicio',9,2,'ADMINISTRACIÓN'],['POR PRESUPUESTAR','inicio',9,1,'ADMINISTRACIÓN'],['EN PRESUPUESTO','inicio',9,2,'ADMINISTRACIÓN'],['PRESUPUESTADO','inicio',9,2,'ADMINISTRACIÓN'],['ESPERA AMP','inicio',8,3,'ADMINISTRACIÓN'],['ESPERA CONFR','inicio',8,2,'ADMINISTRACIÓN'],['SIN INFO','inicio',9,1,'ADMINISTRACIÓN'],['POR INICIAR','inicio',9,1,'PLANCHADO'],['ESPERA DE RPTS','inicio',8,3,'ALMACÉN / REPUESTOS'],['TRABAJO PENDIENTE','inicio',7,2,'PLANCHADO'],['PLANCHADO','inicio',7,3,'PLANCHADO'],['ESPERA PREPARACION','inicio',6,1,'PINTURA'],
+['PREPARACION','media',5,2,'PINTURA'],['MASILLADO','media',5,1,'PINTURA'],['EN BASE','media',5,1,'PINTURA'],['ESPERA PINTURA','media',5,1,'PINTURA'],['PINTURA','media',4,1,'PINTURA'],['PINTADO','media',4,1,'PINTURA'],['ESPERA MECANICA','media',4,1,'MECÁNICA'],['ESP MECANICA','media',4,1,'MECÁNICA'],['MECANICA','media',4,2,'MECÁNICA'],['TERCERO','media',4,3,'TERCEROS'],['RE-PROCESO','media',3,2,'CONTROL DE CALIDAD'],
+['ESPERA PULIDO','final',2,1,'PULIDO'],['PULIDO','final',2,1,'PULIDO'],['ESPERA ARMADO','final',2,1,'ARMADO'],['ARMADO','final',1,1,'ARMADO'],['ESPERA LAVADO','final',1,1,'PATIO'],['LAVADO','final',1,1,'PATIO'],['ESPERA CC','final',1,1,'CONTROL DE CALIDAD'],['CONTROL DE CALIDAD','final',1,1,'CONTROL DE CALIDAD'],['LISTO PARA ENTREGA','final',0,1,'PATIO'],['ESPERA RECOJO','final',0,2,'ASESOR'],
+['ESPERA GRUA','detenida',null,1,'ADMINISTRACIÓN'],['RECLAMO','detenida',null,2,'ADMINISTRACIÓN'],['INCIDENTE TALLER','detenida',null,1,'ADMINISTRACIÓN'],['EN CARGO','detenida',null,2,'ADMINISTRACIÓN'],['CREDITEX','detenida',null,2,'ADMINISTRACIÓN'],['IMPORT','detenida',null,3,'ALMACÉN / REPUESTOS'],
+['FINALIZADO','cerrada',null,null,'PATIO'],['SALIÓ DE TALLER','cerrada',null,null,'PATIO'],['SN CERRAR ORDEN','cerrada',null,null,'ADMINISTRACIÓN'],['DEVOLUCION','cerrada',null,null,'ADMINISTRACIÓN'],['PERDIDA','cerrada',null,null,'ADMINISTRACIÓN']
+].map(a => ({n:a[0], g:a[1], resta:a[2], max:a[3], area:a[4]}));
+const GR = {inicio:'Inicio', media:'Media', final:'Final', detenida:'Detenida', cerrada:'Cerrada'};
+const REC = ['ENTREGADO','DEVUELTO','EN ALMACÉN','EN ALMACEN','ALMACEN','CAMBIAR','PRESTADO','NO REQUIERE'];
+
+const S = {ord:new Map(), repRows:new Map(), rep:new Map(), hist:[], sol:[], cfg:{etapas:DEF_ET, sinAct:3, feriados:[]}, stats:null, perf:new Map(),
+  trabRows:new Map(), trab:new Map(), montos:new Map(), movs:[], repro:[], cat:{}, catRows:[], conteo:[], mis:[], metas:[], sedeGrupo:[], tarifas:[], ajustes:[], liqs:[], rondas:[], rondaVer:null,
+  me:null, myName:'', persona:'', role:'PENDIENTE', view:'tablero', atTab:'todos', sort:null, ficha:null, fichaHist:[], fichaFotos:null, openSec:new Set(),
+  fDirty:false, movTipo:'LLEGADA', movFiles:[], started:false, loaded:false, channel:null};
+const can = k => !!(ROLES[S.role] || {})[k];
+const isEd = () => can('est');
+/* ---------- fechas y días hábiles (lunes a sábado, sin feriados) ---------- */
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const pd = s => { if (!s) return null; const [y, m, d] = String(s).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); };
+const dOf = ts => ts ? (String(ts).length <= 10 ? String(ts) : ymd(new Date(ts))) : null;
+const hoyS = () => ymd(new Date());
+const fmt = s => { if (!s) return ''; const d = pd(s); return pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + String(d.getFullYear()).slice(2); };
+const fmtTs = s => { if (!s) return ''; const d = new Date(s); return pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const esHab = d => d.getDay() !== 0 && !(S.cfg.feriados || []).includes(ymd(d));
+function hab(a, b) { const A = pd(a), B = pd(b); if (!A || !B) return null; if (B < A) return -hab(b, a); let n = 0; const d = new Date(A); while (d < B) { d.setDate(d.getDate() + 1); if (esHab(d)) n++; } return n; }
+function sumHab(a, n) { const d = pd(a); let k = 0; while (k < n) { d.setDate(d.getDate() + 1); if (esHab(d)) k++; } return ymd(d); }
+const sigHab = a => sumHab(a, 1);
+
+
+/* ---------- motor de alertas ---------- */
+const etCfg = n => (S.cfg.etapas || DEF_ET).find(e => e.n === n) || null;
+const repsDe = o => S.rep.get(norm(o.placa)) || [];
+function semRep(it, hoy) { if (REC.includes(it.estado)) return 'RECIBIDO'; if (!it.fEsperada) return ''; if (it.fEsperada === hoy) return 'HOY SE RECIBE'; return it.fEsperada > hoy ? 'EN FECHA' : 'ATRASADO'; }
+function evalO(o, hoy) {
+  hoy = hoy || hoyS();
+  const ec = etCfg(o.etapa), r = {nivel:'verde', mot:[], dias:null, resta:ec?.resta ?? null, area:ec?.area || 'SUPERVISIÓN', grupo:ec?.g || '', flags:{}};
+  if (CERR.includes(o.estado)) { r.nivel = 'entregado'; return r; }
+  const up = x => { if (NIV[x].r > NIV[r.nivel].r) r.nivel = x; };
+  if (o.fGilde) r.dias = hab(hoy, o.fGilde);
+  if (o.estado === 'PARALIZADO') { up('paralizado'); r.mot.push('Vehículo paralizado'); r.flags.para = 1; }
+  if (!o.fGilde) { up('revisar'); r.mot.push('Sin fecha de entrega (F. GILDE): no se puede calcular el riesgo'); r.flags.sinF = 1; }
+  else if (r.dias < 0) { up('roja'); r.mot.push('Venció hace ' + (-r.dias) + ' día(s) hábil(es)'); r.flags.atr = 1; }
+  else if (r.dias === 0) { up('amarilla'); r.mot.push('Debe entregarse hoy'); r.flags.hoy = 1; }
+  else if (r.dias === 1) { up('amarilla'); r.mot.push('Debe entregarse el siguiente día hábil'); r.flags.man = 1; }
+  if (o.fGilde && r.dias >= 0 && r.resta != null && r.resta > r.dias) { up('naranja'); r.mot.push('En ' + o.etapa + ' normalmente faltan ' + r.resta + ' días hábiles y quedan ' + r.dias); r.flags.etapa = 1; }
+  if (ec && ec.g === 'detenida') { up('naranja'); r.mot.push('Etapa detenida: ' + o.etapa); r.flags.det = 1; }
+  if (!ec && o.etapa) r.mot.push('Etapa sin tiempo configurado: ' + o.etapa);
+  const de = o.etapaDesde ? hab(dOf(o.etapaDesde), hoy) : null; r.enEtapa = de;
+  if (ec && ec.max != null && de != null && de > ec.max) { up(o.fGilde ? 'naranja' : 'revisar'); r.mot.push('Lleva ' + de + ' días hábiles en ' + o.etapa + ' (estimado máx. ' + ec.max + ')'); r.flags.cuello = 1; }
+  const ua = o.ultimaAct ? hab(dOf(o.ultimaAct), hoy) : null; r.sinAct = ua;
+  if (ua != null && ua >= (+S.cfg.sinAct || 3)) { up(o.fGilde ? 'naranja' : 'revisar'); r.mot.push('Sin actualizaciones hace ' + ua + ' días hábiles'); r.flags.sinAv = 1; }
+  const pend = repsDe(o).filter(i => !REC.includes(i.estado));
+  if (pend.length) { r.flags.rep = pend.length;
+    const crit = pend.filter(i => semRep(i, hoy) === 'ATRASADO' || (o.fGilde && i.fEsperada && i.fEsperada >= o.fGilde));
+    if (crit.length) { up(o.fGilde ? 'naranja' : 'revisar'); r.mot.push(crit.length + ' repuesto(s) pendiente(s) que llegan tarde: ' + crit.slice(0, 2).map(i => i.descr).join(', ')); }
+    else r.mot.push(pend.length + ' repuesto(s) pendiente(s)'); }
+  if (o.etapa === 'ESPERA DE RPTS') r.flags.rep = r.flags.rep || 1;
+  if (/TERCERO/.test(o.etapa || '')) r.flags.ter = 1;
+  if (o.fTerm && o.fTerm < hoy && ec && ['inicio', 'media'].includes(ec.g)) { up(o.fGilde ? 'naranja' : 'revisar'); r.mot.push('Ya pasó la fecha de fin de trabajos (' + fmt(o.fTerm) + ') y sigue en ' + o.etapa); r.flags.term = 1; }
+  if (!o.ot) { r.mot.push('Sin OT: falta abrir la orden en el ERP'); r.flags.prov = 1; }
+  else if (o.otProvisional) { r.mot.push('OT provisional ' + o.ot + ': falta la OT definitiva'); r.flags.prov = 1; }
+  if (o.pcPendiente) { r.mot.push('PC pendiente: falta el pedido de compra'); r.flags.prov = 1; }
+  if (o.salidaTs) { r.mot.push('El chofer registró su salida (' + fmtTs(o.salidaTs) + '), pero la orden sigue abierta'); r.flags.sal = 1; }
+  if (r.resta != null) r.proy = sumHab(hoy, r.resta);
+  r.prio = NIV[r.nivel].r * 1000 + (r.dias != null ? Math.max(0, 60 - Math.min(60, r.dias + 30)) : 0) * 5 + r.mot.length;
+  return r;
+}
+function sitEntrega(o, e, hoy) { // igual que la Hoja 787
+  if (CERR.includes(o.estado)) return o.estado;
+  if (o.estado === 'PARALIZADO') return 'PARALIZADO';
+  if (!o.fGilde) return o.estado || 'SIN FECHA';
+  return o.fGilde < hoy ? 'ATRASADO' : o.fGilde === hoy ? 'HOY SE ENTREGA' : 'EN FECHA';
+}
+
+/* ---------- conteo por carro (placa) ---------- */
+const llegD = o => o.llegadaTs ? dOf(o.llegadaTs) : o.fIngreso;
+const salD = o => o.salidaTs ? dOf(o.salidaTs) : o.fSalida;
+const placasDe = arr => new Set(arr.map(o => norm(o.placa)));
+function enTaller(d) { const r = []; for (const o of S.ord.values()) { const l = llegD(o), s = salD(o); if (l && l <= d && ((!s && !CERR.includes(o.estado)) || (s && s > d))) r.push(o); } return r; }
+function carrosDia(d) { const all = [...S.ord.values()], dentro = enTaller(d), ll = all.filter(o => llegD(o) === d), sa = all.filter(o => salD(o) === d);
+  const m = new Map(); dentro.forEach(o => { const k = norm(o.placa); m.set(k, (m.get(k) || 0) + 1); });
+  return {dentro, en:m.size, ot:dentro.length, multi:[...m.values()].filter(n => n > 1).length, ll, sa, nll:placasDe(ll).size, nsa:placasDe(sa).size}; }
+function carrosStrip(el) {
+  const h = hoyS(), c = carrosDia(h), mes = h.slice(0, 7), all = [...S.ord.values()];
+  const llM = placasDe(all.filter(o => (llegD(o) || '').startsWith(mes))).size, saM = placasDe(all.filter(o => (salD(o) || '').startsWith(mes))).size;
+  $(el).innerHTML = [['Carros en el taller', c.en, c.ot + ' OT abiertas'], ['Llegaron hoy', c.nll, 'carros'], ['Salieron hoy', c.nsa, 'carros'], ['Llegaron este mes', llM, 'salieron ' + saM], ['Con más de una OT', c.multi, 'carros']]
+    .map(x => '<div data-go="mov"><b>' + x[1] + '</b><span>' + x[0] + '</span><small>' + esc(x[2]) + '</small></div>').join('');
+}
+
+/* ---------- helpers de UI ---------- */
+const alHTML = e => '<span class="al"><i style="background:' + NIV[e.nivel].c + '"></i>' + NIV[e.nivel].t + '</span>';
+const estHTML = s => s ? '<span class="pill" style="background:' + (ESTC[s] || '#333') + '">' + esc(s) + '</span>' : '';
+const diasTxt = e => e.dias == null ? '—' : e.dias < 0 ? (-e.dias) + ' atraso' : e.dias === 0 ? 'hoy' : e.dias + ' d';
+const otTxt = o => (o.ot ? esc(o.ot) : '<span class="motivo">sin OT</span>') + (o.otProvisional ? '<span class="tag w">PROV</span>' : '') + (o.pcPendiente ? '<span class="tag w">PC</span>' : '');
+const opts = (arr, sel, first) => (first != null ? '<option value="">' + esc(first) + '</option>' : '') + arr.map(v => '<option' + (v === sel ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
+const uniq = k => [...new Set([...S.ord.values()].map(o => o[k]).filter(Boolean))].sort();
+const activos = () => [...S.ord.values()].filter(o => !CERR.includes(o.estado));
+const count = (arr, f) => { const m = new Map(); arr.forEach(x => { const k = f(x) || '(vacío)'; m.set(k, (m.get(k) || 0) + 1); }); return [...m].sort((a, b) => b[1] - a[1]); };
+const userName = id => id ? ((S.perf.get(id) || {}).nombre || 'Usuario') : 'Excel';
+const num = v => v == null || v === '' ? '' : Math.round(+v * 100) / 100;
+const soles = v => v == null || v === '' ? '' : 'S/ ' + (+v).toLocaleString('es-PE', {minimumFractionDigits:2, maximumFractionDigits:2});
+const catL = l => (S.cat[l] || []).slice();
+const personas = () => [...new Set([...uniq('planchador'), ...uniq('pintor'), ...catL('PLANCHADOR'), ...catL('PINTOR'), ...catL('CHOFER')])].sort();
+function hbars(el, rows, color) { const mx = Math.max(1, ...rows.map(r => r[1] + (r[3] || 0))); $(el).innerHTML = rows.length ? rows.map(r => '<div class="hb"><span>' + esc(r[0]) + '</span><span class="t"><i style="width:' + (r[1] / mx * 100) + '%;background:' + (r[2] || color || 'var(--cel)') + '"></i>' + (r[3] ? '<i style="width:' + (r[3] / mx * 100) + '%;background:var(--nara)"></i>' : '') + '</span><span class="v">' + esc(r[4] ?? r[1]) + '</span></div>').join('') : '<div class="motivo">Sin datos todavía.</div>'; }
+const NIV_TXT = {verde:'Va a tiempo según su etapa y su F. GILDE.', amarilla:'Se entrega hoy o el siguiente día hábil.', naranja:'Puede atrasarse: su etapa necesita más días de los que quedan, está detenido o sin avances.', roja:'Ya pasó su F. GILDE y sigue en el taller.', paralizado:'Marcado como PARALIZADO.', revisar:'Falta un dato para calcular (por ejemplo la F. GILDE).', entregado:'Ya salió del taller.'};
+function renderLegend(el) { if (el === '#legend') { $(el).innerHTML = Object.keys(NIV_TXT).map(k => '<div><i style="background:' + NIV[k].c + '"></i><span><b>' + NIV[k].t + ':</b> ' + NIV_TXT[k] + '</span></div>').join(''); return; } $(el).innerHTML = ['verde','amarilla','naranja','roja','paralizado','revisar','entregado'].map(k => '<span><i style="background:' + NIV[k].c + '"></i>' + NIV[k].t + '</span>').join(''); }
+const kpisHTML = arr => arr.map(k => '<div class="kpi"' + (k[3] != null ? ' data-al="' + k[3] + '"' : '') + ' style="--k:' + k[2] + '"><b>' + k[1] + '</b><span>' + k[0] + '</span></div>').join('');
+
+/* ---------- tablero ---------- */
+function fillFilters() {
+  const set = (id, arr, first) => { const v = $(id).value; $(id).innerHTML = opts(arr, v, first); };
+  set('#fSede', uniq('sede'), 'Todas las sedes'); set('#fCia', uniq('cia'), 'Todas las aseguradoras'); set('#fEtapa', uniq('etapa'), 'Todas las etapas'); set('#fEstado', uniq('estado'), 'Todos los estados');
+  const v = $('#fAl').value; $('#fAl').innerHTML = '<option value="">Todas las alertas</option>' + Object.keys(NIV).map(k => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + NIV[k].t + '</option>').join('');
+  const rs = $('#rSede').value; $('#rSede').innerHTML = opts(uniq('sede'), rs, 'Todas las sedes');
+}
+const sortVal = (x, k) => k === 'dias' ? x.e.dias : k === 'prio' ? x.e.prio : x.o[k];
+function cmp(a, b, k, dir) { const A = sortVal(a, k), B = sortVal(b, k); const na = A == null || A === '', nb = B == null || B === '';
+  if (na || nb) return na === nb ? 0 : na ? 1 : -1; return (typeof A === 'number' && typeof B === 'number' ? A - B : String(A).localeCompare(String(B), 'es', {numeric:true})) * dir; }
+const TB_COLS = () => [['placa','PLACA'],['ot','OT'],['etapa','ETAPA Y ESTADO']].concat($('#fCols').checked ? [['sede','SEDE'],['cia','ASEGURADORA'],['planchador','PLANCHADOR'],['pintor','PINTOR']] : [], [['fGilde','ENTREGA'],['dias','DÍAS'],['prio','ALERTA']]);
+function tbHead() {
+  $('#tbHead').innerHTML = '<tr><th class="bar"></th>' + TB_COLS().map(([k, t]) => { const on = S.sort && S.sort.k === k;
+    return '<th data-s="' + k + '" tabindex="0" aria-sort="' + (on ? (S.sort.d > 0 ? 'ascending' : 'descending') : 'none') + '">' + t + (on ? '<span class="ar">' + (S.sort.d > 0 ? '▲' : '▼') + '</span>' : '') + '</th>'; }).join('') + '</tr>';
+}
+function tbRow(o, e, g) {
+  const x = $('#fCols').checked, mo = [o.modelo, o.color].filter(Boolean).join(' · ');
+  return '<tr class="row" data-id="' + esc(o._id) + '"><td class="bar" style="background:' + NIV[e.nivel].c + '"></td>' +
+    '<td class="c-pl"><b>' + esc(o.placa) + '</b>' + (g && g.n > 1 ? '<span class="tag">' + g.n + ' OT</span>' : '') + '<div class="sm">' + esc(mo || '—') + '</div></td>' +
+    '<td class="c-ot nw">' + (g && g.n > 1 ? g.ots : otTxt(o)) + '</td>' +
+    '<td class="c-et"><span>' + esc(g ? g.et : (o.etapa || '—')) + '</span><div class="sm">' + estHTML(o.estado) + '</div></td>' +
+    (x ? '<td class="c-x">' + esc(o.sede) + '</td><td class="c-x">' + esc(o.cia) + '</td><td class="c-x">' + esc(g ? g.pl : o.planchador) + '</td><td class="c-x">' + esc(g ? g.pt : o.pintor) + '</td>' : '') +
+    '<td class="nw c-fg">' + (fmt(o.fGilde) || '<span class="motivo">sin fecha</span>') + '</td><td class="n c-di">' + diasTxt(e) + '</td>' +
+    '<td class="c-al">' + alHTML(e) + (e.mot.length ? '<div class="sm">' + esc(e.mot[0]) + (e.mot.length > 1 ? ' <b>+' + (e.mot.length - 1) + '</b>' : '') + '</div>' : '') + '</td></tr>';
+}
+const FILTROS = [['fSede', 'Sede'], ['fCia', 'Aseguradora'], ['fEtapa', 'Etapa'], ['fEstado', 'Estado'], ['fAl', 'Alerta'], ['fD1', 'Desde'], ['fD2', 'Hasta'], ['fEnt', 'Con entregados'], ['fCols', 'Más columnas']];
+function filtroChips() {
+  const act = FILTROS.filter(([id]) => { const el = $('#' + id); return el.type === 'checkbox' ? el.checked : !!el.value; });
+  $('#fChips').innerHTML = act.map(([id, l]) => { const el = $('#' + id), v = el.type === 'checkbox' ? '' : (el.type === 'date' ? fmt(el.value) : id === 'fAl' ? NIV[el.value].t : el.value);
+    return '<span class="fchip">' + esc(l) + (v ? ': ' + esc(v) : '') + '<button type="button" data-clr="' + id + '" aria-label="Quitar filtro ' + esc(l) + '">×</button></span>'; }).join('') + (act.length > 1 ? '<button class="btn s" type="button" id="bClr2">Quitar todos</button>' : '');
+  const n = act.filter(([id]) => id !== 'fCols').length; $('#fCnt').textContent = n; $('#fCnt').classList.toggle('hide', !n);
+}
+function limpiarFiltros() { FILTROS.forEach(([id]) => { const el = $('#' + id); if (el.type === 'checkbox') el.checked = false; else el.value = ''; }); tablero(); }
+function tablero() {
+  $('#bErp').classList.toggle('hide', !can('money'));
+  const hoy = hoyS(), qn = norm($('#fQ').value), qs = $('#fQ').value.trim().toUpperCase();
+  const all = [...S.ord.values()].map(o => ({o, e:evalO(o, hoy)}));
+  const act = all.filter(x => x.e.nivel !== 'entregado');
+  const c = k => act.filter(x => x.e.nivel === k).length;
+  const cd = carrosDia(hoy), fa = $('#fAl').value;
+  carrosStrip('#tbCarros');
+  $('#tbKpis').innerHTML = kpisHTML([['OT abiertas',act.length,'var(--cel)',''],['Atrasados',c('roja'),'var(--rojo)','roja'],['En riesgo',c('naranja'),'var(--nara)','naranja'],['Próximos a vencer',c('amarilla'),'var(--amar)','amarilla'],['Paralizados',c('paralizado'),'var(--para)','paralizado'],['Requieren revisión',c('revisar'),'var(--rev)','revisar'],['Dentro de fecha',c('verde'),'var(--verde)','verde']]);
+  $('#tbHero').innerHTML = '<div class="tot"><b>' + cd.en + '</b><span>carros en el taller · ' + act.length + ' OT</span></div><div class="chipsal" role="group" aria-label="Filtrar por alerta">' +
+    [['roja','Atrasados'],['naranja','En riesgo'],['amarilla','Próximos'],['paralizado','Paralizados'],['revisar','Revisar'],['verde','En fecha']].map(([k, t]) => { const n = c(k);
+      return '<button type="button" class="chipal' + (fa === k ? ' on' : '') + (n ? '' : ' zero') + '" data-alf="' + k + '" aria-pressed="' + (fa === k) + '"><i style="background:' + NIV[k].c + '"></i>' + t + ' <b>' + n + '</b></button>'; }).join('') + '</div>';
+  filtroChips(); tbHead();
+  const f = {s:$('#fSede').value, c:$('#fCia').value, et:$('#fEtapa').value, es:$('#fEstado').value, al:fa, d1:$('#fD1').value, d2:$('#fD2').value, ent:$('#fEnt').checked, grp:$('#fGrp').checked};
+  const L = all.filter(({o, e}) => (f.ent || e.nivel !== 'entregado') && (!qn || norm(o.placa).includes(qn) || norm(o.ot).includes(qn) || (o.modelo || '').toUpperCase().includes(qs)) && (!f.s || o.sede === f.s) && (!f.c || o.cia === f.c) && (!f.et || o.etapa === f.et) && (!f.es || o.estado === f.es) && (!f.al || e.nivel === f.al) && (!f.d1 || (o.fGilde && o.fGilde >= f.d1)) && (!f.d2 || (o.fGilde && o.fGilde <= f.d2)));
+  if (S.sort) L.sort((a, b) => cmp(a, b, S.sort.k, S.sort.d) || b.e.prio - a.e.prio);
+  else L.sort((a, b) => b.e.prio - a.e.prio || String(a.o.fGilde || '9').localeCompare(String(b.o.fGilde || '9')));
+  S.tbList = L;
+  const MAX = 300; let html, n;
+  if (f.grp) {
+    const G = new Map(); L.forEach(x => { const k = norm(x.o.placa); if (!G.has(k)) G.set(k, []); G.get(k).push(x); });
+    const u = (arr, k) => [...new Set(arr.map(x => x.o[k]).filter(Boolean))].join(', ');
+    const gs = [...G.values()]; n = gs.length;
+    html = gs.slice(0, MAX).map(arr => { const x = arr[0]; return tbRow(x.o, x.e, {n:arr.length, ots:arr.map(y => otTxt(y.o)).join('<br>'), pl:u(arr, 'planchador'), pt:u(arr, 'pintor'), et:u(arr, 'etapa')}); }).join('');
+    $('#tbSub').textContent = n + ' carros (' + L.length + ' OT) · en vivo · hoy ' + fmt(hoy);
+  } else {
+    n = L.length; html = L.slice(0, MAX).map(({o, e}) => tbRow(o, e)).join('');
+    $('#tbSub').textContent = L.length + ' OT' + (L.length !== act.length || f.ent ? ' de ' + (f.ent ? all.length : act.length) : ' abiertas') + ' · en vivo · hoy ' + fmt(hoy);
+  }
+  $('#tbBody').innerHTML = html || '<tr><td colspan="13"><div class="empty">' + (S.ord.size ? 'Ningún vehículo coincide. <button class="btn s" type="button" id="bClr3">Quitar filtros</button>' : 'Todavía no hay vehículos registrados.') + '</div></td></tr>';
+  $('#tbMore').textContent = n > MAX ? 'Se muestran los primeros ' + MAX + ' de ' + n + '. Usa la búsqueda o los filtros para encontrar el resto.' : '';
+  $('#bVer').textContent = 'Ver ' + n + ' resultado' + (n === 1 ? '' : 's');
+}
+
+/* ---------- atención ---------- */
+const AT_TABS = [['todos','Todos'],['hoy','Salen hoy'],['man','Salen mañana'],['prox','Próximos a vencer'],['atr','Atrasados'],['etapa','Etapa compromete la fecha'],['para','Paralizados'],['rep','Esperan repuestos'],['ter','Esperan terceros'],['sinAv','Sin avances'],['cuello','Estancados en etapa'],['sinF','Sin F. GILDE'],['prov','OT / PC pendiente'],['sal','Salieron sin cerrar']];
+const AT_COL = {todos:'var(--cel)', hoy:'var(--amar)', man:'var(--amar)', prox:'var(--amar)', atr:'var(--rojo)', etapa:'var(--nara)', para:'var(--para)', rep:'var(--cel)', ter:'var(--cel)', sinAv:'var(--rev)', cuello:'var(--nara)', sinF:'var(--rev)', prov:'var(--nara)', sal:'var(--rev)'};
+const AT_MAIN = ['atr','hoy','man','etapa','para','rep'];
+function atencion() {
+  const hoy = hoyS(), qn = norm($('#atQ').value), qs = $('#atQ').value.trim().toUpperCase();
+  const L = activos().map(o => ({o, e:evalO(o, hoy)})).filter(x => ['roja','naranja','amarilla','paralizado','revisar'].includes(x.e.nivel) || x.e.flags.rep || x.e.flags.ter || x.e.flags.prov || x.e.flags.sal);
+  L.sort((a, b) => b.e.prio - a.e.prio);
+  const fl = (x, t) => t === 'todos' || (t === 'prox' ? x.e.nivel === 'amarilla' : !!x.e.flags[t]);
+  const nT = t => L.filter(x => fl(x, t)).length, crit = L.filter(x => ['roja','naranja','paralizado'].includes(x.e.nivel)).length;
+  $('#cntAt').textContent = crit;
+  const lab = Object.fromEntries(AT_TABS);
+  $('#atHero').innerHTML = '<div class="tot"><b>' + L.length + '</b><span>OT requieren atención · ' + crit + ' críticas</span></div><div class="chipsal" role="group" aria-label="Filtrar por motivo">' +
+    AT_MAIN.map(k => { const n = nT(k); return '<button type="button" class="chipal' + (S.atTab === k ? ' on' : '') + (n ? '' : ' zero') + '" data-att="' + k + '" aria-pressed="' + (S.atTab === k) + '"><i style="background:' + AT_COL[k] + '"></i>' + lab[k] + ' <b>' + n + '</b></button>'; }).join('') + '</div>';
+  $('#atTabs').innerHTML = AT_TABS.map(([k, t]) => { const n = nT(k); return '<button type="button" data-att="' + k + '" class="' + (S.atTab === k ? 'on' : '') + (n ? '' : ' zero') + '"><i style="background:' + AT_COL[k] + '"></i><span>' + t + '</span><b>' + n + '</b></button>'; }).join('');
+  $('#atChips').innerHTML = S.atTab !== 'todos' ? '<span class="fchip">Motivo: ' + esc(lab[S.atTab]) + '<button type="button" data-att="todos" aria-label="Quitar filtro de motivo">×</button></span>' : '';
+  const n = S.atTab !== 'todos' ? 1 : 0; $('#bAtMas').innerHTML = 'Todos los motivos' + (n ? ' <span class="cnt blue">1</span>' : '');
+  const R = L.filter(x => fl(x, S.atTab) && (!qn || norm(x.o.placa).includes(qn) || norm(x.o.ot).includes(qn) || (x.o.modelo || '').toUpperCase().includes(qs)));
+  $('#atSub').textContent = (S.atTab === 'todos' ? 'Todas' : lab[S.atTab]) + ' · ' + R.length + ' OT · primero lo que ya venció o está en riesgo real.';
+  $('#atBody').innerHTML = R.length ? R.slice(0, 300).map(({o, e}) => { const mo = [o.modelo, o.color].filter(Boolean).join(' · ');
+    return '<tr class="row" data-id="' + esc(o._id) + '"><td class="bar" style="background:' + NIV[e.nivel].c + '"></td>' +
+      '<td class="c-pl"><b>' + esc(o.placa) + '</b><div class="sm">' + esc(mo || '—') + '</div></td><td class="c-ot nw">' + otTxt(o) + '</td>' +
+      '<td class="c-et"><span>' + esc(e.mot[0] || o.etapa || '') + '</span>' + (e.mot.length > 1 ? ' <b class="sm">+' + (e.mot.length - 1) + '</b>' : '') + '<div class="sm">Responsable: <b>' + esc(e.area) + '</b> · ' + esc(o.etapa || '') + '</div></td>' +
+      '<td class="nw c-fg">' + (fmt(o.fGilde) || '<span class="motivo">sin fecha</span>') + '</td><td class="n c-di">' + diasTxt(e) + '</td><td class="c-al">' + alHTML(e) + '</td></tr>'; }).join('')
+    : '<tr><td colspan="7"><div class="empty">' + (L.length ? 'Ningún carro con ese motivo o búsqueda. <button class="btn s" type="button" data-att="todos">Ver todos</button>' : 'Nada pendiente. ¡Todo en orden!') + '</div></td></tr>';
+  const sol = S.sol.filter(s => s.estado === 'PENDIENTE');
+  $('#solic').innerHTML = sol.length ? '<div class="note fx" style="margin-top:0"><span class="sp"><b>' + sol.length + ' solicitud(es) de cambio de fecha</b> ' + (can('fecha') ? 'esperan tu aprobación.' : 'esperan aprobación de administración.') + '</span><button class="btn s p" type="button" id="bSol">Ver solicitudes</button></div>' : '';
+  $('#solList').innerHTML = sol.length ? sol.map(s => '<div class="solrow"><span class="sp"><b>' + esc(s.placa) + '</b> OT ' + esc(s.ot) + ' · ' + (s.campo === 'f_gilde' ? 'F. GILDE' : 'Fin de trabajos') + ': ' + fmt(s.ant) + ' → <b>' + fmt(s.nuevo) + '</b><br><span class="motivo">' + esc(s.motivo) + ' · pedido por ' + esc(userName(s.uid)) + '</span></span>' + (can('fecha') ? '<button class="btn p s" data-apr="' + esc(s._id) + '">Aprobar</button><button class="btn s" data-rec="' + esc(s._id) + '">Rechazar</button>' : '') + '</div>').join('') : '<div class="motivo">No hay solicitudes pendientes.</div>';
+  if (!sol.length) $('#mdSol').classList.remove('on');
+}
+
+/* ---------- ronda ---------- */
+function rondaList() {
+  const dia = $('#rDia').value || hoyS(), t = $('#rTipo').value, sd = $('#rSede').value, ff = $('#rFecha').value;
+  let L = activos().map(o => ({o, e:evalO(o, dia)}));
+  if (sd) L = L.filter(x => x.o.sede === sd);
+  if (ff) L = L.filter(x => x.o.fGilde === ff);
+  if (t === 'atrasados') L = L.filter(x => x.e.nivel === 'roja');
+  if (t === 'atencion') L = L.filter(x => ['roja','naranja','paralizado','amarilla'].includes(x.e.nivel));
+  L.sort((a, b) => String(a.o.sede).localeCompare(String(b.o.sede)) || String(a.o.fGilde || '9').localeCompare(String(b.o.fGilde || '9')));
+  return {dia, L};
+}
+const SIT_COL = {'ATRASADO':'var(--rojo)', 'HOY SE ENTREGA':'var(--nara)', 'EN FECHA':'var(--verde)', 'PARALIZADO':'var(--para)'};
+function rRow(r, niv, id) { // r = fila de 15 columnas, igual que el PDF
+  const sit = r[13];
+  return '<tr class="row"' + (id ? ' data-id="' + esc(id) + '"' : '') + '><td class="bar" style="background:' + (NIV[niv] || NIV.revisar).c + '"></td>' +
+    '<td class="c-pl"><b>' + esc(r[0]) + '</b><div class="sm">' + esc([r[2], r[3]].filter(Boolean).join(' · ') || '—') + '</div></td><td class="c-ot nw">' + esc(r[1]) + '</td>' +
+    '<td class="c-x">' + esc(r[4]) + '<div class="sm">' + esc(r[5]) + '</div></td>' +
+    '<td class="c-x">' + (r[6] ? esc(r[6]) + ' · ' + esc(r[7]) + ' h' : '<span class="motivo">—</span>') + '<div class="sm">' + (r[8] ? esc(r[8]) + ' · ' + esc(r[9]) + ' paños' : '') + '</div></td>' +
+    '<td class="c-et"><span>' + esc(r[12]) + '</span><div class="sm r-pp">' + esc([r[6], r[8]].filter(Boolean).join(' / ')) + '</div></td>' +
+    '<td class="c-x nw">' + esc(r[10]) + '</td><td class="nw c-fg">' + (esc(r[11]) || '<span class="motivo">sin fecha</span>') + '</td>' +
+    '<td class="c-al"><span class="pill" style="background:' + (SIT_COL[sit] || ESTC[sit] || '#555') + '">' + esc(sit) + '</span></td></tr>';
+}
+function ronda() {
+  const R = S.rondaVer, t = $('#rTipo').value, sd = $('#rSede').value, ff = $('#rFecha').value;
+  $('#rVer').innerHTML = R ? '<div class="note fx" style="margin-top:0"><span class="sp">Estás viendo la ronda guardada del <b>' + fmt(R.dia) + '</b> (generada ' + fmtTs(R.ts) + '). No cambia aunque cambien los carros.</span><button class="btn s" id="bRhoy">Volver a la ronda de hoy</button></div>' : '';
+  let rows, niv, ids, base;
+  if (R) { rows = R.rows; niv = R.niv; ids = []; base = R.rows.map((r, i) => ({sit:r[13], niv:R.niv[i]})); }
+  else { const {dia, L} = rondaList(); rows = L.map(({o, e}) => [o.placa, o.ot || '', o.modelo || '', o.color || '', o.sede || '', o.asesorAgp || '', o.planchador || '', o.horas ?? '', o.pintor || '', o.panos ?? '', fmt(o.fTerm), fmt(o.fGilde), o.etapa || '', sitEntrega(o, e, dia), NIV[e.nivel].t]); niv = L.map(x => x.e.nivel); ids = L.map(x => x.o._id);
+    const all = activos().map(o => ({o, e:evalO(o, dia)})); base = all.map(x => ({sit:sitEntrega(x.o, x.e, dia), niv:x.e.nivel})); }
+  const cnt = f => base.filter(f).length;
+  $('#rHero').innerHTML = '<div class="tot"><b>' + rows.length + '</b><span>vehículos en esta ronda</span></div><div class="chipsal" role="group" aria-label="Tipo de ronda">' +
+    (R ? ['ATRASADO','HOY SE ENTREGA','EN FECHA','PARALIZADO'].map(k => '<span class="chipal info"><i style="background:' + SIT_COL[k] + '"></i>' + k.charAt(0) + k.slice(1).toLowerCase() + ' <b>' + cnt(x => x.sit === k) + '</b></span>').join('')
+      : [['activos','Todos los activos', base.length, 'var(--cel)'], ['atrasados','Atrasados', cnt(x => x.niv === 'roja'), 'var(--rojo)'], ['atencion','Requieren atención', cnt(x => ['roja','naranja','paralizado','amarilla'].includes(x.niv)), 'var(--nara)']]
+        .map(([k, l, n, c]) => '<button type="button" class="chipal' + (t === k ? ' on' : '') + '" data-rt="' + k + '" aria-pressed="' + (t === k) + '"><i style="background:' + c + '"></i>' + l + ' <b>' + n + '</b></button>').join('')) + '</div>';
+  $('#rChips').innerHTML = R ? '' : (sd ? '<span class="fchip">Sede: ' + esc(sd) + '<button type="button" data-rclr="rSede" aria-label="Quitar sede">×</button></span>' : '') + (ff ? '<span class="fchip">Salen el ' + fmt(ff) + '<button type="button" data-rclr="rFecha" aria-label="Quitar fecha">×</button></span>' : '');
+  const nf = (sd ? 1 : 0) + (ff ? 1 : 0); $('#rCnt').textContent = nf; $('#rCnt').classList.toggle('hide', !nf);
+  $('#rSub').textContent = R ? 'Ronda guardada del ' + fmt(R.dia) : 'Ronda del ' + fmt($('#rDia').value || hoyS()) + ' · se arma sola con los datos de la app. Descárgala en PDF para imprimir.';
+  $('#rBody').innerHTML = rows.length ? rows.map((r, i) => rRow(r, niv[i], ids[i])).join('') : '<tr><td colspan="9"><div class="empty">No hay vehículos para esta ronda.</div></td></tr>';
+}
+
+/* ---------- llegadas y salidas ---------- */
+const plDet = a => (a && a.length) ? '<details><summary class="motivo" style="cursor:pointer">ver ' + a.length + '</summary><span class="motivo">' + esc(a.join(', ')) + '</span></details>' : '';
+function conteoVivo() { // historial guardado + el día de hoy en vivo
+  const h = hoyS(), c = carrosDia(h), rows = S.conteo.filter(x => x.dia < h);
+  rows.push({dia:h, en_taller:c.en, ordenes_abiertas:c.ot, llegaron:c.nll, salieron:c.nsa, placas_llegaron:[...new Set(c.ll.map(o => o.placa))].sort(), placas_salieron:[...new Set(c.sa.map(o => o.placa))].sort()});
+  return rows;
+}
+function movView() {
+  const mn = $('#mvNota'); if (mn) mn.textContent = S.role === 'DEVELOPER' ? 'Antes de usar la app, la llegada sale de F. INGRESO y la salida de F. SALIDA del Excel (sin hora). Desde que el chofer registra en la app, quedan con hora exacta.' : 'La hora exacta aparece cuando el chofer registra la llegada o la salida.';
+  const h = hoyS(), d = $('#mDia').value || h, all = [...S.ord.values()], c = carrosDia(h), mes = h.slice(0, 7);
+  const llM = placasDe(all.filter(o => (llegD(o) || '').startsWith(mes))).size, saM = placasDe(all.filter(o => (salD(o) || '').startsWith(mes))).size;
+  const ll = all.filter(o => llegD(o) === d), sa = all.filter(o => salD(o) === d), tipo = S.mvTab || 'LLEGADA';
+  const info = (t, n, col) => '<span class="chipal info"><i style="background:' + col + '"></i>' + t + ' <b>' + n + '</b></span>';
+  $('#mvHero').innerHTML = '<div class="tot"><b>' + c.en + '</b><span>carros en el taller · ' + c.ot + ' OT</span></div><div class="chipsal">' +
+    info('Llegaron hoy', c.nll, 'var(--cel)') + info('Salieron hoy', c.nsa, 'var(--ink)') + info('Llegaron este mes', llM, 'var(--cel)') + info('Salieron este mes', saM, 'var(--ink)') + info('Con más de una OT', c.multi, 'var(--rev)') + '</div>';
+  const nl = placasDe(ll).size, ns = placasDe(sa).size;
+  $('#mvSeg').innerHTML = [['LLEGADA', 'Llegaron', nl], ['SALIDA', 'Salieron', ns]].map(([k, t, n]) => '<button type="button" role="tab" data-mvt="' + k + '" aria-selected="' + (tipo === k) + '"' + (tipo === k ? ' class="on"' : '') + '>' + t + ' <b>' + n + '</b></button>').join('');
+  $('#mvSub').textContent = (d === h ? 'Hoy, ' : '') + fmt(d) + ' · ' + nl + ' carro(s) llegaron y ' + ns + ' salieron. Se cuenta por placa, no por OT.';
+  const arr = tipo === 'LLEGADA' ? ll : sa, G = new Map(); arr.forEach(o => { const k = norm(o.placa); if (!G.has(k)) G.set(k, []); G.get(k).push(o); });
+  $('#mvBody').innerHTML = G.size ? [...G.values()].map(os => {
+    const o = os[0], m = S.movs.find(x => x.tipo === tipo && dOf(x.ts) === d && os.some(y => y._id === x.ordenId)), mo = [o.modelo, o.color].filter(Boolean).join(' · ');
+    const chofer = m ? m.chofer : (tipo === 'LLEGADA' ? o.llegadaPor : o.salidaPor);
+    return '<tr class="row" data-id="' + esc(o._id) + '"><td class="bar" style="background:' + (tipo === 'LLEGADA' ? 'var(--cel)' : 'var(--ink)') + '"></td>' +
+      '<td class="c-pl"><b>' + esc(o.placa) + '</b>' + (os.length > 1 ? '<span class="tag">' + os.length + ' OT</span>' : '') + '<div class="sm">' + esc(mo || '—') + '</div></td><td class="c-ot nw">' + os.map(otTxt).join('<br>') + '</td>' +
+      '<td class="c-et"><span>' + (chofer ? 'Chofer: <b>' + esc(chofer) + '</b>' : '<span class="motivo">Sin registro del chofer</span>') + '</span><div class="sm">' + esc(o.etapa || '') + '</div></td>' +
+      '<td class="n c-di">' + (m ? fmtTs(m.ts).slice(11) : '<span class="motivo">sin hora</span>') + '</td><td class="c-al">' + estHTML(o.estado) + '</td></tr>'; }).join('')
+    : '<tr><td colspan="6"><div class="empty">Ningún carro ' + (tipo === 'LLEGADA' ? 'llegó' : 'salió') + ' el ' + fmt(d) + '.</div></td></tr>';
+  const rows = conteoVivo(), days = rows.slice(-30), mx = Math.max(1, ...days.map(x => Math.max(x.llegaron, x.salieron)));
+  $('#mChart').innerHTML = days.length ? '<div class="cols">' + days.map(x => '<div class="c" title="' + fmt(x.dia) + ': llegaron ' + x.llegaron + ', salieron ' + x.salieron + ', en taller ' + x.en_taller + '"><i style="height:' + (x.llegaron / mx * 100) + '%;background:var(--cel)"></i><i style="height:' + (x.salieron / mx * 100) + '%;background:var(--ink)"></i></div>').join('') + '</div><div class="colx">' + days.map((x, i) => '<span>' + (i % 5 === 0 || i === days.length - 1 ? fmt(x.dia).slice(0, 5) : '') + '</span>').join('') + '</div>' : '<div class="motivo">Sin datos todavía.</div>';
+  $('#mHist').innerHTML = rows.slice().reverse().slice(0, 31).map(x => '<tr><td class="nw"><b>' + fmt(x.dia) + '</b>' + (x.dia === h ? ' <span class="tag">hoy</span>' : '') + '</td><td class="n">' + x.en_taller + '</td><td class="n">' + x.ordenes_abiertas + '</td><td class="n">' + x.llegaron + '</td><td class="n">' + x.salieron + '</td><td>' + plDet(x.placas_llegaron) + '</td><td>' + plDet(x.placas_salieron) + '</td></tr>').join('');
+}
+
+/* ---------- repuestos ---------- */
+const SEMC = {'ATRASADO':'var(--rojo)','HOY SE RECIBE':'var(--nara)','EN FECHA':'var(--verde)','RECIBIDO':'var(--entr)'};
+function repuestos() {
+  const hoy = hoyS(), qq = $('#rpQ').value.trim().toUpperCase(), qn = norm(qq), fe = $('#rpEst').value, cf = S.rpF || '';
+  const actBy = new Map(); activos().forEach(o => { const k = norm(o.placa); if (!actBy.has(k)) actBy.set(k, []); actBy.get(k).push(o); });
+  let A = []; for (const [k, items] of S.rep) { const os = actBy.get(k); if (os) items.forEach(it => A.push({k, it, os, s:semRep(it, hoy), tarde:!REC.includes(it.estado) && os.some(o => o.fGilde && it.fEsperada && it.fEsperada >= o.fGilde)})); }
+  const isRec = x => REC.includes(x.it.estado), pend = A.filter(x => !isRec(x));
+  const CH = [['atr','Atrasados', x => x.s === 'ATRASADO', 'var(--rojo)'], ['hoy','Se reciben hoy', x => x.s === 'HOY SE RECIBE', 'var(--nara)'], ['tarde','Llegan tarde para la entrega', x => x.tarde, 'var(--para)'], ['sinf','Sin fecha', x => !x.s, 'var(--rev)']];
+  $('#rpHero').innerHTML = '<div class="tot"><b>' + pend.length + '</b><span>repuestos pendientes · ' + new Set(pend.map(x => x.k)).size + ' carros esperando</span></div><div class="chipsal">' +
+    CH.map(([k, t, f, c]) => { const n = pend.filter(f).length; return '<button type="button" class="chipal' + (cf === k ? ' on' : '') + (n ? '' : ' zero') + '" data-rpf="' + k + '" aria-pressed="' + (cf === k) + '"><i style="background:' + c + '"></i>' + t + ' <b>' + n + '</b></button>'; }).join('') + '</div>';
+  $('#rpSeg').innerHTML = [['pend','Pendientes', pend.length], ['rec','Recibidos', A.length - pend.length], ['','Todos', A.length]].map(([k, t, n]) => '<button type="button" role="tab" data-rpe="' + k + '" aria-selected="' + (fe === k) + '"' + (fe === k ? ' class="on"' : '') + '>' + t + ' <b>' + n + '</b></button>').join('');
+  $('#rpChips').innerHTML = cf ? '<span class="fchip">' + esc(CH.find(c => c[0] === cf)[1]) + '<button type="button" data-rpf="' + cf + '" aria-label="Quitar filtro">×</button></span>' : '';
+  const ff = cf ? CH.find(c => c[0] === cf)[2] : null;
+  let L = A.filter(x => (fe === '' || (fe === 'pend' ? !isRec(x) : isRec(x))) && (!ff || ff(x)) && (!qq || x.k.includes(qn) || norm(x.it.codigo).includes(qn) || (x.it.descr || '').toUpperCase().includes(qq)));
+  const ord = {'ATRASADO':0, 'HOY SE RECIBE':1, 'EN FECHA':2, '':3, 'RECIBIDO':4};
+  L.sort((a, b) => (ord[a.s] ?? 3) - (ord[b.s] ?? 3) || String(a.it.fEsperada || '9').localeCompare(String(b.it.fEsperada || '9')));
+  const MAX = 300;
+  $('#rpBody').innerHTML = L.length ? L.slice(0, MAX).map(x => { const o = x.os[0], d = x.it.fEsperada ? hab(hoy, x.it.fEsperada) : null, rec = isRec(x);
+    return '<tr class="row" data-id="' + esc(o._id) + '"><td class="bar" style="background:' + (SEMC[x.s] || 'var(--rev)') + '"></td>' +
+      '<td class="c-pl"><b>' + esc(o.placa) + '</b><div class="sm">' + esc([o.modelo, o.color].filter(Boolean).join(' · ') || '—') + '</div></td>' +
+      '<td class="c-ot nw">' + x.os.map(otTxt).join('<br>') + '</td>' +
+      '<td class="c-et"><span>' + esc(x.it.descr || '—') + '</span><div class="sm">' + esc([x.it.codigo, x.it.tipo ? 'tipo ' + x.it.tipo : '', x.it.estado].filter(Boolean).join(' · ')) + '</div></td>' +
+      '<td class="c-x n">' + esc(x.it.cant ?? '') + '</td><td class="nw c-fg" data-lbl="Llega ">' + (fmt(x.it.fEsperada) || '<span class="motivo">sin fecha</span>') + '</td>' +
+      '<td class="n c-di">' + (rec ? '' : d == null ? '—' : d < 0 ? (-d) + ' atraso' : d === 0 ? 'hoy' : d + ' d') + '</td>' +
+      '<td class="c-al">' + (x.s ? '<span class="pill" style="background:' + SEMC[x.s] + '">' + x.s + '</span>' : '<span class="motivo">sin fecha</span>') + (x.tarde ? ' <span class="tag w">Tarde para la entrega</span>' : '') + '</td>' +
+      '<td class="c-ac">' + (can('rep') && !rec ? '<button class="btn s" data-recib="' + esc(x.it._id) + '">Recibido</button>' : '') + '</td></tr>'; }).join('')
+    : '<tr><td colspan="9"><div class="empty">Sin repuestos en esta lista.</div></td></tr>';
+  $('#rpMore').textContent = L.length > MAX ? 'Se muestran ' + MAX + ' de ' + L.length + '. Usa la búsqueda para encontrar el resto.' : '';
+}
+
+/* ---------- dashboard ---------- */
+function dashboard() {
+  const hoy = hoyS(), all = [...S.ord.values()], act = activos().map(o => ({o, e:evalO(o, hoy)}));
+  const mes = hoy.slice(0, 7), entM = all.filter(o => o.estado === 'ENTREGADO' && (o.fSalida || '').startsWith(mes));
+  const c = k => act.filter(x => x.e.nivel === k).length;
+  const conG = entM.filter(o => o.fGilde), aT = conG.filter(o => o.fSalida <= o.fGilde);
+  const cum = conG.length ? Math.round(aT.length / conG.length * 100) : null, lim = sigHab(hoy);
+  $('#dbSub').textContent = 'Datos reales de la app al ' + fmt(hoy) + '.';
+  $('#dbTitle').textContent = cum != null ? 'Este mes ' + cum + '% de las entregas salió a tiempo' : 'Dashboard gerencial';
+  const cd = carrosDia(hoy), info = (t, n, c) => '<span class="chipal info"><i style="background:' + c + '"></i>' + t + ' <b>' + n + '</b></span>';
+  $('#dbHero').innerHTML = '<div class="tot"><b>' + cd.en + '</b><span>carros en el taller · ' + act.length + ' OT</span></div><div class="chipsal">' + info('Entregadas este mes', entM.length, 'var(--entr)') + info('A tiempo', cum != null ? cum + '%' : '—', 'var(--verde)') + info('Atrasados', c('roja'), 'var(--rojo)') + info('En riesgo', c('naranja'), 'var(--nara)') + info('Salen hoy', act.filter(x => x.o.fGilde === hoy).length, 'var(--amar)') + info('Llegaron hoy', cd.nll, 'var(--cel)') + '</div>';
+  const dt = S.dbTab || 'ent';
+  $('#dbSeg').innerHTML = [['ent','Entregas'],['tal','Taller'],['eq','Equipo']].map(([k, t]) => '<button type="button" role="tab" data-dbt="' + k + '" aria-selected="' + (dt === k) + '"' + (dt === k ? ' class="on"' : '') + '>' + t + '</button>').join('');
+  document.querySelectorAll('[data-dpanel]').forEach(el => el.classList.toggle('hide', el.dataset.dpanel !== dt));
+  const meses = new Map(); ((S.stats && S.stats.meses) || []).forEach(m => { if (m.mes < '2026-11') meses.set(m.mes, {g:m.conGilde, a:m.aTiempo}); });
+  all.filter(o => o.estado === 'ENTREGADO' && o.fSalida && o.fSalida >= '2026-11').forEach(o => { const k = o.fSalida.slice(0, 7); const m = meses.get(k) || {g:0, a:0}; if (o.fGilde) { m.g++; if (o.fSalida <= o.fGilde) m.a++; } meses.set(k, m); });
+  const mn = ['ene','feb','mar','abr','may','jun','jul','ago','set','oct','nov','dic'];
+  const mr = [...meses].sort((a, b) => a[0].localeCompare(b[0])).slice(-8), mx = Math.max(1, ...mr.map(x => x[1].g));
+  $('#dbMes').innerHTML = mr.length ? mr.map(([k, m]) => '<div class="hb"><span>' + mn[+k.slice(5) - 1] + ' ' + k.slice(2, 4) + '</span><span class="t"><i style="width:' + (m.a / mx * 100) + '%;background:var(--verde)"></i><i style="width:' + ((m.g - m.a) / mx * 100) + '%;background:var(--rojo)"></i></span><span class="v">' + (m.g ? Math.round(m.a / m.g * 100) : 0) + '%</span></div>').join('') + '<div class="legend"><span><i style="background:var(--verde)"></i>A tiempo</span><span><i style="background:var(--rojo)"></i>Salieron tarde</span></div>' : '<div class="motivo">Sin datos todavía.</div>';
+  // carros por mes (placas distintas)
+  const byM = new Map(); const addM = (k, t, p) => { if (!k || k < '2026-01') return; const m = byM.get(k) || {ll:new Set(), sa:new Set()}; m[t].add(p); byM.set(k, m); };
+  all.forEach(o => { addM((llegD(o) || '').slice(0, 7), 'll', norm(o.placa)); addM((salD(o) || '').slice(0, 7), 'sa', norm(o.placa)); });
+  const cierre = new Map(); conteoVivo().forEach(r => cierre.set(r.dia.slice(0, 7), r.en_taller));
+  const ms = [...byM].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 12);
+  $('#dbMov').innerHTML = ms.length ? '<div class="scroll"><table><thead><tr><th>MES</th><th>LLEGARON</th><th>SALIERON</th><th>EN TALLER AL CIERRE</th></tr></thead><tbody>' + ms.map(([k, m]) => '<tr><td>' + mn[+k.slice(5) - 1] + ' ' + k.slice(0, 4) + '</td><td class="n">' + m.ll.size + '</td><td class="n">' + m.sa.size + '</td><td class="n">' + (cierre.get(k) ?? '—') + '</td></tr>').join('') + '</tbody></table></div><p class="motivo">Cuenta carros (placas), no OT.</p>' : '<div class="motivo">Sin datos todavía.</div>';
+  hbars('#dbCuello', count(act, x => x.o.etapa).slice(0, 14).map(([k, n]) => { const over = act.filter(x => x.o.etapa === k && x.e.flags.cuello).length; return [k, n - over, 'var(--cel)', over, n + (over ? ' (' + over + ')' : '')]; }));
+  hbars('#dbAl', Object.keys(NIV).filter(k => k !== 'entregado').map(k => [NIV[k].t, c(k), NIV[k].c]));
+  hbars('#dbSede', count(act, x => x.o.sede)); hbars('#dbCia', count(act, x => x.o.cia));
+  const sumBy = (k, v) => { const m = new Map(); act.forEach(x => { const n = x.o[k] || '(sin asignar)'; m.set(n, (m.get(n) || 0) + (+x.o[v] || 0)); }); return [...m].sort((a, b) => b[1] - a[1]).map(r => [r[0], Math.round(r[1] * 10) / 10]); };
+  hbars('#dbPl', sumBy('planchador', 'horas')); hbars('#dbPt', sumBy('pintor', 'panos'));
+  const px = []; let d = hoy; for (let i = 0; i < 6; i++) { const n = act.filter(x => x.o.fGilde === d).length, r = act.filter(x => x.o.fGilde === d && ['naranja','roja'].includes(x.e.nivel)).length; px.push([fmt(d) + (i === 0 ? ' (hoy)' : ''), n - r, 'var(--cel)', r, String(n)]); d = sigHab(d); }
+  hbars('#dbProx', px);
+  hbars('#dbRepro', count(S.repro, x => x.falla).slice(0, 8).map(r => [r[0], r[1], 'var(--para)']));
+  const byO = new Map(); S.hist.filter(h => h.tipo === 'cambio' && h.etapaAnt !== h.etapaNueva).forEach(h => { if (!byO.has(h.oid)) byO.set(h.oid, []); byO.get(h.oid).push(h); });
+  const dur = new Map(); for (const [, ev] of byO) { ev.sort((a, b) => String(a.ts).localeCompare(String(b.ts))); for (let i = 0; i < ev.length - 1; i++) { const n = ev[i].etapaNueva, dd = hab(dOf(ev[i].ts), dOf(ev[i + 1].ts)); if (dd != null) { if (!dur.has(n)) dur.set(n, []); dur.get(n).push(dd); } } }
+  const rr = [...dur].map(([k, v]) => { const a = Math.round(v.reduce((s, x) => s + x, 0) / v.length * 10) / 10; return [k, a, 'var(--cel)', 0, a + ' d · ' + v.length + ' casos (est. ' + (etCfg(k)?.max ?? '—') + ')']; });
+  if (rr.length) hbars('#dbReal', rr); else $('#dbReal').innerHTML = '<div class="motivo">Aparecerá cuando los carros pasen de una etapa a otra en la app. Con esos datos se ajustan los tiempos estimados.</div>';
+}
+
+/* ---------- historial ---------- */
+const HLAB = {cambio:'Estado / etapa', asignacion:'Asignación', fecha:'Fecha', avance:'Avance', registro:'Registro', repuesto:'Repuesto', movimiento:'Llegada / salida', trabajo:'Trabajo', reproceso:'Reproceso', otpc:'OT y PC'};
+const HCOL = {cambio:'var(--cel)', asignacion:'var(--verde)', fecha:'var(--nara)', avance:'var(--rev)', registro:'var(--ink)', repuesto:'var(--entr)', movimiento:'var(--cel)', trabajo:'var(--verde)', reproceso:'var(--rojo)', otpc:'var(--para)'};
+function historial() {
+  const qn = norm($('#hQ').value), t = $('#hTipo').value;
+  const base = S.hist.filter(h => !qn || norm(h.placa).includes(qn) || norm(h.ot).includes(qn));
+  const tipos = count(base, h => h.tipo).filter(([k]) => k !== '(vacío)');
+  $('#hHero').innerHTML = '<div class="tot"><b>' + base.length + '</b><span>cambios recientes' + (qn ? ' de esa placa' : '') + '</span></div><div class="chipsal">' +
+    '<button type="button" class="chipal' + (!t ? ' on' : '') + '" data-ht="" aria-pressed="' + !t + '"><i style="background:var(--ink)"></i>Todos <b>' + base.length + '</b></button>' +
+    tipos.map(([k, n]) => '<button type="button" class="chipal' + (t === k ? ' on' : '') + '" data-ht="' + esc(k) + '" aria-pressed="' + (t === k) + '"><i style="background:' + (HCOL[k] || 'var(--rev)') + '"></i>' + esc(HLAB[k] || k) + ' <b>' + n + '</b></button>').join('') + '</div>';
+  const L = base.filter(h => !t || h.tipo === t), MAX = 300;
+  $('#hBody').innerHTML = L.length ? L.slice(0, MAX).map(h => '<tr class="row" data-id="' + esc(h.oid) + '"><td class="bar" style="background:' + (HCOL[h.tipo] || 'var(--rev)') + '"></td>' +
+    '<td class="c-pl"><b>' + esc(h.placa) + '</b><div class="sm">' + (h.ot ? 'OT ' + esc(h.ot) : 'sin OT') + '</div></td>' +
+    '<td class="c-di nw">' + fmtTs(h.ts) + '</td>' +
+    '<td class="c-et"><span class="tag" style="margin:0 0 4px">' + esc(HLAB[h.tipo] || h.tipo) + '</span><div>' + (h.antes ? esc(h.antes) + ' <b>→</b> ' : '') + esc(h.ahora || '') + '</div></td>' +
+    '<td class="c-x">' + (h.obs ? esc(h.obs) : '<span class="motivo">—</span>') + '</td>' +
+    '<td class="c-fg" data-lbl="Por ">' + esc(h.usuario || userName(h.uid)) + '</td></tr>').join('')
+    : '<tr><td colspan="6"><div class="empty">Todavía no hay cambios registrados.</div></td></tr>';
+  $('#hMore').textContent = (L.length > MAX ? 'Se muestran ' + MAX + ' de ' + L.length + '. ' : '') + 'La app guarda los últimos 800 cambios aquí; el historial completo de cada carro está en su ficha.';
+}
+
+/* ---------- configuración ---------- */
+function config() {
+  $('#cSinAct').value = S.cfg.sinAct || 3; $('#cFer').value = (S.cfg.feriados || []).join(', ');
+  const dis = can('cfg') ? '' : ' disabled';
+  $('#cEt').innerHTML = (S.cfg.etapas || DEF_ET).map((e, i) => '<tr><td><b>' + esc(e.n) + '</b></td><td><select data-ei="' + i + '" data-k="g"' + dis + '>' + Object.keys(GR).map(g => '<option value="' + g + '"' + (g === e.g ? ' selected' : '') + '>' + GR[g] + '</option>').join('') + '</select></td><td><input type="number" min="0" style="width:90px" data-ei="' + i + '" data-k="resta" value="' + (e.resta ?? '') + '"' + dis + '></td><td><input type="number" min="0" style="width:90px" data-ei="' + i + '" data-k="max" value="' + (e.max ?? '') + '"' + dis + '></td><td><input data-ei="' + i + '" data-k="area" value="' + esc(e.area) + '"' + dis + '></td></tr>').join('');
+  $('#bCfgSave').disabled = !can('cfg');
+  const P = [...S.perf.values()].sort((a, b) => (a.rol === 'PENDIENTE' ? -1 : 0) - (b.rol === 'PENDIENTE' ? -1 : 0) || String(a.nombre).localeCompare(String(b.nombre)));
+  const roles = S.role === 'DEVELOPER' ? ROL_LIST : ROL_LIST.filter(r => r !== 'DEVELOPER');
+  $('#cRoles').innerHTML = (P.length ? P.map(p => { const edit = can('cfg') && p.id !== S.me && !(p.rol === 'DEVELOPER' && S.role !== 'DEVELOPER'), ini = String(p.nombre || p.email || '?').trim().charAt(0).toUpperCase();
+    return '<div class="urow"><span class="av">' + esc(ini) + '</span><span class="nm"><b>' + esc(p.nombre || 'Sin nombre') + '</b>' + (p.rol === 'PENDIENTE' ? ' <span class="tag w">NUEVO</span>' : '') + '<br><span class="motivo">' + esc(p.email || '') + '</span></span>' + (edit ? '<select data-rid="' + esc(p.id) + '" aria-label="Rol de ' + esc(p.nombre || '') + '">' + opts(roles, p.rol) + '</select>' : '<span class="pill" style="background:var(--ink)">' + esc(p.rol) + '</span>') +
+      (can('cfg') && ['TRABAJADOR','CHOFER','SUPERVISOR','CONTROL DE CALIDAD'].includes(p.rol) ? '<label class="ps">Nombre en el taller <input data-pid="' + esc(p.id) + '" value="' + esc(p.persona || '') + '" list="lPers" placeholder="ej. ELOY" style="flex:1;max-width:260px"></label>' : (p.persona ? '<span class="ps">Nombre en el taller: ' + esc(p.persona) + '</span>' : '')) + '</div>'; }).join('') : '<div class="motivo">Sin usuarios.</div>') +
+    '<datalist id="lPers">' + personas().map(v => '<option value="' + esc(v) + '">').join('') + '</datalist>';
+  const np = P.filter(p => p.rol === 'PENDIENTE').length; $('#cntPend').textContent = np; $('#cntPend').classList.toggle('hide', !np || !can('cfg'));
+  const tab = S.cTab || 'usu';
+  $('#cSeg').innerHTML = [['usu','Usuarios', np ? np + ' nuevos' : P.length], ['eta','Etapas', (S.cfg.etapas || DEF_ET).length], ['lis','Listas', new Set(S.catRows.map(r => r.lista)).size], ['umb','Alertas y feriados', '']].map(([k, t, n]) => '<button type="button" role="tab" data-ctab="' + k + '" aria-selected="' + (tab === k) + '"' + (tab === k ? ' class="on"' : '') + '>' + t + (n !== '' ? ' <b>' + n + '</b>' : '') + '</button>').join('');
+  document.querySelectorAll('[data-cpanel]').forEach(p => p.classList.toggle('hide', p.dataset.cpanel !== tab));
+  $('#bCfgSave').classList.toggle('hide', !['eta','umb'].includes(tab));
+}
+
+/* ---------- trabajador: mis trabajos ---------- */
+function misView() {
+  const qn = norm($('#misQ').value), ent = $('#misEnt').checked, hoy = hoyS();
+  const act = S.mis.filter(x => !CERR.includes(x.estado));
+  const tot = (esp) => Math.round(act.filter(x => x.especialidad === esp && !x.sinPago).reduce((s, x) => s + (+x.cantidad || 0), 0) * 10) / 10;
+  $('#misSub').textContent = (S.persona ? 'Asignado como ' + S.persona + '. ' : '') + 'Solo ves tus propios carros, con tus horas o paños.';
+  $('#misKpis').innerHTML = kpisHTML([['Carros en proceso', placasDe(act).size, 'var(--cel)'], ['Horas de planchado en proceso', tot('PLANCHADO'), 'var(--cel)'], ['Paños de pintura en proceso', tot('PINTURA'), 'var(--cel)'], ['Atrasados', act.filter(x => x.fGilde && x.fGilde < hoy).length, 'var(--rojo)']]);
+  const L = S.mis.filter(x => (ent || !CERR.includes(x.estado)) && (!qn || norm(x.placa).includes(qn) || norm(x.ot).includes(qn)))
+    .sort((a, b) => CERR.includes(a.estado) - CERR.includes(b.estado) || String(a.fGilde || '9').localeCompare(String(b.fGilde || '9')));
+  $('#misList').innerHTML = L.length ? L.slice(0, 300).map(x => { const d = x.fGilde ? hab(hoy, x.fGilde) : null, cerr = CERR.includes(x.estado);
+    const k = cerr ? 'var(--entr)' : d == null ? 'var(--rev)' : d < 0 ? 'var(--rojo)' : d <= 1 ? 'var(--amar)' : 'var(--verde)';
+    return '<div class="vc" style="--k:' + k + '"><div class="r"><h3>' + esc(x.placa) + '</h3>' + estHTML(x.estado) + '</div><div class="r"><span>OT ' + esc(x.ot || '—') + ' · ' + esc(x.modelo || '') + '</span></div><div class="r"><span>Etapa: <b>' + esc(x.etapa || '—') + '</b></span></div><div class="r"><span>Entrega ' + (fmt(x.fGilde) || '—') + '</span><b>' + (cerr ? '' : d == null ? '' : d < 0 ? (-d) + ' día(s) de atraso' : d === 0 ? 'sale hoy' : 'faltan ' + d + ' día(s)') + '</b></div><div class="r" style="border-top:1px solid var(--line);padding-top:6px;margin-top:8px"><span>' + (x.especialidad === 'PLANCHADO' ? 'Planchado' : 'Pintura') + '</span><b>' + num(x.cantidad) + (x.especialidad === 'PLANCHADO' ? ' h' : ' paños') + (x.sinPago ? ' · sin pago' : '') + '</b></div>' + erpCards(x.placa, x.ot, x.especialidad === 'PLANCHADO' ? ['01','04'] : ['02'], 'Lo que te toca') + '</div>'; }).join('') :
+    '<div class="empty">' + (S.persona ? 'No tienes carros en esta lista.' : 'Administración todavía no puso tu "Nombre en el taller". Pídele que lo complete en Configuración.') + '</div>';
+}
+
+
+/* ---------- detalle de la orden traído del ERP (reporte 17. Detalle de Ordenes) ---------- */
+const ERPA = {'01':['Planchado',' h','#29abe2'],'02':['Pintura',' paños','#e0533d'],'03':['Terceros','','#8e6bbf'],'04':['Mecánica','','#5b6b7a'],'05':['Repuestos','','#d89b16']};
+const ERPW = {'01':'PLANCHADO','02':'PINTURA','03':'TERCEROS','04':'MECANICA','05':'REPUESTOS'};
+async function erpLoad(placas, ots) {
+  if (!sb) return; S.erp = S.erp || new Map(); S.erpOt = S.erpOt || new Map();
+  const need = [...new Set(placas.map(norm).filter(Boolean))].filter(p => !S.erp.has(p)), needO = [...new Set((ots || []).map(x => String(x || '').trim()).filter(Boolean))].filter(o => !S.erpOt.has(o));
+  if (!need.length && !needO.length) return;
+  try { const d = await q(sb.rpc('erp_detalle_de', {p_placas:need, p_ots:needO}));
+    need.forEach(p => S.erp.set(p, [])); needO.forEach(o => S.erpOt.set(o, []));
+    d.forEach(r => { if (S.erp.has(r.placa_n) && need.includes(r.placa_n)) S.erp.get(r.placa_n).push(r); if (needO.includes(r.ot)) S.erpOt.get(r.ot).push(r); }); } catch (e) { /* sin detalle del ERP todavía */ }
+}
+const erpReset = () => { S.erp = new Map(); S.erpOt = new Map(); };
+// la misma placa con un error de tipeo (0 por O, letras cambiadas de lugar, VIN)
+const placaParecida = (a, b) => { a = norm(a).replace(/O/g, '0'); b = norm(b).replace(/O/g, '0'); return !!a && !!b && (a === b || a.includes(b) || b.includes(a) || [...a].sort().join('') === [...b].sort().join('')); };
+function erpGroups(placa, ot) { // todas las OT abiertas de la placa en el ERP (la de la app primero)
+  const byP = ((S.erp && S.erp.get(norm(placa))) || []), byO = ot && S.erpOt ? (S.erpOt.get(String(ot)) || []).filter(r => placaParecida(r.placa_n, placa)) : [];
+  const seen = new Set(), rows = byP.concat(byO).filter(r => { const k = r.ot + '|' + r.codigo + '|' + r.seq; if (seen.has(k)) return false; seen.add(k); return true; }); if (!rows.length) return [];
+  const all = [...new Set(rows.map(r => r.ot))], o = ot ? String(ot) : null;
+  if (o && all.includes(o)) return [rows.filter(r => r.ot === o).sort((a, b) => a.codigo.localeCompare(b.codigo) || a.seq - b.seq)];
+  let keys = all.filter(k => rows.some(r => r.ot === k && r.estado === 'ABIERTA'));
+  if (!keys.length) keys = [all.sort((a, b) => (+b || 0) - (+a || 0))[0]];
+  keys.sort((a, b) => (b === o) - (a === o) || (+b || 0) - (+a || 0));
+  return keys.map(k => rows.filter(r => r.ot === k).sort((a, b) => a.codigo.localeCompare(b.codigo) || a.seq - b.seq));
+}
+const erpCards = (placa, ot, only, titulo) => erpGroups(placa, ot).map(g => erpCard(g, only, titulo, placa)).join('');
+function erpItems(r) {
+  let L = String(r.descripcion || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  const w = ERPW[r.codigo];
+  if (L.length && w) { const f = L[0].normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase(); if (f === w) L.shift(); else if (f.startsWith(w + ' ')) L[0] = L[0].slice(w.length).trim(); }
+  if (r.codigo === '05') L = L.flatMap(x => x.split(/\s+-\s*(?=\S)/)).map(x => x.replace(/^-\s*/, '').trim()).filter(Boolean);
+  return L;
+}
+function erpCard(rows, only, titulo, placa) {
+  if (!rows.length) return '';
+  const by = {}; rows.forEach(r => (by[r.codigo] = by[r.codigo] || []).push(r));
+  const bloque = c => { const a = ERPA[c] || ['Código ' + c, '', 'var(--rev)'], rs = by[c], cant = a[1] && rs.some(r => r.cantidad != null) ? rs.reduce((s, r) => s + (+r.cantidad || 0), 0) : 0;
+    return '<div class="erpb" style="--k:' + a[2] + '"><div class="erpt"><b>' + a[0] + '</b>' + (cant ? '<span title="Lo que dice el ERP">' + num(cant) + (cant === 1 && a[1] === ' paños' ? ' paño' : a[1]) + ' en el ERP' + (rs[0].estado === 'C' ? ' (cobro)' : '') + '</span>' : '') + '</div><ul>' + rs.flatMap(erpItems).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>'; };
+  const cods = Object.keys(by).sort(), mine = only ? cods.filter(c => only.includes(c)) : cods, rest = cods.filter(c => !mine.includes(c));
+  const fc = rows.map(r => r.cargado_at).sort().pop();
+  return '<div class="erp"><div class="erph"><b>' + (titulo || 'Qué hay que hacer') + '</b><span class="motivo">OT ' + esc(rows[0].ot) + ' · del ERP' + (fc ? ', cargado ' + fmtTs(fc) : '') + (rows.some(r => r.origen === 'MANUAL') ? ' · agregado a mano' : '') + '</span></div>' +
+    (placa && rows[0].placa_n && rows[0].placa_n !== norm(placa) && S.role === 'DEVELOPER' ? '<div class="motivo">En el ERP esta OT figura con la placa <b>' + esc(rows[0].placa_n) + '</b>.</div>' : '') +
+    (mine.length ? mine.map(bloque).join('') : '<div class="motivo">Esta orden no tiene líneas de tu especialidad.</div>') +
+    (rest.length ? (only ? '<details class="erpm"><summary>Ver la orden completa</summary>' + rest.map(bloque).join('') + '</details>' : '') : '') + '</div>';
+}
+const ERPNO = '<div class="motivo">Todavía no hay detalle del ERP para esta placa. Se carga desde el Tablero con «Cargar ERP».</div>';
+async function cargarErp(file) {
+  const out = $('#erpRes'); if (!file) return;
+  if (!window.XLSX) { out.innerHTML = '<div class="note warn">No se pudo cargar el lector de Excel. Revisa tu conexión.</div>'; return; }
+  out.innerHTML = '<div class="motivo">Leyendo el Excel…</div>';
+  try {
+    const wb = XLSX.read(await file.arrayBuffer(), {cellDates:true}), ws = wb.Sheets[wb.SheetNames[0]];
+    const R = XLSX.utils.sheet_to_json(ws, {defval:null, raw:true});
+    if (!R.length || !('No.OT' in R[0]) || !('Descripcion' in R[0]) || !('Codigo' in R[0])) { out.innerHTML = '<div class="note warn">Este no parece el Excel del reporte <b>17. Detalle de Ordenes</b> del ERP. Expórtalo desde ahí con el botón verde.</div>'; return; }
+    const dt = v => { if (v instanceof Date) return v.getFullYear() + '-' + String(v.getMonth() + 1).padStart(2, '0') + '-' + String(v.getDate()).padStart(2, '0');
+      const m = String(v || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0') : ''; };
+    const cnt = {}, P = [];
+    R.forEach(r => { const ot = String(r['No.OT'] ?? '').trim(), c = String(r['Codigo'] ?? '').trim(); if (!ot || !c) return;
+      const k = ot + '|' + c; cnt[k] = (cnt[k] || 0) + 1;
+      P.push({ot, codigo:c, seq:cnt[k], placa:String(r['Placa'] || '').trim(), descripcion:String(r['Descripcion'] || '').trim(), cantidad:r['Cantidad'] ?? '',
+        estado:String(r['Estado'] || '').trim(), f_orden:dt(r['Fec.Orden']), f_cierre:dt(r['F_cierre']), marca:String(r['Marca'] || '').trim(), modelo:String(r['Modelo'] || '').trim()}); });
+    if (!P.length) { out.innerHTML = '<div class="note warn">El Excel no tiene líneas de órdenes.</div>'; return; }
+    out.innerHTML = '<div class="motivo">Guardando ' + P.length + ' líneas…</div>';
+    const res = await q(sb.rpc('cargar_erp', {p:P})); erpReset();
+    out.innerHTML = '<div class="note ok">Listo: <b>' + res.ots + '</b> órdenes (' + res.lineas + ' líneas) cargadas. <b>' + res.en_app + '</b> ya están en la app; las demás se verán cuando su placa se registre.</div>';
+    if (S.ficha) ficha(S.ficha, true);
+  } catch (e) { out.innerHTML = '<div class="note warn">No se pudo cargar: ' + esc((e && e.message) || e) + '</div>'; }
+  finally { const f = $('#erpFile'); if (f) f.value = ''; }
+}
+
+/* ---------- buscar placa (trabajador y chofer) ---------- */
+let bqT = 0;
+function buscarPlaca() {
+  clearTimeout(bqT); const v = $('#bqQ').value;
+  if (norm(v).length < 2) { $('#bqList').innerHTML = '<div class="motivo">Escribe al menos 2 letras o números de la placa.</div>'; return; }
+  bqT = setTimeout(async () => { try { const d = await q(sb.rpc('buscar_placa', {p_placa:v})); if (v !== $('#bqQ').value) return;
+    $('#bqList').innerHTML = d.length ? d.map(x => '<div class="vc" style="--k:' + (ESTC[x.estado] || 'var(--cel)') + '"><div class="r"><h3>' + esc(x.placa) + '</h3>' + estHTML(x.estado) + '</div><div class="r"><span>' + esc([x.modelo, x.color].filter(Boolean).join(' · ') || 'Sin datos del modelo') + '</span><span>' + esc(x.sede || '') + '</span></div><div class="r"><span>Etapa: <b>' + esc(x.etapa || '—') + '</b></span><span>Entrega ' + (fmt(x.f_gilde) || '—') + '</span></div>' + (x.llegada_ts ? '<div class="motivo">Llegó: ' + fmtTs(x.llegada_ts) + '</div>' : '') + '<div data-erpp="' + esc(norm(x.placa)) + '"></div></div>').join('') : '<div class="empty">No hay ningún carro en el taller con esa placa.</div>';
+    if (d.length) { await erpLoad(d.map(x => x.placa)); if (v !== $('#bqQ').value) return; document.querySelectorAll('#bqList [data-erpp]').forEach(el => { el.innerHTML = erpCards(el.dataset.erpp) || ERPNO; }); }
+  } catch (e) { $('#bqList').innerHTML = '<div class="note warn">No se pudo buscar: ' + esc(e.message || e) + '</div>'; } }, 300);
+}
+const SITC = {'ATRASADO':[204,0,0],'HOY SE ENTREGA':[255,109,1],'EN FECHA':[39,78,19],'AVANCE':[0,0,255],'PARALIZADO':[153,0,0],'PENDIENTE':[204,0,0]};
+const NIVRGB = {roja:[213,0,0],naranja:[255,109,1],paralizado:[106,27,154],amarilla:[242,194,0],revisar:[138,150,160],verde:[46,158,79],entregado:[41,171,226]};
+function pdfLogo(doc, x, y) { // L ≡ N O I R en blanco con la línea media celeste
+  doc.setFillColor(255, 255, 255); doc.rect(x, y, 0.6, 8, 'F'); doc.rect(x, y + 7.4, 4.2, 0.6, 'F');
+  doc.rect(x + 7.5, y, 4.6, 0.6, 'F'); doc.rect(x + 7.5, y + 7.4, 4.6, 0.6, 'F');
+  doc.setFillColor(41, 171, 226); doc.rect(x + 7.5, y + 3.7, 4.6, 0.6, 'F');
+  doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'normal'); doc.setFontSize(24);
+  ['N','O','I','R'].forEach((l, i) => doc.text(l, x + 15.5 + i * 8.2, y + 8.1));
+  doc.setFontSize(5.5); doc.text('A U T O M O T R I Z', x, y + 11.8);
+}
+function rondaData() { const {dia, L} = rondaList(); return {dia, rows:L.map(({o, e}) => [o.placa, o.ot || '', o.modelo || '', o.color || '', o.sede || '', o.asesorAgp || '', o.planchador || '', o.horas ?? '', o.pintor || '', o.panos ?? '', fmt(o.fTerm), fmt(o.fGilde), o.etapa || '', sitEntrega(o, e, dia), NIV[e.nivel].t]), niv:L.map(x => x.e.nivel)}; }
+async function rondaPDF() {
+  const R = S.rondaVer || rondaData(), dia = R.dia; if (!R.rows.length) return toast('No hay vehículos para la ronda.');
+  if (!window.jspdf) return toast('No se pudo cargar el generador de PDF. Revisa tu conexión.');
+  const doc = new window.jspdf.jsPDF({orientation:'landscape', unit:'mm', format:'a4'});
+  doc.setFillColor(5, 6, 7); doc.rect(0, 0, 297, 19, 'F'); pdfLogo(doc, 8, 3.5);
+  doc.setFontSize(13); doc.setTextColor(255, 255, 255); doc.text('RONDA DIARIA', 105, 10);
+  doc.setFontSize(9); doc.setTextColor(41, 171, 226); doc.text('Ronda del ' + fmt(dia) + ' · ' + R.rows.length + ' vehículos · generada ' + fmtTs(R.ts || new Date().toISOString()), 105, 15);
+  doc.autoTable({startY:23, head:[['PLACA','OT','MODELO','COLOR','SEDE','ASESOR AGP','PLANCH','HORAS','PINTOR','PAÑOS','F. SALIDA','F. GILDE','ETAPA/AREA','ESTADO GENERAL','ALERTA']], body:R.rows,
+    styles:{fontSize:7.2, cellPadding:1.3}, headStyles:{fillColor:[0,0,0], textColor:[255,255,255]}, alternateRowStyles:{fillColor:[240,248,252]}, margin:{left:6, right:6},
+    didParseCell:d => { if (d.section !== 'body') return; const nv = R.niv[d.row.index] || 'revisar';
+      if (d.column.index === 13) { const c = SITC[d.cell.raw]; if (c) { d.cell.styles.fillColor = c; d.cell.styles.textColor = [255,255,255]; d.cell.styles.fontStyle = 'bold'; } }
+      if (d.column.index === 14) { d.cell.styles.fillColor = NIVRGB[nv]; d.cell.styles.textColor = nv === 'amarilla' ? [0,0,0] : [255,255,255]; d.cell.styles.fontStyle = 'bold'; }
+      if (d.column.index === 0 && nv === 'roja') { d.cell.styles.textColor = [204,0,0]; d.cell.styles.fontStyle = 'bold'; } }});
+  const y = doc.lastAutoTable.finalY + 5; doc.setFontSize(7); doc.setTextColor(80); doc.text('F. SALIDA = fin de trabajos (F. PROM TRAB TERM) · F. GILDE = fecha de entrega (F. PROM SALIDA). Alerta calculada por el sistema.', 6, Math.min(y, 205));
+  saveFile('Ronda_Lenoir_' + dia + '.pdf', doc.output('blob'));
+  if (!S.rondaVer) { try { await q(sb.from('rondas').upsert({fecha:dia, datos:{rows:R.rows, niv:R.niv}, tipo:$('#rTipo').selectedOptions[0].textContent, generado_ts:new Date().toISOString(), uid:S.me}, {onConflict:'fecha'})); loadRondas(); } catch (e) {} }
+}
+function saveFile(name, blob) {
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000); toast('Descargando ' + name);
+}
+const xls = (name, head, rows) => xlsMulti(name, [['Datos', head, rows]]);
+function xlsMulti(name, sheets) { if (!window.XLSX) return toast('No se pudo cargar el generador de Excel.'); const wb = XLSX.utils.book_new(); sheets.forEach(([n, head, rows]) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([head, ...rows]), n.slice(0, 31))); saveFile(name, new Blob([XLSX.write(wb, {bookType:'xlsx', type:'array'})], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})); }
+
+
+/* =========================================================
+   ETAPA 5 · metas, asignación, liquidaciones
+   ========================================================= */
+const mesDe = id => ($(id) && $(id).value) || hoyS().slice(0, 7);
+const finMes = m => { const [y, mm] = m.split('-').map(Number); return ymd(new Date(y, mm, 0)); };
+function periodo(m, qn) { const fin = finMes(m); return qn === '1' ? {desde:m + '-01', hasta:m + '-15'} : qn === '2' ? {desde:m + '-16', hasta:fin} : {desde:m + '-01', hasta:fin}; }
+const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','setiembre','octubre','noviembre','diciembre'];
+const mesTxt = m => MESES[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4);
+const perTxt = (p, qn) => (qn === '1' ? '1ra quincena' : qn === '2' ? '2da quincena' : 'mes completo') + ' (' + fmt(p.desde) + ' al ' + fmt(p.hasta) + ')';
+const NOPERS = ['', 'S/P', 'SP', '-', '—'];
+const ESP = {PLANCHADO:{campo:'planchador', cant:'horas', u:'h'}, PINTURA:{campo:'pintor', cant:'panos', u:'paños'}};
+function trabBase() { const r = []; for (const t of S.trabRows.values()) { const o = S.ord.get(t.ordenId); if (o) r.push({t, o}); } return r; }
+const r2 = v => Math.round((+v || 0) * 100) / 100;
+const nfmt = v => { const x = r2(v); return x ? x.toLocaleString('es-PE', {maximumFractionDigits:2}) : '0'; };
+function diasMes(m) { const d0 = pd(m + '-01'), fin = finMes(m), hoy = hoyS(); let tot = 0, trab = 0; const d = new Date(d0);
+  while (ymd(d) <= fin) { if (esHab(d)) { tot++; if (ymd(d) <= hoy) trab++; } d.setDate(d.getDate() + 1); } return {tot, trab, rest:tot - trab}; }
+
+/* ---------- metas ---------- */
+async function loadMeta(m) {
+  const p = periodo(m, 'mes'); S.metaDia = S.metaDia || {};
+  try { S.metaDia[m] = await q(sb.rpc('avance_meta', {p_desde:p.desde, p_hasta:p.hasta})); } catch (e) { S.metaDia[m] = null; toast('Para ver la meta, ejecuta el SQL de la etapa 5.'); }
+  if (S.view === 'meta') metaView();
+}
+function metaCard(t, av, meta, d, unidad) {
+  const pct = meta ? av / meta * 100 : 0, ritmo = d.trab ? av / d.trab : 0, proy = ritmo * d.tot, ideal = d.tot ? meta / d.tot * d.trab : 0, falta = Math.max(0, meta - av), nec = d.rest ? falta / d.rest : null;
+  const k = pct >= 100 ? 'var(--verde)' : av >= ideal ? 'var(--verde)' : av >= ideal * 0.9 ? 'var(--amar)' : 'var(--rojo)';
+  return '<div class="card meta" style="--k:' + k + '"><h3>' + t + '</h3><div class="mbig"><b>' + nfmt(av) + '</b><span>de ' + nfmt(meta) + ' ' + unidad + '</span><i>' + Math.round(pct) + '%</i></div>' +
+    '<div class="mbar"><span style="width:' + Math.min(100, pct) + '%"></span><em style="left:' + Math.min(100, d.tot ? d.trab / d.tot * 100 : 0) + '%" title="Donde debería ir hoy"></em></div>' +
+    '<div class="mgrid"><div><span>A hoy debería llevar</span><b>' + nfmt(ideal) + '</b><small>' + (av >= ideal ? 'vamos ' + nfmt(av - ideal) + ' adelante' : 'faltan ' + nfmt(ideal - av) + ' para ir al día') + '</small></div>' +
+    '<div><span>Falta para la meta</span><b>' + nfmt(falta) + '</b><small>' + (pct >= 100 ? 'meta cumplida' : d.rest ? nfmt(nec) + ' por día hábil' : 'mes cerrado') + '</small></div>' +
+    '<div><span>Ritmo actual</span><b>' + nfmt(ritmo) + '</b><small>por día hábil</small></div>' +
+    '<div><span>Si seguimos así, cerramos con</span><b>' + nfmt(proy) + '</b><small>' + Math.round(meta ? proy / meta * 100 : 0) + '% de la meta</small></div></div></div>';
+}
+function metaView() {
+  const m = mesDe('#mtMes'), rows = (S.metaDia || {})[m];
+  $('#bMtEdit').classList.toggle('hide', !can('cfg'));
+  if (rows === undefined) { $('#mtBody').innerHTML = '<div class="motivo">Cargando…</div>'; loadMeta(m); return; }
+  if (rows === null) { $('#mtBody').innerHTML = '<div class="note warn">Falta ejecutar el SQL de la etapa 5 en Supabase.</div>'; return; }
+  const mt = S.metas.find(x => String(x.mes).slice(0, 7) === m) || {horas_meta:2400, panos_meta:800}, d = diasMes(m);
+  const sum = k => rows.reduce((s, r) => s + (+r[k] || 0), 0), tp = sum('panos_cobro'), th = sum('horas_cobro');
+  $('#mtSub').textContent = mesTxt(m) + ' · cuenta los carros ENTREGADOS por su F. SALIDA, con lo que cobra Lenoir (P. COBRO y H. COBRO), igual que la hoja META.';
+  const info = (t, n, c) => '<span class="chipal info"><i style="background:' + c + '"></i>' + t + ' <b>' + n + '</b></span>';
+  $('#mtHero').innerHTML = '<div class="tot"><b>' + d.trab + '/' + d.tot + '</b><span>días hábiles trabajados</span></div><div class="chipsal">' + info('Faltan', d.rest + (d.rest === 1 ? ' día' : ' días'), 'var(--rev)') + info('Carros entregados', sum('unidades'), 'var(--cel)') + info('Paños', Math.round(tp / (+mt.panos_meta || 1) * 100) + '%', tp >= +mt.panos_meta ? 'var(--verde)' : 'var(--cel)') + info('Horas', Math.round(th / (+mt.horas_meta || 1) * 100) + '%', th >= +mt.horas_meta ? 'var(--verde)' : 'var(--ink)') + '</div>';
+  const mx = Math.max(0.0001, ...rows.map(r => Math.max(+r.panos_cobro / (+mt.panos_meta || 1), +r.horas_cobro / (+mt.horas_meta || 1))));
+  $('#mtBody').innerHTML = '<div class="grid2">' + metaCard('Pintura · paños', tp, +mt.panos_meta, d, 'paños') + metaCard('Planchado · horas', th, +mt.horas_meta, d, 'horas') + '</div>' +
+    '<div class="card" style="margin-top:16px"><h3>Avance por día</h3>' + (rows.length ? '<div class="cols">' + rows.map(r => '<div class="c" title="' + fmt(r.dia) + ': ' + nfmt(r.panos_cobro) + ' paños, ' + nfmt(r.horas_cobro) + ' horas, ' + r.unidades + ' carros"><i style="height:' + (r.panos_cobro / (+mt.panos_meta || 1) / mx * 100) + '%;background:var(--cel)"></i><i style="height:' + (r.horas_cobro / (+mt.horas_meta || 1) / mx * 100) + '%;background:var(--ink)"></i></div>').join('') + '</div><div class="colx">' + rows.map((r, i) => '<span>' + (i % 4 === 0 || i === rows.length - 1 ? fmt(r.dia).slice(0, 5) : '') + '</span>').join('') + '</div><div class="legend"><span><i style="background:var(--cel)"></i>Paños</span><span><i style="background:var(--ink)"></i>Horas</span><span>(cada barra en proporción a su meta)</span></div>' : '<div class="motivo">Todavía no hay entregas este mes.</div>') + '</div>';
+  $('#mtDia').innerHTML = '<div class="scroll"><table class="stack"><thead><tr><th>F. SALIDA</th><th>CARROS</th><th>PAÑOS (COBRO)</th><th>HORAS (COBRO)</th><th>PAÑOS (PAGO)</th><th>HORAS (PAGO)</th></tr></thead><tbody>' +
+    (rows.length ? rows.map(r => '<tr><td class="nw">' + fmt(r.dia) + '</td><td class="n">' + r.unidades + '</td><td class="n">' + nfmt(r.panos_cobro) + '</td><td class="n">' + nfmt(r.horas_cobro) + '</td><td class="n">' + nfmt(r.panos_pago) + '</td><td class="n">' + nfmt(r.horas_pago) + '</td></tr>').join('') +
+      '<tr style="font-weight:700"><td>TOTAL</td><td class="n">' + sum('unidades') + '</td><td class="n">' + nfmt(tp) + '</td><td class="n">' + nfmt(th) + '</td><td class="n">' + nfmt(sum('panos_pago')) + '</td><td class="n">' + nfmt(sum('horas_pago')) + '</td></tr>' : '<tr><td colspan="6"><div class="empty">Todavía no hay entregas este mes.</div></td></tr>') +
+    '</tbody></table></div><p class="motivo">COBRO = lo que cobra Lenoir (cuenta para la meta). PAGO = lo que se paga a planchadores y pintores (sin reprocesos).</p>';
+  if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#fMeta')) return;
+  $('#mtEdit').innerHTML = '<form class="f" id="fMeta"><label>Meta de paños de ' + mesTxt(m) + '<input type="number" name="panos" value="' + esc(mt.panos_meta) + '" step="1"></label><label>Meta de horas<input type="number" name="horas" value="' + esc(mt.horas_meta) + '" step="1"></label><div class="w"><button class="btn p">Guardar meta</button></div></form>';
+  S.metaRows = rows;
+}
+async function guardarMeta(form) {
+  const m = mesDe('#mtMes'), fd = new FormData(form);
+  await guard(async () => { const row = {mes:m + '-01', panos_meta:+fd.get('panos') || 0, horas_meta:+fd.get('horas') || 0}; await q(sb.from('metas').upsert(row, {onConflict:'mes'}));
+    const i = S.metas.findIndex(x => String(x.mes).slice(0, 7) === m); if (i >= 0) S.metas[i] = row; else S.metas.push(row); saved('Meta guardada.'); });
+}
+
+/* ---------- asignación y producción ---------- */
+const ASIG_COLS = [
+  ['ENTREGADO', 'Q1 · del mes', (s, i, P) => s >= P.x1 && s <= P.x2 && i >= P.x1 && i <= P.aa2],
+  ['ENTREGADO', 'Q1 · rezagado', (s, i, P) => s >= P.x1 && s <= P.x2 && i < P.x1],
+  ['ENTREGADO', 'Q2 · del mes', (s, i, P) => s >= P.aa1 && s <= P.aa2 && i >= P.aa1 && i <= P.aa2],
+  ['ENTREGADO', 'Q2 · rezagado meses ant.', (s, i, P) => s >= P.aa1 && s <= P.aa2 && i < P.x1],
+  ['ENTREGADO', 'Q2 · rezagado de Q1', (s, i, P) => s >= P.aa1 && s <= P.aa2 && i >= P.x1 && i <= P.x2],
+  ['EN PROCESO', 'del mes (Q2)', (s, i, P) => i >= P.aa1 && i <= P.aa2], ['EN PROCESO', 'meses anteriores', (s, i, P) => i < P.x1], ['EN PROCESO', 'de Q1', (s, i, P) => i >= P.x1 && i <= P.x2],
+  ['AVANCE', 'del mes (Q2)', (s, i, P) => i >= P.aa1 && i <= P.aa2], ['AVANCE', 'meses anteriores', (s, i, P) => i < P.x1], ['AVANCE', 'de Q1', (s, i, P) => i >= P.x1 && i <= P.x2],
+  ['PARALIZADO', 'del mes (Q2)', (s, i, P) => i >= P.aa1 && i <= P.aa2], ['PARALIZADO', 'meses anteriores', (s, i, P) => i < P.x1], ['PARALIZADO', 'de Q1', (s, i, P) => i >= P.x1 && i <= P.x2]];
+const ASIG_ASIGNADO = [0, 2, 4, 5, 7, 8, 10, 11, 13]; // como "TOTAL ASIGNADO EN EL MES" del Excel
+function asignacion(m, esp) {
+  const P = {x1:m + '-01', x2:m + '-15', aa1:m + '-16', aa2:finMes(m)}, E = ESP[esp], per = new Map();
+  trabBase().forEach(({t, o}) => { const n = (t[E.campo] || '').toUpperCase().trim(), c = +t[E.cant] || 0; if (NOPERS.includes(n) || !c) return;
+    const s = o.fSalida || '', i = o.fInicio || '';
+    ASIG_COLS.forEach((col, k) => { if (o.estado === col[0] && (col[0] !== 'ENTREGADO' || s) && i && col[2](s, i, P)) { if (!per.has(n)) per.set(n, new Array(ASIG_COLS.length).fill(0)); per.get(n)[k] += c; } }); });
+  return [...per].sort((a, b) => a[0].localeCompare(b[0]));
+}
+function produccion(p, esp) { // como la hoja PROYECTADO: entregado por F. SALIDA y en proceso por F. GILDE
+  const E = ESP[esp], per = new Map();
+  trabBase().forEach(({t, o}) => { const n = (t[E.campo] || '').toUpperCase().trim(), c = +t[E.cant] || 0; if (!n || !c) return;
+    const ent = o.estado === 'ENTREGADO' && o.fSalida >= p.desde && o.fSalida <= p.hasta, pro = o.estado === 'EN PROCESO' && o.fGilde >= p.desde && o.fGilde <= p.hasta;
+    if (!ent && !pro) return; const r = per.get(n) || {ent:0, pro:0, sp:0}; if (ent) { r.ent += c; if (t.sinPago) r.sp += c; } else r.pro += c; per.set(n, r); });
+  return [...per].sort((a, b) => (b[1].ent + b[1].pro) - (a[1].ent + a[1].pro));
+}
+function asigView() {
+  const m = mesDe('#asMes'), qn = $('#asQ').value || 'mes', p = periodo(m, qn), esp = S.asEsp || 'PLANCHADO', u = ESP[esp].u; S.asigP = {m, qn, p};
+  const L = produccion(p, esp), tot = k => L.reduce((a, [, r]) => a + r[k], 0), mx = Math.max(1, ...L.map(([, r]) => r.ent + r.pro));
+  $('#asSub').textContent = mesTxt(m) + ' · ' + perTxt(p, qn);
+  const info = (t, n, c) => '<span class="chipal info"><i style="background:' + c + '"></i>' + t + ' <b>' + n + '</b></span>';
+  $('#asHero').innerHTML = '<div class="tot"><b>' + nfmt(tot('ent') + tot('pro')) + '</b><span>' + u + ' de ' + (esp === 'PLANCHADO' ? 'planchado' : 'pintura') + ' en el periodo</span></div><div class="chipsal">' + info('Entregado', nfmt(tot('ent')), 'var(--verde)') + info('En proceso', nfmt(tot('pro')), 'var(--nara)') + info(esp === 'PLANCHADO' ? 'Planchadores' : 'Pintores', L.filter(([n]) => !NOPERS.includes(n)).length, 'var(--cel)') + '</div>';
+  $('#asSeg').innerHTML = [['PLANCHADO','Planchado (horas)'],['PINTURA','Pintura (paños)']].map(([k, t]) => '<button type="button" role="tab" data-asesp="' + k + '" aria-selected="' + (esp === k) + '"' + (esp === k ? ' class="on"' : '') + '>' + t + '</button>').join('');
+  $('#asHead').innerHTML = '<tr><th class="bar"></th><th>' + (esp === 'PLANCHADO' ? 'PLANCHADOR' : 'PINTOR') + '</th><th>ENTREGADO</th><th>EN PROCESO</th><th>TOTAL</th></tr>';
+  $('#asBody').innerHTML = L.length ? L.map(([n, r]) => '<tr class="row"><td class="bar" style="background:' + (NOPERS.includes(n) ? 'var(--rev)' : 'var(--cel)') + '"></td><td class="c-pl"><b>' + esc(n) + '</b>' + (NOPERS.includes(n) ? '<div class="sm">sin asignar</div>' : '<div class="mini"><i style="width:' + ((r.ent + r.pro) / mx * 100) + '%"></i></div>') + '</td>' +
+    '<td class="c-et" data-lbl="Entregado ">' + nfmt(r.ent) + ' ' + u + (r.sp ? ' <span class="motivo">(' + nfmt(r.sp) + ' sin pago)</span>' : '') + '</td><td class="c-fg" data-lbl="En proceso ">' + nfmt(r.pro) + ' ' + u + '</td><td class="n c-di"><b>' + nfmt(r.ent + r.pro) + ' ' + u + '</b></td></tr>').join('')
+    : '<tr><td colspan="5"><div class="empty">Sin datos en este periodo.</div></td></tr>';
+  const A = asignacion(m, esp), sm = arr => arr.reduce((a, v) => a + v, 0);
+  $('#mdAsDetT').textContent = 'Asignación de ' + mesTxt(m) + ' · ' + (esp === 'PLANCHADO' ? 'planchado (horas)' : 'pintura (paños)');
+  $('#asDet').innerHTML = '<div class="scroll"><table class="asig"><thead><tr><th rowspan="2">' + (esp === 'PLANCHADO' ? 'PLANCHADOR' : 'PINTOR') + '</th><th colspan="5">ENTREGADO</th><th colspan="3">EN PROCESO</th><th colspan="3">AVANCE</th><th colspan="3">PARALIZADO</th><th rowspan="2">TOTAL ASIGNADO</th><th rowspan="2">TOTAL ENTREGADO</th><th rowspan="2">TOTAL GENERAL</th></tr><tr>' + ASIG_COLS.map(c => '<th>' + esc(c[1]) + '</th>').join('') + '</tr></thead><tbody>' +
+    (A.length ? A.map(([n, v]) => '<tr><td><b>' + esc(n) + '</b></td>' + v.map(x => '<td class="n">' + (x ? nfmt(x) : '<span class="motivo">0</span>') + '</td>').join('') + '<td class="n"><b>' + nfmt(ASIG_ASIGNADO.reduce((a, k) => a + v[k], 0)) + '</b></td><td class="n"><b>' + nfmt(sm(v.slice(0, 5))) + '</b></td><td class="n"><b>' + nfmt(sm(v)) + '</b></td></tr>').join('') : '<tr><td colspan="18"><div class="motivo">Sin datos.</div></td></tr>') +
+    '</tbody></table></div><p class="motivo">Q1 = del 1 al 15 · Q2 = del 16 al fin de mes. "Del mes" o "rezagado" se decide por la F. INICIO del carro, igual que la hoja ASIGNACION CONTRATISTA.</p>';
+}
+
+/* ---------- liquidaciones (solo administración) ---------- */
+const grupoDe = sede => { const g = S.sedeGrupo.find(x => x.sede === sede); return g ? g.grupo : 'HYUNDAI'; };
+function tarifaDe(grupo, tipo, fecha) { const L = S.tarifas.filter(t => t.grupo === grupo && t.tipo === tipo && t.vigente_desde <= fecha).sort((a, b) => b.vigente_desde.localeCompare(a.vigente_desde)); const t = L[0]; return t ? {base:+t.base, igv:+t.igv, total:r2(+t.base * (1 + +t.igv))} : null; }
+const signo = a => a.tipo === 'BONO' ? 1 : a.tipo === 'OTRO' ? 1 : -1;
+function liqCalc(p) {
+  const dv = $('#lDesc') ? $('#lDesc').value : '', pct = dv !== '' ? +dv : +(S.cfg.descLiq ?? 12), M = new Map(), faltan = new Set();
+  ['PLANCHADO', 'PINTURA'].forEach(tipo => { const E = ESP[tipo];
+    trabBase().forEach(({t, o}) => { const n = (t[E.campo] || '').toUpperCase().trim(), c = +t[E.cant] || 0;
+      if (NOPERS.includes(n) || !c || t.sinPago || o.estado !== 'ENTREGADO' || !o.fSalida || o.fSalida < p.desde || o.fSalida > p.hasta) return;
+      const g = grupoDe(o.sede), tf = tarifaDe(g, tipo, p.hasta); if (!tf) { faltan.add(g + ' ' + tipo); return; }
+      const k = n + '|' + tipo, r = M.get(k) || {contratista:n, tipo, cantidad:0, monto:0, lineas:[]};
+      r.cantidad += c; r.monto += c * tf.total; r.lineas.push({placa:o.placa, ot:o.ot, f_salida:o.fSalida, sede:o.sede, grupo:g, trabajo:t.tipo, cantidad:c, tarifa:tf.total, monto:r2(c * tf.total)}); M.set(k, r); }); });
+  const rows = [...M.values()].sort((a, b) => a.tipo.localeCompare(b.tipo) || a.contratista.localeCompare(b.contratista)), usado = new Set();
+  rows.forEach(r => { r.cantidad = r2(r.cantidad); r.monto = r2(r.monto); r.descuento_pct = pct; r.descuento = r2(r.monto * pct / 100);
+    const aj = usado.has(r.contratista) ? [] : S.ajustes.filter(a => a.contratista === r.contratista && !a.liquidacion_id && a.fecha <= p.hasta); usado.add(r.contratista);
+    r.ajList = aj; r.ajustes = r2(aj.reduce((s, a) => s + signo(a) * Math.abs(+a.monto), 0)); r.neto = r2(r.monto - r.descuento + r.ajustes);
+    r.guardada = S.liqs.find(l => l.desde === p.desde && l.hasta === p.hasta && l.contratista === r.contratista && l.tipo === r.tipo) || null; });
+  // liquidaciones guardadas del periodo que ya no salen en el cálculo (siguen visibles)
+  S.liqs.filter(l => l.desde === p.desde && l.hasta === p.hasta && !rows.some(r => r.contratista === l.contratista && r.tipo === l.tipo)).forEach(l => rows.push({contratista:l.contratista, tipo:l.tipo, cantidad:+l.cantidad, monto:+l.monto, descuento_pct:+l.descuento_pct, descuento:r2(l.monto * l.descuento_pct / 100), ajustes:+l.ajustes, neto:+l.neto, lineas:(l.detalle || {}).lineas || [], ajList:[], guardada:l}));
+  return {rows, faltan:[...faltan], pct};
+}
+function liqView() {
+  if (!can('money')) return;
+  if ($('#lDesc').value === '') $('#lDesc').value = S.cfg.descLiq ?? 12;
+  $('#lPersL').innerHTML = personas().map(v => '<option value="' + esc(v) + '">').join('');
+  const m = mesDe('#lqMes'), qn = $('#lqQ').value || '1', p = periodo(m, qn), {rows, faltan, pct} = liqCalc(p); S.liqRows = {p, rows};
+  const tot = k => r2(rows.reduce((s, r) => s + (+((r.guardada && r.guardada.estado === 'CERRADA') ? (k === 'descuento' ? r.guardada.monto * r.guardada.descuento_pct / 100 : r.guardada[k]) : r[k]) || 0), 0));
+  $('#lqWarn').innerHTML = faltan.length ? '<div class="note warn">Falta la tarifa de: ' + esc(faltan.join(', ')) + '. Agrégala en "Tarifas y descuento".</div>' : '';
+  const nC = rows.filter(r => r.guardada && r.guardada.estado === 'CERRADA').length, nB = rows.filter(r => r.guardada && r.guardada.estado !== 'CERRADA').length;
+  const info = (t, n, c) => '<span class="chipal info"><i style="background:' + c + '"></i>' + t + ' <b>' + n + '</b></span>';
+  $('#lqSub').textContent = perTxt(p, qn) + ' · ' + rows.length + ' contratista(s). Solo administración.';
+  $('#lqHero').innerHTML = '<div class="big"><b>' + soles(tot('neto')) + '</b><span>neto a pagar en el periodo</span></div><div class="chipsal">' + info('Bruto con IGV', soles(tot('monto')), 'var(--cel)') + info('Descuento ' + pct + '%', '−' + soles(tot('descuento')), 'var(--nara)') + info('Ajustes', soles(tot('ajustes')), 'var(--para)') + info('Cerradas', nC + ' de ' + rows.length, 'var(--verde)') + (nB ? info('Borradores', nB, 'var(--rev)') : '') + '</div>';
+  $('#lqBody').innerHTML = rows.length ? rows.map((r, i) => { const g = r.guardada, cerr = g && g.estado === 'CERRADA', v = cerr ? {cantidad:g.cantidad, monto:g.monto, descuento:r2(g.monto * g.descuento_pct / 100), ajustes:g.ajustes, neto:g.neto} : r, cambio = g && !cerr && (r2(g.neto) !== r.neto);
+    return '<tr class="row"><td class="bar" style="background:' + (cerr ? 'var(--verde)' : g ? 'var(--rev)' : 'var(--line)') + '"></td><td class="c-pl"><b>' + esc(r.contratista) + '</b><div class="sm">' + (r.tipo === 'PLANCHADO' ? 'Planchado' : 'Pintura') + '</div></td>' +
+      '<td class="c-x n">' + nfmt(v.cantidad) + ' ' + ESP[r.tipo].u + '</td><td class="c-x n">' + soles(v.monto) + '</td><td class="c-x n">−' + soles(v.descuento) + '</td><td class="c-x n">' + (+v.ajustes ? soles(v.ajustes) : '—') + '</td>' +
+      '<td class="n c-di"><b>' + soles(v.neto) + '</b></td><td class="c-et">' + (cerr ? '<span class="pill" style="background:var(--verde)">CERRADA</span><div class="sm">' + fmtTs(g.cerrado_ts) + '</div>' : g ? '<span class="pill" style="background:var(--rev)">BORRADOR</span>' + (cambio ? '<div class="sm" style="color:var(--nara)">cambió desde que se guardó</div>' : '') : '<span class="motivo">sin guardar</span>') + '<div class="sm r-mob">' + nfmt(v.cantidad) + ' ' + ESP[r.tipo].u + ' · bruto ' + soles(v.monto) + '</div></td>' +
+      '<td class="c-al"><div class="fx" style="gap:4px;flex-wrap:nowrap"><button class="btn s" data-ldet="' + i + '">Ver</button>' + (cerr ? '' : '<button class="btn s" data-lsave="' + i + '">Guardar</button><button class="btn s k" data-lclose="' + i + '">Cerrar</button>') + '</div></td></tr>'; }).join('')
+    : '<tr><td colspan="9"><div class="empty">No hay trabajos entregados en este periodo.</div></td></tr>';
+  const npa = S.ajustes.filter(a => !a.liquidacion_id).length; $('#ajCnt').textContent = npa; $('#ajCnt').classList.toggle('hide', !npa);
+  const pend = S.ajustes.filter(a => !a.liquidacion_id).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+  $('#ajList').innerHTML = pend.length ? '<div class="scroll"><table class="stack"><thead><tr><th>FECHA</th><th>CONTRATISTA</th><th>TIPO</th><th>MONTO</th><th>MOTIVO</th><th></th></tr></thead><tbody>' + pend.map(a => '<tr><td class="nw">' + fmt(a.fecha) + '</td><td><b>' + esc(a.contratista) + '</b></td><td>' + esc(a.tipo) + '</td><td class="n">' + (signo(a) < 0 ? '−' : '+') + soles(Math.abs(a.monto)) + '</td><td>' + esc(a.motivo) + '</td><td><button class="btn s" data-ajdel="' + a.id + '">Quitar</button></td></tr>').join('') + '</tbody></table></div>' : '<div class="motivo">No hay ajustes pendientes.</div>';
+  $('#tfList').innerHTML = '<div class="scroll"><table><thead><tr><th>GRUPO</th><th>TIPO</th><th>BASE</th><th>IGV</th><th>CON IGV</th><th>DESDE</th></tr></thead><tbody>' + S.tarifas.slice().sort((a, b) => a.grupo.localeCompare(b.grupo) || a.tipo.localeCompare(b.tipo) || b.vigente_desde.localeCompare(a.vigente_desde)).map(t => '<tr><td>' + esc(t.grupo) + '</td><td>' + esc(t.tipo) + '</td><td class="n">' + soles(t.base) + '</td><td class="n">' + Math.round(t.igv * 100) + '%</td><td class="n"><b>' + soles(t.base * (1 + +t.igv)) + '</b></td><td class="nw">' + fmt(t.vigente_desde) + '</td></tr>').join('') + '</tbody></table></div>';
+  const sedes = [...new Set([...uniq('sede'), ...S.sedeGrupo.map(x => x.sede)])].sort(), grupos = [...new Set(['HYUNDAI', 'LA MOLINA', ...S.tarifas.map(t => t.grupo)])];
+  $('#sgList').innerHTML = '<div class="scroll"><table><thead><tr><th>SEDE</th><th>GRUPO DE TARIFA</th></tr></thead><tbody>' + sedes.map(s => '<tr><td>' + esc(s) + '</td><td><select data-sg="' + esc(s) + '">' + opts(grupos, grupoDe(s)) + '</select></td></tr>').join('') + '</tbody></table></div>';
+  const hist = S.liqs.filter(l => l.estado === 'CERRADA').sort((a, b) => String(b.hasta).localeCompare(String(a.hasta)) || a.contratista.localeCompare(b.contratista)).slice(0, 60);
+  $('#lqHist').innerHTML = hist.length ? '<div class="scroll"><table class="stack"><thead><tr><th>PERIODO</th><th>CONTRATISTA</th><th>TIPO</th><th>CANTIDAD</th><th>NETO</th><th>CERRADA</th></tr></thead><tbody>' + hist.map(l => '<tr><td class="nw">' + fmt(l.desde) + ' – ' + fmt(l.hasta) + '</td><td><b>' + esc(l.contratista) + '</b></td><td>' + esc(l.tipo) + '</td><td class="n">' + nfmt(l.cantidad) + '</td><td class="n"><b>' + soles(l.neto) + '</b></td><td class="nw">' + fmtTs(l.cerrado_ts) + ' · ' + esc(userName(l.cerrado_por)) + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="motivo">Todavía no hay liquidaciones cerradas.</div>';
+}
+function liqDetalle(i) {
+  const r = S.liqRows.rows[i]; if (!r) return; const p = S.liqRows.p;
+  S.ficha = null;
+  $('#drIn').innerHTML = '<div class="dhead fx"><div class="sp"><h1>' + esc(r.contratista) + ' · ' + esc(r.tipo) + '</h1><div class="sub">' + fmt(p.desde) + ' al ' + fmt(p.hasta) + ' · ' + r.lineas.length + ' trabajos</div></div><button class="btn" id="fClose">← Volver</button></div>' +
+    '<div class="kpis">' + kpisHTML([['Cantidad', nfmt(r.cantidad) + ' ' + ESP[r.tipo].u, 'var(--cel)'], ['Bruto', soles(r.monto), 'var(--cel)'], ['Descuento ' + r.descuento_pct + '%', soles(r.descuento), 'var(--nara)'], ['Neto', soles(r.neto), 'var(--verde)']]) + '</div>' +
+    (r.ajList.length ? '<div class="note">Ajustes: ' + r.ajList.map(a => esc(a.tipo) + ' ' + (signo(a) < 0 ? '−' : '+') + soles(Math.abs(a.monto)) + ' (' + esc(a.motivo) + ')').join(' · ') + '</div>' : '') +
+    '<div class="scroll"><table class="stack"><thead><tr><th>PLACA</th><th>OT</th><th>F. SALIDA</th><th>SEDE</th><th>TRABAJO</th><th>CANTIDAD</th><th>TARIFA</th><th>MONTO</th></tr></thead><tbody>' + r.lineas.slice().sort((a, b) => String(a.f_salida).localeCompare(String(b.f_salida))).map(l => '<tr><td class="nw"><b>' + esc(l.placa) + '</b></td><td>' + esc(l.ot) + '</td><td class="nw">' + fmt(l.f_salida) + '</td><td>' + esc(l.sede || '') + ' <span class="motivo">' + esc(l.grupo) + '</span></td><td>' + esc(l.trabajo) + '</td><td class="n">' + nfmt(l.cantidad) + '</td><td class="n">' + soles(l.tarifa) + '</td><td class="n">' + soles(l.monto) + '</td></tr>').join('') + '</tbody></table></div>' +
+    '<button class="btn" style="margin-top:12px" id="bLdetXls" data-i="' + i + '">Exportar detalle a Excel</button>';
+  $('#dr').classList.add('on');
+}
+async function liqGuardar(i, cerrar) {
+  const r = S.liqRows.rows[i], p = S.liqRows.p; if (!r || (r.guardada && r.guardada.estado === 'CERRADA')) return;
+  await guard(async () => {
+    const row = {desde:p.desde, hasta:p.hasta, contratista:r.contratista, tipo:r.tipo, cantidad:r.cantidad, tarifa:r.cantidad ? r2(r.monto / r.cantidad) : 0, monto:r.monto, descuento_pct:r.descuento_pct, ajustes:r.ajustes, neto:r.neto, detalle:{lineas:r.lineas, ajustes:r.ajList.map(a => ({id:a.id, tipo:a.tipo, monto:a.monto, motivo:a.motivo}))}, estado:'BORRADOR'};
+    const d = await q(sb.from('liquidaciones').upsert(row, {onConflict:'desde,hasta,contratista,tipo'}).select('*')); const g = d[0];
+    if (cerrar) {
+      if (r.ajList.length) await q(sb.from('ajustes').update({liquidacion_id:g.id}).in('id', r.ajList.map(a => a.id)));
+      const c = await q(sb.from('liquidaciones').update({estado:'CERRADA', cerrado_por:S.me, cerrado_ts:new Date().toISOString()}).eq('id', g.id).select('*')); Object.assign(g, c[0]);
+      r.ajList.forEach(a => { a.liquidacion_id = g.id; });
+    }
+    const k = S.liqs.findIndex(l => l.id === g.id); if (k >= 0) S.liqs[k] = g; else S.liqs.push(g);
+    saved(cerrar ? 'Liquidación de ' + r.contratista + ' cerrada. Ya no se puede cambiar.' : 'Borrador guardado.');
+  });
+}
+async function guardarAjuste(form) {
+  const fd = new FormData(form), row = {contratista:(fd.get('contratista') || '').trim().toUpperCase(), tipo:fd.get('tipo'), monto:Math.abs(+fd.get('monto') || 0), fecha:fd.get('fecha') || hoyS(), motivo:(fd.get('motivo') || '').trim()};
+  if (!row.contratista || !row.monto || !row.motivo) return toast('Completa contratista, monto y motivo.');
+  await guard(async () => { const d = await q(sb.from('ajustes').insert(row).select('*')); S.ajustes.push(d[0]); form.reset(); saved('Ajuste registrado.'); });
+}
+async function borrarAjuste(id) { await guard(async () => { await q(sb.from('ajustes').delete().eq('id', id)); S.ajustes = S.ajustes.filter(a => a.id !== +id); saved('Ajuste quitado.'); }); }
+async function guardarTarifa(form) {
+  const fd = new FormData(form), row = {grupo:(fd.get('grupo') || '').trim().toUpperCase(), tipo:fd.get('tipo'), base:+fd.get('base'), igv:(+fd.get('igv') || 0) / 100, vigente_desde:fd.get('desde')};
+  if (!row.grupo || !row.base || !row.vigente_desde) return toast('Completa grupo, tarifa y fecha.');
+  await guard(async () => { const d = await q(sb.from('tarifas').upsert(row, {onConflict:'grupo,tipo,vigente_desde'}).select('*')); S.tarifas = S.tarifas.filter(t => t.id !== d[0].id).concat(d); form.reset(); saved('Tarifa guardada.'); });
+}
+async function setSedeGrupo(sede, grupo) { await guard(async () => { await q(sb.from('sede_grupo').upsert({sede, grupo}, {onConflict:'sede'})); S.sedeGrupo = S.sedeGrupo.filter(x => x.sede !== sede).concat([{sede, grupo}]); saved('Grupo de ' + sede + ': ' + grupo + '.'); }); }
+async function guardarDesc() { const v = Math.max(0, Math.min(100, +$('#lDesc').value || 0)); await guard(async () => { const data = Object.assign({}, S.cfg, {descLiq:v}); await q(sb.from('config').upsert({id:'app', data, editado:new Date().toISOString()})); S.cfg = data; saved('Descuento guardado: ' + v + '%.'); }); }
+
+/* ---------- catálogos editables ---------- */
+function catView() {
+  const el = $('#catBody'); if (!el) return; const listas = [...new Set(S.catRows.map(r => r.lista))].sort(), sel = $('#catL') ? $('#catL').value : '';
+  const l = listas.includes(sel) ? sel : (listas.includes('CHOFER') ? 'CHOFER' : listas[0]);
+  const vals = S.catRows.filter(r => r.lista === l).sort((a, b) => (a.orden || 0) - (b.orden || 0) || a.valor.localeCompare(b.valor));
+  el.innerHTML = '<div class="fx"><select id="catL" aria-label="Lista">' + opts(listas, l) + '</select><span class="motivo">' + vals.filter(v => v.activo).length + ' activos de ' + vals.length + '</span></div>' +
+    '<div class="chips">' + vals.map(v => '<label class="chipc' + (v.activo ? '' : ' off') + '"><input type="checkbox" data-catid="' + v.id + '"' + (v.activo ? ' checked' : '') + (can('cfg') ? '' : ' disabled') + '> ' + esc(v.valor) + '</label>').join('') + '</div>' +
+    (can('cfg') ? '<form class="fx" id="fCat" style="margin-top:8px"><input name="valor" placeholder="Nuevo valor para ' + esc(l) + '" style="flex:1"><button class="btn p">Agregar</button></form>' : '') +
+    '<p class="motivo">Desmarcar = ya no aparece en las listas para elegir, pero no se borra de los datos antiguos.</p>';
+}
+async function setCatActivo(id, activo) { await guard(async () => { await q(sb.from('catalogos').update({activo}).eq('id', id)); const r = S.catRows.find(x => x.id === +id); if (r) r.activo = activo; setCat(S.catRows); saved(activo ? 'Valor activado.' : 'Valor desactivado.'); }); }
+async function addCat(form) { const v = (new FormData(form).get('valor') || '').trim().toUpperCase(), l = $('#catL').value; if (!v) return;
+  await guard(async () => { const d = await q(sb.from('catalogos').upsert({lista:l, valor:v, activo:true, orden:999}, {onConflict:'lista,valor'}).select('*')); S.catRows = S.catRows.filter(r => r.id !== d[0].id).concat(d); setCat(S.catRows); form.reset(); saved('Agregado a ' + l + '.'); }); }
+
+/* ---------- rondas guardadas ---------- */
+async function loadRondas() { S.rondas = await soft(q(sb.from('rondas').select('fecha,tipo,generado_ts').order('fecha', {ascending:false}).limit(120))); rondaHistSel(); }
+function rondaHistSel() { const el = $('#rHistList'); if (!el) return; el.innerHTML = S.rondas.length ? S.rondas.map(r => '<button type="button" data-rver="' + r.fecha + '"' + (S.rondaVer && S.rondaVer.dia === r.fecha ? ' class="on"' : '') + '><i style="background:var(--cel)"></i><span><b style="font:inherit">' + fmt(r.fecha) + '</b> · ' + esc(r.tipo || '') + '</span><span class="motivo">' + fmtTs(r.generado_ts).slice(11) + '</span></button>').join('') : '<div class="motivo">Todavía no hay rondas guardadas.</div>'; }
+async function verRonda(fecha) {
+  if (!fecha) { S.rondaVer = null; ronda(); return; }
+  try { const d = await q(sb.from('rondas').select('*').eq('fecha', fecha).limit(1)); if (!d[0]) return; S.rondaVer = {dia:fecha, rows:d[0].datos.rows || [], niv:d[0].datos.niv || [], ts:d[0].generado_ts}; ronda(); } catch (e) { toast('No se pudo abrir la ronda: ' + (e.message || e)); }
+}
+
+/* ---------- ficha del vehículo ---------- */
+async function loadFichaHist(id) { try { const d = await q(sb.from('historial').select('*').eq('oid', id).order('ts', {ascending:false}).limit(300)); if (S.ficha === id) { S.fichaHist = d.map(fromRow); const el = $('#fHist'); if (el) el.innerHTML = histTL(); } } catch (e) {} }
+async function loadFotos(id) {
+  try { const d = await q(sb.from('fotos').select('*').eq('orden_id', id).order('id')); let urls = [];
+    if (d.length) { const {data, error} = await sb.storage.from('fotos').createSignedUrls(d.map(f => f.ruta), 3600); if (!error) urls = data || []; }
+    if (S.ficha === id) { S.fichaFotos = d.map((f, i) => ({tipo:f.tipo, ts:f.ts, url:(urls[i] || {}).signedUrl})); const el = $('#fFotos'); if (el) el.innerHTML = fotosHTML(); }
+  } catch (e) { if (S.ficha === id) { S.fichaFotos = []; const el = $('#fFotos'); if (el) el.innerHTML = fotosHTML(); } }
+}
+const fotosHTML = () => S.fichaFotos == null ? '<div class="motivo">Cargando fotos…</div>' : S.fichaFotos.length ? '<div class="thumbs">' + S.fichaFotos.filter(f => f.url).map(f => '<img src="' + esc(f.url) + '" data-zoom="' + esc(f.url) + '" alt="Foto de ' + esc(f.tipo) + ' del ' + fmtTs(f.ts) + '" title="' + esc(f.tipo) + ' · ' + fmtTs(f.ts) + '" loading="lazy">').join('') + '</div>' : '<div class="motivo">Sin fotos todavía.</div>';
+function histTL() { const h = S.fichaHist; return h.length ? '<div class="tl">' + h.map(x => '<div><small>' + fmtTs(x.ts) + ' · ' + esc(x.usuario || userName(x.uid)) + ' · ' + esc(HLAB[x.tipo] || x.tipo) + '</small><br>' + esc(x.antes ? x.antes + ' → ' + x.ahora : x.ahora || '') + (x.obs ? ' <i>«' + esc(x.obs) + '»</i>' : '') + '</div>').join('') + '</div>' : '<div class="motivo">Sin cambios registrados todavía (los datos iniciales vienen del Excel).</div>'; }
+const sec = (k, title, body) => { S._sec.push({k, title, body}); return ''; };  // las secciones se reparten en pestañas
+const trabDe = id => (S.trab.get(id) || []).slice().sort((a, b) => a._id - b._id);
+function ficha(id, keep) {
+  const o = S.ord.get(id); if (!o) { closeF(); return; }
+  const hoy = hoyS(), e = evalO(o, hoy); S.ficha = id;
+  if (!keep) { S.fichaHist = []; S.fichaFotos = null; S.fDirty = false; S.fTab = 'res'; loadFichaHist(id); loadFotos(id);
+    if (!(S.erp && S.erp.has(norm(o.placa)) && (!o.ot || (S.erpOt && S.erpOt.has(String(o.ot)))))) erpLoad([o.placa], [o.ot]).then(() => { if (S.ficha === id && ['res','erp'].includes(S.fTab)) ficha(id, true); }); }
+  S._sec = [];
+  const otras = [...S.ord.values()].filter(x => norm(x.placa) === norm(o.placa) && x._id !== id).sort((a, b) => String(b.fIngreso || '').localeCompare(String(a.fIngreso || '')));
+  const reps = repsDe(o), pend = reps.filter(i => !REC.includes(i.estado));
+  const F = (l, v) => '<div><span>' + l + '</span><b>' + esc(v || '—') + '</b></div>';
+  const etapas = (S.cfg.etapas || DEF_ET).map(x => x.n);
+  const ts = trabDe(id), money = can('money'), movs = S.movs.filter(m => m.ordenId === id), rp = S.repro.filter(r => r.ordenId === id);
+  const scroll = keep ? $('#drIn').scrollTop : 0;
+  const tot = k => Math.round(ts.filter(t => !t.sinPago).reduce((s, t) => s + (+t[k] || 0), 0) * 100) / 100;
+  const valorT = money ? ts.reduce((s, t) => s + (+((S.montos.get(t._id) || {}).valor) || 0), 0) : 0;
+
+  let h = '<div class="dhead fx"><div class="sp"><h1>' + esc(o.placa) + ' <span style="color:var(--celD)">' + (o.ot ? 'OT ' + esc(o.ot) : 'sin OT') + '</span>' + (o.otProvisional ? '<span class="tag w">OT PROVISIONAL</span>' : '') + (o.pcPendiente ? '<span class="tag w">PC PENDIENTE</span>' : '') + '</h1><div class="sub">' + esc([o.marca, o.modelo, o.color].filter(Boolean).join(' · ')) + ' · ' + esc(o.sede || '') + ' · ' + esc(o.cia || '') + '</div><div class="fsub">' + alHTML(e) + estHTML(o.estado) + '<span class="motivo">etapa <b>' + esc(o.etapa || '—') + '</b>' + (o.fGilde ? ' · entrega ' + fmt(o.fGilde) : '') + '</span></div></div><button class="btn" id="fClose">← Volver</button></div>';
+  h += '<div class="note" style="border-left-color:' + NIV[e.nivel].c + '">' + alHTML(e) + ' · ' + estHTML(o.estado) + ' · etapa <b>' + esc(o.etapa || '—') + '</b>' + (e.mot.length ? '<ul style="margin:6px 0 0;padding-left:18px">' + e.mot.map(m => '<li>' + esc(m) + '</li>').join('') + '</ul>' : '') +
+    (e.proy ? '<div style="margin-top:6px">Según su etapa, saldría alrededor del <b>' + fmt(e.proy) + '</b>' + (o.fGilde ? (e.proy > o.fGilde ? ' — <b style="color:var(--nara)">después</b> de su F. GILDE (' + fmt(o.fGilde) + ')' : ' — antes o en su F. GILDE (' + fmt(o.fGilde) + ')') : '') + '.</div>' : '') + '</div>';
+  if (otras.length) h += '<div class="motivo">Esta placa tiene otras visitas u OT: ' + otras.map(x => '<a href="#" class="lnk" data-id="' + esc(x._id) + '">' + esc(x.ot || 'sin OT') + ' (' + esc(x.estado || '') + (x.fIngreso ? ', ' + fmt(x.fIngreso) : '') + ')</a>').join(', ') + '. Cada una lleva su propio seguimiento.</div>';
+  h += '<div class="facts">' + F('F. GILDE (entrega)', fmt(o.fGilde)) + F('Días hábiles restantes', e.dias == null ? '—' : String(e.dias)) + F('Planchador', (o.planchador || '—') + ' · ' + tot('horas') + ' h') + F('Pintor', (o.pintor || '—') + ' · ' + tot('panos') + ' paños') + F('Llegó al taller', o.llegadaTs ? fmtTs(o.llegadaTs) + (o.llegadaPor ? ' · ' + o.llegadaPor : '') : fmt(o.fIngreso)) + F('Última actualización', fmtTs(o.ultimaAct)) + '</div>' +
+    '<details class="sec"><summary>Más datos</summary><div class="facts">' + F('Salió del taller', o.salidaTs ? fmtTs(o.salidaTs) + (o.salidaPor ? ' · ' + o.salidaPor : '') : fmt(o.fSalida)) + F('Inicio de trabajos', fmt(o.fInicio)) + F('Fin de trabajos (programado)', fmt(o.fTerm)) + F('En la etapa desde', fmt(o.etapaDesde)) +
+    F('Tercero', o.tercero) + F('Mecánica', o.mecanica) + F('Asesor AGP', o.asesorAgp) + F('Asesor Lenoir', o.asesorLenoir) + F('PC', o.pc) + F('Tipo de visita', o.tipoVisita) + (o.otAnterior ? F('OT anterior', o.otAnterior) : '') + F('Nivel de daños', o.nivel) + F('Obs. PP', o.obsPp) + F('Estado PP', o.estadoPp) + (money ? F('Valor total (soles)', valorT ? soles(valorT) : '') : '') + '</div>' + (o.obs ? '<div class="motivo">Obs. del Excel: ' + esc(o.obs) + '</div>' : '') + '</details>';
+    F('Planchador', o.planchador) + F('Horas (todos sus trabajos)', String(tot('horas'))) + F('Pintor', o.pintor) + F('Paños (todos sus trabajos)', String(tot('panos'))) + F('Tercero', o.tercero) + F('Mecánica', o.mecanica) + F('Asesor AGP', o.asesorAgp) + F('Asesor Lenoir', o.asesorLenoir) + F('PC', o.pc) + F('Tipo de visita', o.tipoVisita) + (o.otAnterior ? F('OT anterior', o.otAnterior) : '') + F('Nivel de daños', o.nivel) + F('Obs. PP', o.obsPp) + F('Estado PP', o.estadoPp) + (money ? F('Valor total (soles)', valorT ? soles(valorT) : '') : '') + '</div>';
+  const cut = h.indexOf('<div class="note"'), head = h.slice(0, cut), resumen = h.slice(cut); h = '';
+
+  h += sec('upd', 'Actualizar estado y etapa', can('et') ? '<form class="f" id="fUpd"><label>Etapa<select name="etapa">' + opts(etapas, o.etapa) + '</select></label>' + (can('est') ? '<label>Estado general<select name="estado">' + opts(ESTADOS, o.estado) + '</select></label>' : '') + '<label class="w">Observación / avance<textarea name="obs" placeholder="Qué se hizo o qué falta"></textarea></label><div class="w fx"><button class="btn p">Guardar cambio</button><button class="btn" type="button" id="fAv">Solo registrar avance</button></div></form>' : '<div class="motivo">Tu rol no permite cambiar este vehículo.</div>');
+  if (can('otpc')) h += sec('otpc', 'OT y PC' + (o.otProvisional || o.pcPendiente || !o.ot ? ' <span class="tag w">PENDIENTE</span>' : ''), '<div class="motivo">Cuando llegue la OT definitiva o la PC, ponla aquí. La OT anterior queda guardada.</div><form class="f" id="fOtpc"><label>OT<input name="ot" value="' + esc(o.ot) + '"></label><label>PC<input name="pc" value="' + esc(o.pc) + '"></label><label class="ck"><input type="checkbox" name="otProvisional"' + (o.otProvisional ? ' checked' : '') + '> OT provisional</label><label class="ck"><input type="checkbox" name="pcPendiente"' + (o.pcPendiente ? ' checked' : '') + '> PC pendiente</label><div class="w"><button class="btn p">Guardar OT y PC</button></div></form>');
+  if (can('asig')) h += sec('asig', 'Asignación', '<form class="f" id="fAsig"><label>Planchador<input name="planchador" value="' + esc(o.planchador) + '" list="lPl"></label><label>Horas<input name="horas" type="number" step="0.25" value="' + esc(o.horas ?? '') + '"></label><label>Pintor<input name="pintor" value="' + esc(o.pintor) + '" list="lPt"></label><label>Paños<input name="panos" type="number" step="0.25" value="' + esc(o.panos ?? '') + '"></label><label>Tercero<input name="tercero" value="' + esc(o.tercero) + '"></label><label>Mecánica<input name="mecanica" value="' + esc(o.mecanica) + '"></label><div class="w"><button class="btn p">Guardar asignación</button></div></form>');
+
+  // trabajos
+  const tRows = ts.map((t, i) => { const m = S.montos.get(t._id) || {}; return '<tr><td><b>' + esc(t.tipo) + '</b>' + (i === 0 ? ' <span class="motivo">(principal)</span>' : '') + (t.sinPago ? ' <span class="tag w">SIN PAGO</span>' : '') + '</td><td>' + esc(t.pc || '') + '</td><td>' + esc(t.planchador || '') + '</td><td class="n">' + num(t.horas) + '</td><td>' + esc(t.pintor || '') + '</td><td class="n">' + num(t.panos) + '</td>' + (money ? '<td class="n">' + soles(m.valor) + '</td><td class="n">' + num(m.h_cobro) + '</td><td class="n">' + num(m.p_cobro) + '</td>' : '') + '<td>' + esc(t.obs || '') + '</td><td>' + (can('trab') ? '<button class="btn s" type="button" data-tedit="' + t._id + '">Editar</button>' : '') + '</td></tr>'; }).join('');
+  h += sec('trab', 'Trabajos (' + ts.length + ')', '<div class="motivo">PC original, ampliaciones, internos, reclamos y reprocesos de esta visita. Horas y paños = lo que se paga; ' + (money ? 'H. COBRO y P. COBRO = lo que cobra Lenoir.' : 'los montos solo los ve administración.') + '</div>' +
+    '<div class="scroll"><table class="stack"><thead><tr><th>TIPO</th><th>PC</th><th>PLANCHADOR</th><th>HORAS</th><th>PINTOR</th><th>PAÑOS</th>' + (money ? '<th>VALOR</th><th>H. COBRO</th><th>P. COBRO</th>' : '') + '<th>OBS</th><th></th></tr></thead><tbody>' + (tRows || '<tr><td colspan="11"><div class="motivo">Sin trabajos.</div></td></tr>') + '</tbody></table></div>' +
+    (can('trab') ? '<h3 style="margin-top:12px" id="fTrabT">Agregar trabajo</h3><form class="f" id="fTrab"><input type="hidden" name="id"><label>Tipo<select name="tipo">' + opts(TIPOS_T.filter(x => x !== 'ORIGINAL'), 'AMPLIACION') + '</select></label><label>PC<input name="pc"></label><label>Planchador<input name="planchador" list="lPl"></label><label>Horas<input name="horas" type="number" step="0.25"></label><label>Pintor<input name="pintor" list="lPt"></label><label>Paños<input name="panos" type="number" step="0.25"></label>' +
+      (money ? '<label>Valor (S/)<input name="valor" type="number" step="0.01"></label><label>H. cobro<input name="h_cobro" type="number" step="0.25"></label><label>P. cobro<input name="p_cobro" type="number" step="0.25"></label><label>N° vale PL<input name="vale_pl"></label><label>N° vale PT<input name="vale_pt"></label>' : '') +
+      '<label class="ck"><input type="checkbox" name="sinPago"> Sin pago (no se paga a nadie)</label><label class="w">Observación<input name="obs"></label><div class="w fx"><button class="btn p" id="fTrabB">Agregar trabajo</button><button class="btn" type="button" id="bTnew">Limpiar</button></div></form>' : ''));
+
+  // reprocesos
+  const vis = [o].concat(otras);
+  h += sec('repro', 'Reprocesos (' + rp.length + ')', (rp.length ? '<div class="tl">' + rp.map(r => '<div><small>' + fmtTs(r.ts) + ' · ' + esc(userName(r.uid)) + '</small><br><b>' + esc(r.falla || '') + '</b> · ' + esc(r.responsableTipo || '') + ' ' + esc(r.responsable || '') + (r.ordenOrigen && r.ordenOrigen !== id ? ' · hecho en la visita ' + esc((S.ord.get(r.ordenOrigen) || {}).ot || r.ordenOrigen) : '') + (r.detalle ? ' <i>«' + esc(r.detalle) + '»</i>' : '') + '</div>').join('') + '</div>' : '<div class="motivo">Sin reprocesos.</div>') +
+    (can('repro') ? '<form class="f" id="fRepro"><label>¿En qué visita se hizo mal?<select name="origen">' + vis.map(x => '<option value="' + esc(x._id) + '">' + esc((x.ot ? 'OT ' + x.ot : 'sin OT') + (x.fIngreso ? ' · ' + fmt(x.fIngreso) : '') + (x._id === id ? ' (esta)' : '')) + '</option>').join('') + '</select></label><label>Responsable<select name="rtipo">' + opts(RESP_T, 'PLANCHADOR') + '</select></label><label>Nombre<input name="resp" list="lPers2" required></label><label>Falla<select name="falla" required>' + opts(catL('FALLA'), '', 'Elige la falla') + '</select></label><label class="w">Detalle<textarea name="detalle" placeholder="Qué se encontró"></textarea></label><label class="ck w"><input type="checkbox" name="crear" checked> Agregar un trabajo REPROCESO sin pago</label><div class="w"><button class="btn p">Registrar reproceso</button></div></form>' : ''));
+
+  // llegadas, salidas y fotos
+  h += sec('mov', 'Llegadas, salidas y fotos (' + movs.length + ')', (movs.length ? '<div class="tl">' + movs.slice().sort((a, b) => String(b.ts).localeCompare(String(a.ts))).map(m => '<div><small>' + fmtTs(m.ts) + '</small><br><b>' + esc(m.tipo) + '</b> · chofer ' + esc(m.chofer) + (m.obs ? ' <i>«' + esc(m.obs) + '»</i>' : '') + '</div>').join('') + '</div>' : '<div class="motivo">Sin registros del chofer. ' + (o.fIngreso ? 'Según el Excel ingresó el ' + fmt(o.fIngreso) + '.' : '') + '</div>') + '<div id="fFotos">' + fotosHTML() + '</div>' +
+    (can('mov') ? '<button class="btn" type="button" data-movp="' + esc(o.placa) + '">Registrar llegada o salida</button>' : ''));
+
+  h += sec('fecha', 'Cambiar fecha programada', '<div class="motivo">' + (S.role === 'DEVELOPER' ? 'La fecha programada nunca cambia sola. ' + (can('fecha') ? 'Como administración, el cambio se aplica con su motivo.' : 'Tu pedido queda pendiente hasta que administración lo apruebe.') : can('fecha') ? 'Pon la nueva fecha y el motivo.' : 'Pon la nueva fecha y el motivo. Administración lo aprueba.') + '</div><form class="f" id="fFecha"><label>Fecha<select name="campo"><option value="f_gilde">F. GILDE (entrega)</option><option value="f_term">Fin de trabajos</option></select></label><label>Nueva fecha<input type="date" name="nuevo" required></label><label class="w">Motivo (obligatorio)<input name="motivo" required></label><div class="w"><button class="btn p">' + (can('fecha') ? 'Cambiar fecha' : 'Solicitar cambio') + '</button></div></form>');
+  h += sec('rep', 'Repuestos (' + pend.length + ' pendientes)', reps.length ? '<div class="scroll"><table class="stack"><thead><tr><th>ESTADO</th><th>DESCRIPCIÓN</th><th>CÓDIGO</th><th>F. ESPERADA</th><th>SEMÁFORO</th><th></th></tr></thead><tbody>' + reps.slice().sort((a, b) => REC.includes(a.estado) - REC.includes(b.estado)).slice(0, 60).map(i => '<tr><td>' + esc(i.estado) + '</td><td>' + esc(i.descr) + '</td><td>' + esc(i.codigo) + '</td><td class="nw">' + fmt(i.fEsperada) + '</td><td>' + esc(semRep(i, hoy)) + '</td><td>' + (can('rep') && !REC.includes(i.estado) ? '<button class="btn s" data-recib="' + esc(i._id) + '">Recibido</button>' : '') + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="motivo">Sin repuestos pendientes para esta placa.</div>');
+  h += sec('hist', 'Historial', '<div id="fHist">' + histTL() + '</div>');
+  const erpR = erpCards(o.placa, o.ot, null, 'Orden del ERP'), erpOk = S.erp && S.erp.has(norm(o.placa));
+  const erpMan = can('money') ? '<details class="sec" style="margin-top:12px"' + (erpR ? '' : ' open') + '><summary>' + (erpR ? 'Corregir o agregar a mano' : 'Agregar a mano (copiar y pegar del ERP)') + '</summary><div class="motivo">Copia el texto de la mano de obra en el ERP y pégalo aquí, un área a la vez. Si luego cargas el Excel del ERP con esta OT, se reemplaza por lo del ERP. Para borrar un área, guárdala vacía.</div>' +
+    '<form class="f" id="fErpMan"><label>Área<select name="codigo">' + Object.entries(ERPA).map(([c, a]) => '<option value="' + c + '">' + a[0] + '</option>').join('') + '</select></label><label class="w">Lo que hay que hacer<textarea name="desc" rows="6" placeholder="PLANCHADO&#10;DM FUNDA DELT + ACC Y CUADRAR&#10;CUADRAR ZONA DELT"></textarea></label><div class="w"><button class="btn p">Guardar</button></div></form></details>' : '';
+  h += sec('erp', 'Qué hay que hacer', (erpR ? erpR : erpOk ? (can('money') ? '<div class="motivo">Esta OT todavía no tiene detalle del ERP.</div>' : ERPNO) : '<div class="motivo">Cargando el detalle del ERP…</div>') + erpMan);
+  const TABS = [['res', 'Resumen', null], ['erp', 'Qué hacer', ['erp']], ['act', 'Actualizar', ['upd','otpc','asig','fecha']], ['trab', 'Trabajos (' + ts.length + ')', ['trab','repro']], ['mov', 'Llegadas y fotos', ['mov']], ['rep', 'Repuestos' + (pend.length ? ' (' + pend.length + ')' : ''), ['rep']], ['hist', 'Historial', ['hist']]];
+  if (!TABS.some(t => t[0] === S.fTab)) S.fTab = 'res';
+  const tabsHTML = '<div class="ftabs" role="tablist">' + TABS.map(t => '<button type="button" role="tab" data-ftab="' + t[0] + '" aria-selected="' + (S.fTab === t[0]) + '"' + (S.fTab === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>').join('') + '</div>';
+  const tab = TABS.find(t => t[0] === S.fTab);
+  h = head.replace(/<\/div>$/, tabsHTML + '</div>') + '<div role="tabpanel">' + (tab[2] ? S._sec.filter(x => tab[2].includes(x.k)).map(x => '<div class="fsec"><h3>' + x.title + '</h3>' + x.body + '</div>').join('') : resumen) + '</div>';
+  h += '<datalist id="lPl">' + [...new Set([...uniq('planchador'), ...catL('PLANCHADOR')])].sort().map(v => '<option value="' + esc(v) + '">').join('') + '</datalist><datalist id="lPt">' + [...new Set([...uniq('pintor'), ...catL('PINTOR')])].sort().map(v => '<option value="' + esc(v) + '">').join('') + '</datalist><datalist id="lPers2">' + personas().map(v => '<option value="' + esc(v) + '">').join('') + '</datalist>';
+  $('#drIn').innerHTML = h;
+  $('#dr').classList.add('on'); if (keep) $('#drIn').scrollTop = scroll;
+}
+function closeF() { $('#dr').classList.remove('on'); S.ficha = null; S.fDirty = false; S.movDrawer = false; }
+function fillTrab(tid) {
+  const t = S.trabRows.get(String(tid)), f = $('#fTrab'); if (!t || !f) return;
+  const m = S.montos.get(t._id) || {};
+  const tipoSel = f.elements.tipo; tipoSel.innerHTML = opts(t.tipo === 'ORIGINAL' ? ['ORIGINAL'] : TIPOS_T.filter(x => x !== 'ORIGINAL'), t.tipo);
+  const set = (n, v) => { if (f.elements[n]) f.elements[n].value = v ?? ''; };
+  set('id', t._id); set('pc', t.pc); set('planchador', t.planchador); set('horas', t.horas); set('pintor', t.pintor); set('panos', t.panos); set('obs', t.obs);
+  set('valor', m.valor); set('h_cobro', m.h_cobro); set('p_cobro', m.p_cobro); set('vale_pl', m.vale_pl); set('vale_pt', m.vale_pt);
+  f.elements.sinPago.checked = !!t.sinPago;
+  $('#fTrabT').textContent = 'Editar trabajo ' + t.tipo; $('#fTrabB').textContent = 'Guardar cambios'; f.scrollIntoView({behavior:'smooth', block:'center'});
+}
+function resetTrab() { const f = $('#fTrab'); if (!f) return; f.reset(); f.elements.id.value = ''; f.elements.tipo.innerHTML = opts(TIPOS_T.filter(x => x !== 'ORIGINAL'), 'AMPLIACION'); $('#fTrabT').textContent = 'Agregar trabajo'; $('#fTrabB').textContent = 'Agregar trabajo'; }
+
+/* ---------- escrituras ---------- */
+let busy = false;
+async function guard(fn) {
+  if (!sb) return; if (busy) return; busy = true;
+  try { await fn(); }
+  catch (e) { const m = (e && (e.message || e.error_description)) || String(e);
+    toast(/row-level security|permission|Tu rol/i.test(m) ? (/Tu rol|Solo administraci/.test(m) ? m : 'Tu rol no permite este cambio.') : 'No se pudo guardar: ' + m); }
+  finally { busy = false; }
+}
+const saved = msg => { S.fDirty = false; toast(msg); schedule(); };
+async function updOrden(id, patch) { await q(sb.from('ordenes').update(toRow(patch)).eq('id', id)); const o = S.ord.get(id); if (o) S.ord.set(id, Object.assign({}, o, patch)); }
+async function addHist(o, tipo, antes, ahora, obs, extra) { await q(sb.from('historial').insert(Object.assign({oid:o._id, placa:o.placa, ot:o.ot || '', tipo, antes:antes || '', ahora:ahora || '', obs:obs || '', uid:S.me, usuario:S.myName}, toRow(extra || {})))); }
+async function guardarErpMan(form) {
+  const o = S.ord.get(S.ficha); if (!o) return; const fd = new FormData(form), c = fd.get('codigo'), d = String(fd.get('desc') || '').trim();
+  await guard(async () => { await q(sb.rpc('guardar_erp_manual', {p_ot:o.ot || o._id, p_placa:o.placa, p_codigo:c, p_desc:d}));
+    erpReset(); await erpLoad([o.placa], [o.ot || o._id]); toast(d ? (ERPA[c] || [c])[0] + ' guardado.' : (ERPA[c] || [c])[0] + ' borrado.'); S.fTab = 'erp'; ficha(o._id, true); });
+}
+function erpManPrefill(sel) {
+  const o = S.ord.get(S.ficha); if (!o) return; const k = String(o.ot || o._id), g = erpGroups(o.placa, k).find(x => x[0] && x[0].ot === k) || [];
+  const t = g.filter(r => r.codigo === sel.value).map(r => r.descripcion || '').join('\n'); sel.form.desc.value = t;
+}
+async function guardarCambio(form, soloAv) {
+  const o = S.ord.get(S.ficha), fd = new FormData(form), now = new Date().toISOString(), hoy = hoyS();
+  const et = soloAv ? o.etapa : fd.get('etapa'), es = soloAv || !can('est') ? o.estado : fd.get('estado'), obs = (fd.get('obs') || '').trim();
+  if (soloAv && !obs) return toast('Escribe el avance en la observación.');
+  if (!soloAv && et === o.etapa && es === o.estado && !obs) return toast('No hay cambios.');
+  await guard(async () => {
+    const up = {ultimaAct:now, ultimoUid:S.me};
+    if (et !== o.etapa) { up.etapa = et; up.etapaDesde = hoy; }
+    if (es !== o.estado) { up.estado = es; if (es === 'ENTREGADO' && !o.fSalida) up.fSalida = hoy; }
+    await updOrden(o._id, up);
+    if (et !== o.etapa || es !== o.estado) await addHist(o, 'cambio', [o.estado, o.etapa].join(' / '), [es, et].join(' / '), obs, {estadoAnt:o.estado, estadoNuevo:es, etapaAnt:o.etapa, etapaNueva:et});
+    else await addHist(o, 'avance', '', o.etapa, obs);
+    saved('Guardado. Todos lo ven al instante.');
+  });
+}
+async function guardarAsig(form) {
+  const o = S.ord.get(S.ficha), fd = new FormData(form), up = {}, ch = [];
+  for (const k of ['planchador','pintor','tercero','mecanica']) { const v = (fd.get(k) || '').trim().toUpperCase(); if (v !== (o[k] || '')) { up[k] = v; ch.push(k + ': ' + (o[k] || '—') + ' → ' + (v || '—')); } }
+  for (const k of ['horas','panos']) { const s = fd.get(k), v = s === '' ? null : +s; if (v !== (o[k] == null ? null : +o[k])) { up[k] = v; ch.push(k + ': ' + (o[k] ?? '—') + ' → ' + (v ?? '—')); } }
+  if (!ch.length) return toast('No hay cambios.');
+  await guard(async () => { up.ultimaAct = new Date().toISOString(); up.ultimoUid = S.me; await updOrden(o._id, up); await addHist(o, 'asignacion', '', ch.join(' · '), ''); saved('Asignación guardada.'); });
+}
+async function guardarOtpc(form) {
+  const o = S.ord.get(S.ficha), fd = new FormData(form), up = {}, ch = [];
+  const ot = (fd.get('ot') || '').trim().toUpperCase(), pc = (fd.get('pc') || '').trim().toUpperCase(), prov = fd.has('otProvisional'), pcp = fd.has('pcPendiente');
+  if (ot !== (o.ot || '')) { up.ot = ot; ch.push('OT ' + (o.ot || '—') + ' → ' + (ot || '—')); }
+  if (pc !== (o.pc || '')) { up.pc = pc; ch.push('PC ' + (o.pc || '—') + ' → ' + (pc || '—')); }
+  if (prov !== !!o.otProvisional) { up.otProvisional = prov; ch.push(prov ? 'OT marcada provisional' : 'OT definitiva'); }
+  const pcp2 = pc && !o.pc && pcp === !!o.pcPendiente ? false : pcp; // si se puso la PC, ya no está pendiente
+  if (pcp2 !== !!o.pcPendiente) { up.pcPendiente = pcp2; ch.push(pcp2 ? 'PC pendiente' : 'PC recibida'); }
+  if (!ch.length) return toast('No hay cambios.');
+  await guard(async () => { up.ultimaAct = new Date().toISOString(); up.ultimoUid = S.me; if ('ot' in up && o.ot) up.otAnterior = o.ot; await updOrden(o._id, up); await addHist(o, 'otpc', '', ch.join(' · '), ''); saved('OT y PC guardadas.'); });
+}
+async function guardarTrab(form) {
+  const o = S.ord.get(S.ficha), fd = new FormData(form), tid = fd.get('id'), money = can('money');
+  const n = k => { const s = fd.get(k); return s === null || s === '' ? null : +s; }, t = k => { const v = (fd.get(k) || '').trim().toUpperCase(); return v || null; };
+  const row = {tipo:fd.get('tipo'), pc:t('pc'), planchador:t('planchador'), horas:n('horas'), pintor:t('pintor'), panos:n('panos'), sin_pago:fd.has('sinPago'), obs:(fd.get('obs') || '').trim() || null};
+  if (!tid && !row.planchador && !row.pintor && !row.pc && !row.obs) return toast('Completa al menos el planchador, el pintor o la PC.');
+  const mon = money ? {valor:n('valor'), h_cobro:n('h_cobro'), p_cobro:n('p_cobro'), vale_pl:t('vale_pl'), vale_pt:t('vale_pt')} : null;
+  await guard(async () => {
+    let id = tid ? +tid : null; const first = trabDe(o._id)[0];
+    if (id) {
+      if (first && first._id === id) { // trabajo principal: se actualiza también la orden (planchador, horas, pintor, paños, PC)
+        const up = {planchador:row.planchador, horas:row.horas, pintor:row.pintor, panos:row.panos, pc:row.pc, ultimaAct:new Date().toISOString(), ultimoUid:S.me};
+        if (row.pc && !o.pc) up.pcPendiente = false; await updOrden(o._id, up); }
+      const r = Object.assign({}, row); if (first && first._id === id) delete r.tipo;
+      await q(sb.from('trabajos').update(r).eq('id', id));
+    } else { const d = await q(sb.from('trabajos').insert(Object.assign({orden_id:o._id}, row)).select('id')); id = d[0].id; }
+    if (mon && Object.values(mon).some(v => v != null)) await q(sb.from('trabajos_montos').upsert(Object.assign({trabajo_id:id, updated_at:new Date().toISOString()}, mon), {onConflict:'trabajo_id'}));
+    await addHist(o, 'trabajo', '', (tid ? 'Editado ' : 'Nuevo ') + row.tipo + (row.planchador ? ' · PL ' + row.planchador + ' ' + (row.horas ?? '') + 'h' : '') + (row.pintor ? ' · PT ' + row.pintor + ' ' + (row.panos ?? '') + ' paños' : '') + (row.sin_pago ? ' · sin pago' : ''), row.obs || '');
+    await reloadTrab(o._id); resetTrab(); saved(tid ? 'Trabajo actualizado.' : 'Trabajo agregado.');
+  });
+}
+async function reloadTrab(oid) {
+  const d = await q(sb.from('trabajos').select('*').eq('orden_id', oid)); [...S.trabRows.values()].filter(t => t.ordenId === oid).forEach(t => S.trabRows.delete(String(t._id))); d.forEach(r => S.trabRows.set(String(r.id), fromRow(r)));
+  if (can('money') && d.length) { const m = await q(sb.from('trabajos_montos').select('*').in('trabajo_id', d.map(r => r.id))); m.forEach(r => S.montos.set(r.trabajo_id, r)); }
+  groupTrab();
+}
+async function guardarRepro(form) {
+  const o = S.ord.get(S.ficha), fd = new FormData(form), rt = fd.get('rtipo'), resp = (fd.get('resp') || '').trim().toUpperCase(), falla = fd.get('falla'), det = (fd.get('detalle') || '').trim();
+  if (!resp || !falla) return toast('Pon el responsable y la falla.');
+  await guard(async () => {
+    const d = await q(sb.from('reprocesos').insert({orden_id:o._id, orden_origen:fd.get('origen') || o._id, responsable_tipo:rt, responsable:resp, falla, detalle:det || null}).select('*'));
+    if (d[0] && !S.repro.some(r => r._id === d[0].id)) S.repro.unshift(fromRow(d[0]));
+    if (fd.has('crear')) { await q(sb.from('trabajos').insert({orden_id:o._id, tipo:'REPROCESO', sin_pago:true, planchador:rt === 'PLANCHADOR' ? resp : null, pintor:rt === 'PINTOR' ? resp : null, obs:falla})); await reloadTrab(o._id); }
+    await addHist(o, 'reproceso', '', falla + ' · ' + rt + ' ' + resp, det);
+    form.reset(); saved('Reproceso registrado.');
+  });
+}
+async function guardarFecha(form) {
+  const o = S.ord.get(S.ficha), fd = new FormData(form), campo = fd.get('campo'), nuevo = fd.get('nuevo'), motivo = (fd.get('motivo') || '').trim(), k = camel(campo);
+  if (!nuevo || !motivo) return toast('Pon la nueva fecha y el motivo.');
+  const lab = campo === 'f_gilde' ? 'F. GILDE' : 'Fin de trabajos';
+  await guard(async () => {
+    if (can('fecha')) { await updOrden(o._id, {[k]:nuevo, ultimaAct:new Date().toISOString(), ultimoUid:S.me}); await addHist(o, 'fecha', lab + ' ' + fmt(o[k]), lab + ' ' + fmt(nuevo), motivo); saved('Fecha cambiada y registrada.'); }
+    else { await q(sb.from('solicitudes').insert({oid:o._id, placa:o.placa, ot:o.ot, campo, ant:o[k] || null, nuevo, motivo, uid:S.me})); saved('Solicitud enviada a administración.'); }
+    form.reset();
+  });
+}
+async function resolverSol(id, ok) {
+  const s = S.sol.find(x => String(x._id) === String(id)); if (!s) return; const o = S.ord.get(s.oid), k = camel(s.campo), lab = s.campo === 'f_gilde' ? 'F. GILDE ' : 'Fin de trabajos ';
+  await guard(async () => {
+    if (ok && o) { await updOrden(o._id, {[k]:s.nuevo, ultimaAct:new Date().toISOString(), ultimoUid:S.me}); await addHist(o, 'fecha', lab + fmt(s.ant), lab + fmt(s.nuevo), s.motivo + ' (solicitado por ' + userName(s.uid) + ', aprobado)'); }
+    await q(sb.from('solicitudes').update({estado:ok ? 'APROBADA' : 'RECHAZADA', resuelto_por:S.me, resuelto:new Date().toISOString()}).eq('id', id));
+    saved(ok ? 'Cambio aprobado.' : 'Solicitud rechazada.');
+  });
+}
+async function marcarRecibido(id) {
+  const it = S.repRows.get(String(id)); if (!it) return;
+  await guard(async () => {
+    const prev = it.estado, hoy = hoyS();
+    await q(sb.from('repuestos').update({estado:'ALMACEN', f_llegada:hoy, recibido_por:S.myName}).eq('id', id));
+    S.repRows.set(String(id), Object.assign({}, it, {estado:'ALMACEN', fLlegada:hoy, recibidoPor:S.myName})); groupReps();
+    const o = activos().find(x => norm(x.placa) === (it.placaN || norm(it.placa)));
+    if (o) { await addHist(o, 'repuesto', prev, 'ALMACEN', it.descr); await updOrden(o._id, {ultimaAct:new Date().toISOString(), ultimoUid:S.me}); }
+    saved('Repuesto marcado como recibido.');
+  });
+}
+function nuevoForm() {
+  if (!can('reg')) return toast('Tu rol no registra vehículos.');
+  const sel = (n, arr) => '<select name="' + n + '">' + opts(arr, '', '—') + '</select>';
+  $('#drIn').innerHTML = '<div class="dhead fx"><h1 class="sp">Registrar vehículo</h1><button class="btn" id="fClose">← Volver</button></div><p class="sub">Cada OT es una ficha propia. Si la placa ya tiene otra OT, se crean por separado. Si el carro solo llegó y aún no tiene OT, usa "Llegadas y salidas".</p><form class="f" id="fNew">' +
+  '<label>Placa *<input name="placa" required></label><label>OT *<input name="ot" required></label><label>PC<input name="pc"></label><label class="ck"><input type="checkbox" name="otProvisional"> OT provisional</label><label>Marca<input name="marca"></label><label>Modelo<input name="modelo" list="lMod"></label><label>Color<input name="color"></label>' +
+  '<label>Sede' + sel('sede', [...new Set([...uniq('sede'), ...catL('SEDE')])].sort()) + '</label><label>Aseguradora' + sel('cia', [...new Set(['PACIFICO','RIMAC','MAPFRE','QUALITAS','LA POSITIVA','INTERSEGURO','PARTICULAR','EXPRESS','INTERNO','RECLAMO','INCIDENTE TALLER', ...catL('CIA SEGURO')])]) + '</label><label>Asesor AGP<input name="asesorAgp"></label><label>Asesor Lenoir<input name="asesorLenoir"></label>' +
+  '<label>Fecha de ingreso<input type="date" name="fIngreso" value="' + hoyS() + '"></label><label>Fin de trabajos (programado)<input type="date" name="fTerm"></label><label>F. GILDE (entrega)<input type="date" name="fGilde"></label>' +
+  '<label>Planchador<input name="planchador"></label><label>Horas<input type="number" step="0.25" name="horas"></label><label>Pintor<input name="pintor"></label><label>Paños<input type="number" step="0.25" name="panos"></label><label>Nivel de daños' + sel('nivel', ['LEVE','MODERADO','SEVERO']) + '</label>' +
+  '<label>Etapa<select name="etapa">' + opts((S.cfg.etapas || DEF_ET).map(x => x.n), 'POR INICIAR') + '</select></label><label>Estado<select name="estado">' + opts(ESTADOS, 'EN PROCESO') + '</select></label><div class="w"><button class="btn p">Registrar</button></div></form><datalist id="lMod">' + uniq('modelo').map(v => '<option value="' + esc(v) + '">').join('') + '</datalist>';
+  $('#dr').classList.add('on'); S.ficha = null;
+}
+async function registrar(form) {
+  const fd = new FormData(form), o = {}; for (const [k, v] of fd) o[k] = String(v).trim();
+  o.placa = o.placa.toUpperCase(); o.ot = o.ot.toUpperCase(); o.horas = o.horas ? +o.horas : null; o.panos = o.panos ? +o.panos : null;
+  o.otProvisional = fd.has('otProvisional'); o.pcPendiente = !o.pc;
+  for (const k of ['fIngreso','fTerm','fGilde','sede','cia','nivel','pc']) o[k] = o[k] || null;
+  const id = norm(o.placa) + '-' + norm(o.ot); if (S.ord.has(id)) return toast('Esa placa ya tiene esa OT registrada.');
+  Object.assign(o, {id, etapaDesde:hoyS(), ultimaAct:new Date().toISOString(), ultimoUid:S.me, creadoPor:S.me, origen:'App'});
+  await guard(async () => { await q(sb.from('ordenes').insert(toRow(o))); o._id = id; S.ord.set(id, o); await addHist(o, 'registro', '', 'Ingreso: ' + o.etapa + ' / ' + o.estado, ''); closeF(); saved('Vehículo registrado.'); });
+}
+async function guardarCfg() {
+  if (!can('cfg')) return;
+  const et = (S.cfg.etapas || DEF_ET).map(e => Object.assign({}, e));
+  document.querySelectorAll('#cEt [data-ei]').forEach(el => { const e = et[+el.dataset.ei], k = el.dataset.k; e[k] = k === 'resta' || k === 'max' ? (el.value === '' ? null : +el.value) : el.value; });
+  const fer = $('#cFer').value.split(',').map(s => s.trim()).filter(s => /^\d{4}-\d{2}-\d{2}$/.test(s));
+  await guard(async () => { const data = Object.assign({}, S.cfg, {etapas:et, sinAct:Math.max(1, +$('#cSinAct').value || 3), feriados:fer}); await q(sb.from('config').upsert({id:'app', data, editado:new Date().toISOString()})); S.cfg = data; saved('Configuración guardada.'); });
+}
+async function setPerf(id, patch, msg) { await guard(async () => { await q(sb.from('perfiles').update(patch).eq('id', id)); const p = S.perf.get(id); if (p) S.perf.set(id, Object.assign({}, p, patch)); saved(msg); }); }
+
+/* ---------- llegada / salida con fotos (chofer y supervisión) ---------- */
+function movFormHTML(placa) {
+  const ch = catL('CHOFER'), me = (S.persona || '').toUpperCase();
+  if (me && !ch.includes(me) && S.role === 'CHOFER') ch.unshift(me);
+  return '<form id="fMov" autocomplete="off">' +
+    '<div class="stp">1 · ¿Llega o sale?</div><div class="seg" role="group" aria-label="Tipo de registro"><button type="button" data-tipo="LLEGADA" class="' + (S.movTipo === 'LLEGADA' ? 'on' : '') + '" aria-pressed="' + (S.movTipo === 'LLEGADA') + '">LLEGA AL TALLER</button><button type="button" data-tipo="SALIDA" class="' + (S.movTipo === 'SALIDA' ? 'on' : '') + '" aria-pressed="' + (S.movTipo === 'SALIDA') + '">SALE DEL TALLER</button></div>' +
+    '<div class="stp">2 · Placa</div><input class="big" name="placa" id="mvPlaca" value="' + esc(placa || '') + '" placeholder="ABC-123" required autocapitalize="characters" aria-label="Placa"><div class="sugg" id="mvSugg"></div><div id="mvInfo" class="motivo" style="margin-top:6px"></div>' +
+    '<div class="stp">3 · Chofer</div><select name="chofer" style="width:100%" aria-label="Chofer">' + opts(ch, ch.includes(me) ? me : '', 'Elige el chofer') + '</select>' +
+    '<div class="stp">4 · Fotos del carro</div><div class="foto-dos"><label class="foto-in"><input type="file" accept="image/*" capture="environment" id="mvFotos"><span>📷 Tomar foto</span></label><label class="foto-in"><input type="file" accept="image/*" multiple id="mvFotosG"><span>🖼 Elegir de la galería</span></label></div><div class="motivo" id="mvCnt"></div><div class="thumbs" id="mvPrev"></div>' +
+    '<div class="stp">Observación (opcional)</div><textarea name="obs" placeholder="Ej. llegó en grúa, rayón en la puerta"></textarea>' +
+    '<button class="btn p" style="width:100%;margin-top:14px;min-height:58px;font-size:19px" id="mvBtn">Registrar ' + (S.movTipo === 'LLEGADA' ? 'llegada' : 'salida') + '</button><div id="mvMsg"></div></form>';
+}
+function movPrev() { const cn = $('#mvCnt'); if (cn) cn.textContent = S.movFiles.length ? S.movFiles.length + ' foto(s) listas · máximo ' + FOTOS_MAX : ''; const el = $('#mvPrev'); if (!el) return; el.querySelectorAll('img').forEach(i => URL.revokeObjectURL(i.src)); el.innerHTML = S.movFiles.map((f, i) => '<span style="position:relative;display:inline-block"><img src="' + URL.createObjectURL(f) + '" alt="Foto ' + (i + 1) + '"><button type="button" class="btn s" data-rmf="' + i + '" style="position:absolute;top:2px;right:2px;min-height:26px;padding:0 7px" aria-label="Quitar foto ' + (i + 1) + '">×</button></span>').join(''); }
+function setTipo(t) { S.movTipo = t; document.querySelectorAll('#fMov [data-tipo]').forEach(b => { const on = b.dataset.tipo === t; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); const b = $('#mvBtn'); if (b) b.textContent = 'Registrar ' + (t === 'LLEGADA' ? 'llegada' : 'salida'); movSugg(true); }
+let mvT = 0;
+function movSugg(now) {
+  clearTimeout(mvT); const inp = $('#mvPlaca'); if (!inp) return; const v = inp.value, n = norm(v);
+  if (n.length < 2) { $('#mvSugg').innerHTML = ''; $('#mvInfo').textContent = ''; return; }
+  mvT = setTimeout(async () => { try { const d = await q(sb.rpc('buscar_placa', {p_placa:v})); if (!$('#mvPlaca') || $('#mvPlaca').value !== v) return;
+    const exact = d.find(x => norm(x.placa) === n);
+    $('#mvSugg').innerHTML = exact ? '' : d.slice(0, 5).map(x => '<button type="button" data-pick="' + esc(x.placa) + '"><b>' + esc(x.placa) + '</b> · ' + esc([x.modelo, x.color].filter(Boolean).join(' ') || 'sin modelo') + ' · ' + esc(x.etapa || x.estado || '') + '</button>').join('');
+    $('#mvInfo').innerHTML = exact ? '<div class="note ok" style="margin:0">Está en el taller: <b>' + esc([exact.modelo, exact.color].filter(Boolean).join(' · ') || exact.placa) + '</b> · ' + esc(exact.etapa || exact.estado || '') + (exact.llegada_ts ? ' · llegó ' + fmtTs(exact.llegada_ts) : '') + '</div>'
+      : n.length >= 5 ? (S.movTipo === 'LLEGADA' ? '<div class="note warn" style="margin:0">No está en el taller. Se creará como <b>carro nuevo con PC pendiente</b> para que administración abra la OT.</div>' : '<div class="note warn" style="margin:0">No hay una orden abierta con esa placa. Revisa que esté bien escrita.</div>') : '';
+  } catch (e) { $('#mvInfo').textContent = ''; } }, now ? 0 : 300);
+}
+const FOTOS_MAX = 80;
+async function comprimir(file, max, qual) {
+  max = max || 1280; qual = qual || 0.62;
+  let src, w, h;
+  try { src = await createImageBitmap(file, {imageOrientation:'from-image'}); w = src.width; h = src.height; }
+  catch (e) { src = new Image(); src.src = URL.createObjectURL(file); await src.decode(); w = src.naturalWidth; h = src.naturalHeight; }
+  const s = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * s); c.height = Math.round(h * s);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  return await new Promise(r => c.toBlob(r, 'image/jpeg', qual));
+}
+let movBusy = false;
+async function registrarMov(form) {
+  if (movBusy) return;
+  const fd = new FormData(form), placa = (fd.get('placa') || '').trim().toUpperCase(), chofer = fd.get('chofer'), obs = (fd.get('obs') || '').trim() || null, tipo = S.movTipo;
+  if (norm(placa).length < 5) return toast('Escribe la placa completa.');
+  if (!chofer) return toast('Elige el chofer.');
+  if (tipo === 'LLEGADA' && !S.movFiles.length) return toast('Toma al menos una foto del carro al llegar.');
+  movBusy = true; const btn = $('#mvBtn'); btn.disabled = true; btn.textContent = 'Guardando…';
+  try {
+    const r = (await q(sb.rpc('registrar_movimiento', {p_placa:placa, p_tipo:tipo, p_chofer:chofer, p_obs:obs})))[0];
+    let ok = 0, fail = 0;
+    const files = S.movFiles.slice(), tot = files.length; let next = 0;
+    const subir = async () => { while (next < tot) { const i = next++;
+      try { const blob = await comprimir(files[i]), path = r.orden_id + '/' + r.movimiento_id + '-' + (i + 1) + '-' + Date.now() + '.jpg';
+        const {error} = await sb.storage.from('fotos').upload(path, blob, {contentType:'image/jpeg'}); if (error) throw error;
+        await q(sb.from('fotos').insert({orden_id:r.orden_id, movimiento_id:r.movimiento_id, ruta:path, tipo})); ok++; } catch (e) { fail++; }
+      btn.textContent = 'Subiendo fotos… ' + (ok + fail) + ' de ' + tot; } };
+    if (tot) { btn.textContent = 'Subiendo fotos… 0 de ' + tot; await Promise.all([subir(), subir(), subir()]); }
+    const o = S.ord.get(r.orden_id) || {_id:r.orden_id, placa, ot:''};
+    try { await addHist(o, 'movimiento', '', tipo + ' · chofer ' + chofer + (ok ? ' · ' + ok + ' foto(s)' : ''), obs || ''); } catch (e) {}
+    const hora = fmtTs(new Date().toISOString()).slice(11);
+    S.movFiles = []; form.reset(); movPrev(); $('#mvSugg').innerHTML = ''; $('#mvInfo').innerHTML = '';
+    if (S.persona) { const sel = form.elements.chofer; if (sel && [...sel.options].some(x => x.value === S.persona)) sel.value = S.persona; }
+    $('#mvMsg').innerHTML = '<div class="note ok"><b>' + (tipo === 'LLEGADA' ? 'Llegada' : 'Salida') + ' registrada a las ' + hora + '</b> · ' + esc(placa) + (r.nuevo ? '<br>Carro nuevo: quedó con <b>PC pendiente</b> para que administración abra la OT.' : '') + (ok ? '<br>' + ok + ' foto(s) guardada(s).' : '') + (fail ? '<br><b style="color:var(--nara)">' + fail + ' foto(s) no se subieron.</b> Revisa la señal e inténtalo desde la ficha del carro.' : '') + '</div>';
+    await loadMovs(); schedule();
+  } catch (e) { const m = (e && e.message) || String(e); $('#mvMsg').innerHTML = '<div class="note warn">' + esc(/Tu rol|No hay una orden|Placa|chofer/i.test(m) ? m : 'No se pudo registrar: ' + m) + '</div>'; }
+  finally { movBusy = false; btn.disabled = false; btn.textContent = 'Registrar ' + (S.movTipo === 'LLEGADA' ? 'llegada' : 'salida'); }
+}
+function openMov(placa) {
+  S.movFiles = []; S.movTipo = 'LLEGADA'; S.ficha = null; S.movDrawer = true;
+  $('#drIn').innerHTML = '<div class="dhead fx"><h1 class="sp">Registrar llegada o salida</h1><button class="btn" id="fClose">← Volver</button></div><div class="chofer">' + movFormHTML(placa) + '</div>';
+  $('#dr').classList.add('on'); if (placa) movSugg(true);
+}
+function choferView() {
+  if (!$('#fMov')) $('#chWrap').innerHTML = '<h1>Registrar llegada o salida</h1><div class="sub">Queda con la fecha, la hora y tu nombre. No se puede borrar.</div>' + movFormHTML('') + '<h3 style="margin-top:26px">Mis últimos registros</h3><div class="cards" id="chHist"></div>';
+  const el = $('#chHist'); if (!el) return;
+  const L = S.movs.filter(m => m.uid === S.me).slice(0, 20);
+  el.innerHTML = L.length ? L.map(m => '<div class="vc" style="--k:' + (m.tipo === 'LLEGADA' ? 'var(--cel)' : 'var(--ink)') + '"><div class="r"><h3>' + esc(m.placa || m.ordenId) + '</h3><b>' + esc(m.tipo) + '</b></div><div class="r"><span>' + fmtTs(m.ts) + '</span><span>' + esc(m.chofer) + '</span></div>' + (m.obs ? '<div class="motivo">' + esc(m.obs) + '</div>' : '') + '</div>').join('') : '<div class="motivo">Todavía no registraste carros.</div>';
+}
+
+/* ---------- carga y tiempo real ---------- */
+function groupReps() { const m = new Map(); for (const r of S.repRows.values()) { const k = r.placaN || norm(r.placa); if (!m.has(k)) m.set(k, []); m.get(k).push(r); } S.rep = m; }
+function groupTrab() { const m = new Map(); for (const t of S.trabRows.values()) { if (!m.has(t.ordenId)) m.set(t.ordenId, []); m.get(t.ordenId).push(t); } S.trab = m; }
+function applyCfg(row) { if (!row) return; if (row.id === 'app') S.cfg = Object.assign({etapas:DEF_ET, sinAct:3, feriados:[]}, row.data || {}); if (row.id === 'stats') S.stats = row.data; }
+function setCat(rows) { S.catRows = rows; const c = {}; rows.forEach(r => { if (r.activo === false) return; (c[r.lista] = c[r.lista] || []).push(r.valor); }); S.cat = c; }
+async function loadMovs() { const d = await soft(q(sb.from('movimientos').select('*').order('id', {ascending:false}).limit(3000))); S.movs = d.map(fromRow); }
+async function loadConteo() { try { await sb.rpc('guardar_conteo'); } catch (e) {} S.conteo = await soft(q(sb.from('conteo_diario').select('*').order('dia'))); }
+async function loadAll() {
+  $('#conn').textContent = 'Cargando datos…'; $('#conn').classList.remove('hide');
+  try {
+    const money = can('money');
+    const [ords, reps, hist, sol, cfg, perf, trab, mont, repro, cat, , , metas, sg, tarifas, ajustes, liqs] = await Promise.all([fetchAll('ordenes'), fetchAll('repuestos', b => b.not('estado', 'in', '("ENTREGADO","DEVUELTO","NO REQUIERE","EN ALMACÉN","EN ALMACEN","CAMBIAR","PRESTADO")')),
+      q(sb.from('historial').select('*').order('ts', {ascending:false}).limit(800)), q(sb.from('solicitudes').select('*').order('ts', {ascending:false}).limit(300)),
+      q(sb.from('config').select('*')), q(sb.from('perfiles').select('*')), soft(fetchAll('trabajos')), money ? soft(fetchAll('trabajos_montos', null, 'trabajo_id')) : Promise.resolve([]),
+      soft(q(sb.from('reprocesos').select('*').order('id', {ascending:false}).limit(2000))), soft(q(sb.from('catalogos').select('id,lista,valor,orden,activo').order('orden').limit(2000))), loadMovs(), loadConteo(),
+      soft(q(sb.from('metas').select('*').order('mes'))), soft(q(sb.from('sede_grupo').select('*'))), money ? soft(q(sb.from('tarifas').select('*'))) : [], money ? soft(q(sb.from('ajustes').select('*').order('id', {ascending:false}).limit(2000))) : [], money ? soft(q(sb.from('liquidaciones').select('*').order('id', {ascending:false}).limit(2000))) : []]);
+    S.ord = new Map(ords.map(r => [r.id, fromRow(r)]));
+    S.repRows = new Map(reps.map(r => [String(r.id), fromRow(r)])); groupReps();
+    S.trabRows = new Map(trab.map(r => [String(r.id), fromRow(r)])); groupTrab();
+    S.montos = new Map(mont.map(r => [r.trabajo_id, r]));
+    S.hist = hist.map(fromRow); S.sol = sol.map(fromRow); S.repro = repro.map(fromRow); setCat(cat);
+    S.metas = metas; S.sedeGrupo = sg; S.tarifas = tarifas; S.ajustes = ajustes; S.liqs = liqs; if (S.metaDia) S.metaDia = {};
+    cfg.forEach(applyCfg); S.perf = new Map(perf.map(p => [p.id, p]));
+    S.loaded = true; $('#conn').classList.add('hide'); renderAll();
+  } catch (e) { $('#conn').textContent = 'No se pudieron cargar los datos: ' + ((e && e.message) || e); }
+}
+async function loadMis() {
+  $('#conn').classList.add('hide');
+  try { S.mis = (await q(sb.rpc('mis_trabajos'))).map(fromRow); { const ac = S.mis.filter(x => !CERR.includes(x.estado)); await erpLoad(ac.map(x => x.placa), ac.map(x => x.ot)); } } catch (e) { toast('No se pudieron cargar tus trabajos: ' + ((e && e.message) || e)); }
+  S.loaded = true; renderAll();
+}
+async function loadChofer() {
+  $('#conn').classList.add('hide');
+  setCat(await soft(q(sb.from('catalogos').select('lista,valor,orden,activo').eq('lista', 'CHOFER').order('orden'))));
+  await loadMovs(); S.loaded = true; renderAll();
+}
+function subscribe() {
+  if (S.channel) return;
+  S.channel = sb.channel('lenoir-db').on('postgres_changes', {event:'*', schema:'public'}, p => {
+    const n = p.new || {}, o = p.old || {}, del = p.eventType === 'DELETE';
+    switch (p.table) {
+      case 'ordenes': if (del) S.ord.delete(o.id); else S.ord.set(n.id, fromRow(n)); break;
+      case 'repuestos': if (del) S.repRows.delete(String(o.id)); else S.repRows.set(String(n.id), fromRow(n)); groupReps(); break;
+      case 'trabajos': if (del) S.trabRows.delete(String(o.id)); else S.trabRows.set(String(n.id), fromRow(n)); groupTrab(); break;
+      case 'trabajos_montos': if (del) S.montos.delete(o.trabajo_id); else S.montos.set(n.trabajo_id, n); break;
+      case 'movimientos': if (!del && !S.movs.some(x => x._id === n.id)) S.movs.unshift(fromRow(n)); break;
+      case 'reprocesos': if (!del && !S.repro.some(x => x._id === n.id)) S.repro.unshift(fromRow(n)); break;
+      case 'conteo_diario': if (!del) { const i = S.conteo.findIndex(c => c.dia === n.dia); if (i >= 0) S.conteo[i] = n; else S.conteo.push(n); } break;
+      case 'historial': if (!del) { const h = fromRow(n); if (!S.hist.some(x => x._id === h._id)) S.hist.unshift(h); if (S.ficha && h.oid === S.ficha && !S.fichaHist.some(x => x._id === h._id)) { S.fichaHist.unshift(h); } } break;
+      case 'solicitudes': { const id = del ? o.id : n.id; S.sol = S.sol.filter(x => x._id !== id); if (!del) S.sol.unshift(fromRow(n)); break; }
+      case 'config': if (!del) applyCfg(n); break;
+      case 'perfiles': if (!del) { S.perf.set(n.id, n); if (n.id === S.me) setPerfil(n); } break;
+      case 'fotos': if (!del && S.ficha && n.orden_id === S.ficha) loadFotos(S.ficha); break;
+      case 'tarifas': S.tarifas = S.tarifas.filter(x => x.id !== (n.id || o.id)); if (!del) S.tarifas.push(n); break;
+      case 'ajustes': S.ajustes = S.ajustes.filter(x => x.id !== (n.id || o.id)); if (!del) S.ajustes.push(n); break;
+      case 'liquidaciones': S.liqs = S.liqs.filter(x => x.id !== (n.id || o.id)); if (!del) S.liqs.push(n); break;
+      case 'sede_grupo': S.sedeGrupo = S.sedeGrupo.filter(x => x.sede !== (n.sede || o.sede)); if (!del) S.sedeGrupo.push(n); break;
+      case 'metas': if (!del) { S.metas = S.metas.filter(x => x.mes !== n.mes); S.metas.push(n); } break;
+      case 'catalogos': if (!del) { S.catRows = S.catRows.filter(x => x.id !== n.id); S.catRows.push(n); setCat(S.catRows); } break;
+      default: return;
+    }
+    schedule();
+  }).subscribe();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' || !S.loaded || !sb) return; if (isEd()) loadAll(); else if (S.role === 'TRABAJADOR') loadMis(); else if (S.role === 'CHOFER') loadMovs().then(schedule); });
+
+/* ---------- navegación por rol ---------- */
+function navRole() {
+  const al = viewsOf(S.role);
+  document.querySelectorAll('#navl a[data-v]').forEach(a => a.classList.toggle('hide', !al.includes(a.dataset.v)));
+  if (!al.includes(S.view) && al.length) S.view = al[0];
+  document.querySelectorAll('main>section').forEach(s => s.classList.toggle('hide', s.id !== 'v-' + S.view));
+  document.querySelectorAll('#navl a[data-v]').forEach(a => { const on = a.dataset.v === S.view; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+}
+function renderAll() {
+  if (!S.loaded) return; navRole();
+  if (isEd()) { fillFilters(); tablero(); atencion(); config();
+    if (S.view === 'mov') movView(); if (S.view === 'ronda') ronda(); if (S.view === 'meta') metaView(); if (S.view === 'asig') asigView(); if (S.view === 'liq') liqView(); if (S.view === 'config') catView(); if (S.view === 'repuestos') repuestos(); if (S.view === 'dashboard') dashboard(); if (S.view === 'historial') historial();
+    if (S.ficha && !S.fDirty) ficha(S.ficha, true); }
+  if (S.view === 'mis') misView(); if (S.view === 'chofer') choferView();
+}
+let rq = 0; const schedule = () => { if (rq) return; rq = requestAnimationFrame(() => { rq = 0; renderAll(); }); };
+function go(v) { closeF(); document.querySelectorAll('.modal.on').forEach(m => m.classList.remove('on')); S.view = v; renderAll(); if (v === 'ronda' && isEd()) loadRondas(); if (v === 'meta' && S.metaDia) delete S.metaDia[mesDe('#mtMes')]; if (v === 'buscar') { buscarPlaca(); $('#bqQ').focus(); } window.scrollTo(0, 0); }
+const ALLV = ['tablero','atencion','mov','ronda','repuestos','meta','asig','liq','dashboard','historial','config','chofer','mis','buscar'];
+window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (ALLV.includes(v)) go(v); });
+
+/* ---------- autenticación ---------- */
+function showAuth(which, msg) {
+  $('#auth').classList.remove('hide'); $('#app').classList.add('hide');
+  ['fLogin','fSignup','fForgot','fNewPass','pend'].forEach(id => $('#' + id).classList.toggle('hide', id !== which));
+  $('#authMsg').textContent = msg || '';
+}
+function setPerfil(p) {
+  const prev = S.role; S.role = p.rol; S.myName = p.nombre || p.email || 'Usuario'; S.persona = (p.persona || '').toUpperCase().trim();
+  $('#who').innerHTML = '<b>' + esc(S.myName) + '</b><span class="rl">' + esc(S.role) + (S.persona && S.persona !== S.myName.toUpperCase() ? ' · ' + esc(S.persona) : '') + '</span><a href="#" id="bOut">Cerrar sesión</a>';
+  if (!ROLES[p.rol]) { showAuth('pend', p.rol === 'INACTIVO' ? 'Tu cuenta está desactivada. Habla con administración.' : ''); return false; }
+  $('#auth').classList.add('hide'); $('#app').classList.remove('hide');
+  if (S.started && prev !== p.rol) location.reload(); // cambió el rol: recargar con sus permisos
+  return true;
+}
+async function handleSession(session) {
+  if (S.recovery) return;
+  if (!session) { S.me = null; showAuth('fLogin'); return; }
+  S.me = session.user.id;
+  let p = null; try { const d = await q(sb.from('perfiles').select('*').eq('id', S.me).limit(1)); p = d[0]; } catch (e) {}
+  if (!p) { showAuth('pend', 'No se encontró tu perfil. Si acabas de crear la cuenta, espera unos segundos y pulsa "Ya me aprobaron".'); return; }
+  if (!setPerfil(p)) return;
+  if (S.started) return; S.started = true; navRole();
+  if (isEd()) { await loadAll(); subscribe(); }
+  else if (S.role === 'TRABAJADOR') await loadMis();
+  else if (S.role === 'CHOFER') await loadChofer();
+}
+const redirect = () => location.origin + location.pathname;
+async function authSubmit(f) {
+  const d = Object.fromEntries(new FormData(f)); const btn = f.querySelector('button'); btn.disabled = true; $('#authMsg').textContent = 'Un momento…';
+  try {
+    if (f.id === 'fLogin') { const {error} = await sb.auth.signInWithPassword({email:d.email.trim(), password:d.password}); if (error) throw error; }
+    if (f.id === 'fSignup') { const {data, error} = await sb.auth.signUp({email:d.email.trim(), password:d.password, options:{data:{nombre:d.nombre.trim()}, emailRedirectTo:redirect()}}); if (error) throw error;
+      if (!data.session) showAuth('fLogin', 'Cuenta creada. Revisa tu correo y confirma tu cuenta; luego entra aquí. Administración debe aprobarte para ver los datos.'); }
+    if (f.id === 'fForgot') { const {error} = await sb.auth.resetPasswordForEmail(d.email.trim(), {redirectTo:redirect()}); if (error) throw error; showAuth('fLogin', 'Te enviamos un correo con el enlace para cambiar tu contraseña.'); }
+    if (f.id === 'fNewPass') { const {error} = await sb.auth.updateUser({password:d.password}); if (error) throw error; S.recovery = false; toast('Contraseña actualizada.'); const {data} = await sb.auth.getSession(); handleSession(data.session); }
+    if (f.id !== 'fSignup' && f.id !== 'fForgot') $('#authMsg').textContent = '';
+  } catch (e) { const m = (e && e.message) || String(e);
+    $('#authMsg').textContent = /Invalid login/i.test(m) ? 'Correo o contraseña incorrectos.' : /not confirmed/i.test(m) ? 'Primero confirma tu correo con el enlace que te llegó.' : /already registered/i.test(m) ? 'Ese correo ya tiene cuenta. Entra o recupera tu contraseña.' : /Password should/i.test(m) ? 'La contraseña debe tener al menos 6 caracteres.' : m; }
+  finally { btn.disabled = false; }
+}
+
+/* ---------- eventos ---------- */
+document.addEventListener('click', ev => {
+  const t = ev.target, b = t.closest('[data-tipo],[data-pick],[data-rmf],[data-zoom],[data-tedit],[data-movp],[data-go],[data-at],[data-apr],[data-rec],[data-recib],[data-ldet],[data-lsave],[data-lclose],[data-ajdel],th[data-s]') || t;
+  if (t.dataset.auth) { ev.preventDefault(); showAuth(t.dataset.auth); return; }
+  if (t.id === 'bOut') { ev.preventDefault(); sb.auth.signOut().then(() => location.reload()); return; }
+  if (t.id === 'bRecheck') { sb.auth.getSession().then(({data}) => handleSession(data.session)); return; }
+  if (t.id === 'bOut2') { sb.auth.signOut().then(() => location.reload()); return; }
+  if (t.id === 'bInstall' || t.id === 'bInstall2') { ev.preventDefault(); installApp(); return; }
+  if (t.id === 'zoom' || t.id === 'zoomImg') { $('#zoom').classList.remove('on'); return; }
+  if (b.dataset.zoom) { $('#zoomImg').src = b.dataset.zoom; $('#zoom').classList.add('on'); return; }
+  if (b.dataset.tipo) { setTipo(b.dataset.tipo); return; }
+  if (b.dataset.pick) { $('#mvPlaca').value = b.dataset.pick; movSugg(true); return; }
+  if (b.dataset.rmf != null) { S.movFiles.splice(+b.dataset.rmf, 1); movPrev(); return; }
+  const ft = t.closest('[data-ftab]'); if (ft && S.ficha) { S.fTab = ft.dataset.ftab; S.fDirty = false; ficha(S.ficha, true); $('#drIn').scrollTop = 0; return; }
+  if (b.dataset.tedit) { fillTrab(b.dataset.tedit); return; }
+  if (b.dataset.movp) { openMov(b.dataset.movp); return; }
+  if (b.dataset.go) { location.hash = b.dataset.go; return; }
+  if (b.matches && b.matches('th[data-s]')) { const k = b.dataset.s; S.sort = S.sort && S.sort.k === k ? (S.sort.d > 0 ? {k, d:-1} : null) : {k, d:k === 'prio' ? -1 : 1}; tablero(); return; }
+  const row = t.closest('tr.row,a.lnk'); if (row && row.dataset.id && !t.closest('button')) { ev.preventDefault(); if (S.ord.has(row.dataset.id)) ficha(row.dataset.id); return; }
+  if (t.id === 'fClose' || t.id === 'dr') { closeF(); return; }
+  const md = t.closest('[data-close]'); if (md || t.classList.contains('modal')) { (t.closest('.modal') || t).classList.remove('on'); return; }
+  if (t.closest('#bFil')) { $('#mdFil').classList.add('on'); return; }
+  if (t.id === 'bResumen') { $('#mdRes').classList.add('on'); return; }
+  if (t.id === 'bErp') { $('#erpRes').innerHTML = ''; $('#mdErp').classList.add('on'); return; }
+  if (t.id === 'bClr' || t.id === 'bClr2' || t.id === 'bClr3') return limpiarFiltros();
+  const cl = t.closest('[data-clr]'); if (cl) { const el = $('#' + cl.dataset.clr); if (el.type === 'checkbox') el.checked = false; else el.value = ''; return tablero(); }
+  const at = t.closest('[data-att]'); if (at) { const k = at.dataset.att; S.atTab = k !== 'todos' && S.atTab === k && at.closest('#atHero') ? 'todos' : k; $('#mdAt').classList.remove('on'); return atencion(); }
+  if (t.closest('#bAtMas')) { $('#mdAt').classList.add('on'); return; }
+  const mt = t.closest('[data-mvt]'); if (mt) { S.mvTab = mt.dataset.mvt; return movView(); }
+  if (t.id === 'bMgraf') { $('#mdGraf').classList.add('on'); return; }
+  if (t.id === 'bMhist') { $('#mdHist').classList.add('on'); return; }
+  if (t.id === 'mPrev' || t.id === 'mNext') { const dd = pd($('#mDia').value || hoyS()); dd.setDate(dd.getDate() + (t.id === 'mPrev' ? -1 : 1)); $('#mDia').value = ymd(dd); return movView(); }
+  if (t.id === 'mHoy') { $('#mDia').value = hoyS(); return movView(); }
+  const rpf = t.closest('[data-rpf]'); if (rpf) { S.rpF = S.rpF === rpf.dataset.rpf ? '' : rpf.dataset.rpf; return repuestos(); }
+  const rpe = t.closest('[data-rpe]'); if (rpe) { $('#rpEst').value = rpe.dataset.rpe; return repuestos(); }
+  if (t.id === 'bRpInfo') { $('#mdRpInfo').classList.add('on'); return; }
+  const ht = t.closest('[data-ht]'); if (ht) { $('#hTipo').value = ht.dataset.ht; return historial(); }
+  const ct = t.closest('[data-ctab]'); if (ct) { S.cTab = ct.dataset.ctab; return config(); }
+  if (t.id === 'bRoles') { $('#mdRoles').classList.add('on'); return; }
+  if (t.id === 'bMtDia') { $('#mdMtDia').classList.add('on'); return; }
+  if (t.id === 'bMtEdit') { $('#mdMtEdit').classList.add('on'); return; }
+  const ae = t.closest('[data-asesp]'); if (ae) { S.asEsp = ae.dataset.asesp; return asigView(); }
+  if (t.id === 'bAsDet') { $('#mdAsDet').classList.add('on'); return; }
+  if (t.closest('#bLqAj')) { $('#mdLqAj').classList.add('on'); return; }
+  if (t.id === 'bLqTar') { $('#mdLqTar').classList.add('on'); return; }
+  if (t.id === 'bLqHist') { $('#mdLqHist').classList.add('on'); return; }
+  const dbt = t.closest('[data-dbt]'); if (dbt) { S.dbTab = dbt.dataset.dbt; return dashboard(); }
+  if (t.id === 'bSol') { $('#mdSol').classList.add('on'); return; }
+  const af = t.closest('[data-alf]'); if (af) { $('#fAl').value = $('#fAl').value === af.dataset.alf ? '' : af.dataset.alf; return tablero(); }
+  const kp = t.closest('.kpi[data-al]'); if (kp) { document.querySelectorAll('.modal.on').forEach(m => m.classList.remove('on')); $('#fAl').value = kp.dataset.al; location.hash = 'tablero'; tablero(); return; }
+  if (b.dataset.at) { S.atTab = b.dataset.at; atencion(); return; }
+  if (b.dataset.apr) return resolverSol(b.dataset.apr, true); if (b.dataset.rec) return resolverSol(b.dataset.rec, false);
+  if (b.dataset.recib) return marcarRecibido(b.dataset.recib);
+  if (t.id === 'fAv') { guardarCambio($('#fUpd'), true); return; }
+  if (t.id === 'bTnew') { resetTrab(); return; }
+  if (t.id === 'bNuevo') return nuevoForm();
+  if (t.id === 'bMreg') return openMov('');
+  if (t.id === 'bMisRef') return loadMis();
+  if (t.id === 'bRpdf') return rondaPDF();
+  if (t.id === 'bRxls') { const {dia, L} = rondaList(); return xls('Ronda_Lenoir_' + dia + '.xlsx', ['PLACA','OT','MODELO','COLOR','SEDE','ASESOR AGP','PLANCH','HORAS','PINTOR','PAÑOS','F. SALIDA','F. GILDE','ETAPA/AREA','ESTADO GENERAL','ALERTA'], L.map(({o, e}) => [o.placa, o.ot, o.modelo, o.color, o.sede, o.asesorAgp, o.planchador, o.horas, o.pintor, o.panos, o.fTerm, o.fGilde, o.etapa, sitEntrega(o, e, dia), NIV[e.nivel].t])); }
+  if (t.id === 'bMxls') return xls('Llegadas_salidas_Lenoir_' + hoyS() + '.xlsx', ['DIA','CARROS EN TALLER','OT ABIERTAS','LLEGARON','SALIERON','PLACAS QUE LLEGARON','PLACAS QUE SALIERON'], conteoVivo().slice().reverse().map(c => [c.dia, c.en_taller, c.ordenes_abiertas, c.llegaron, c.salieron, (c.placas_llegaron || []).join(', '), (c.placas_salieron || []).join(', ')]));
+  if (t.id === 'bXls') { const L = S.tbList || []; return xls('Tablero_Lenoir_' + hoyS() + '.xlsx', ['PLACA','OT','OT PROVISIONAL','PC','PC PENDIENTE','MARCA','MODELO','COLOR','SEDE','ASESOR AGP','ASESOR LENOIR','CIA SEGURO','PLANCHADOR','HORAS','PINTOR','PAÑOS','TERCERO','MECANICA','F. INGRESO','LLEGADA (CHOFER)','F. PROM TRAB TERM','F. GILDE','F. SALIDA REAL','SALIDA (CHOFER)','ETAPA','ESTADO GENERAL','DIAS HABILES RESTANTES','ALERTA','MOTIVOS','ULTIMA ACTUALIZACION'], L.map(({o, e}) => [o.placa, o.ot, o.otProvisional ? 'SI' : '', o.pc, o.pcPendiente ? 'SI' : '', o.marca, o.modelo, o.color, o.sede, o.asesorAgp, o.asesorLenoir, o.cia, o.planchador, o.horas, o.pintor, o.panos, o.tercero, o.mecanica, o.fIngreso, fmtTs(o.llegadaTs), o.fTerm, o.fGilde, o.fSalida, fmtTs(o.salidaTs), o.etapa, o.estado, e.dias, NIV[e.nivel].t, e.mot.join(' | '), fmtTs(o.ultimaAct)])); }
+  if (t.id === 'bCfgSave') return guardarCfg();
+  if (b.dataset.ldet) return liqDetalle(+b.dataset.ldet);
+  if (b.dataset.lsave) return liqGuardar(+b.dataset.lsave, false);
+  if (b.dataset.lclose) { const r = S.liqRows.rows[+b.dataset.lclose]; if (r && b.dataset.ok !== '1') { b.dataset.ok = '1'; b.textContent = '¿Seguro? Cerrar ' + soles(r.neto); setTimeout(() => { if (b.isConnected) { b.dataset.ok = ''; b.textContent = 'Cerrar'; } }, 5000); return; } return liqGuardar(+b.dataset.lclose, true); }
+  if (b.dataset.ajdel) return borrarAjuste(b.dataset.ajdel);
+  if (t.id === 'bDesc') return guardarDesc();
+  if (t.id === 'bRhoy') return verRonda('');
+  const rv = t.closest('[data-rver]'); if (rv) { $('#mdRguard').classList.remove('on'); return verRonda(rv.dataset.rver); }
+  const rt = t.closest('[data-rt]'); if (rt) { $('#rTipo').value = rt.dataset.rt; S.rondaVer = null; return ronda(); }
+  const rc = t.closest('[data-rclr]'); if (rc) { $('#' + rc.dataset.rclr).value = ''; return ronda(); }
+  if (t.closest('#bRopt')) { $('#mdRopt').classList.add('on'); return; }
+  if (t.id === 'bRguard') { rondaHistSel(); $('#mdRguard').classList.add('on'); return; }
+  if (t.id === 'bRclr') { $('#rSede').value = ''; $('#rFecha').value = ''; return ronda(); }
+  if (t.id === 'bAsXls' && S.asigP) { const {m, p, qn} = S.asigP, sh = [];
+    ['PLANCHADO', 'PINTURA'].forEach(esp => { sh.push(['Producción ' + esp.toLowerCase(), [esp === 'PLANCHADO' ? 'PLANCHADOR' : 'PINTOR', 'ENTREGADO', 'EN PROCESO', 'TOTAL'], produccion(p, esp).map(([n, r]) => [n, r2(r.ent), r2(r.pro), r2(r.ent + r.pro)])]);
+      sh.push(['Asignación ' + esp.toLowerCase(), [esp === 'PLANCHADO' ? 'PLANCHADOR' : 'PINTOR', ...ASIG_COLS.map(c => c[0] + ' ' + c[1]), 'TOTAL ASIGNADO', 'TOTAL ENTREGADO', 'TOTAL GENERAL'], asignacion(m, esp).map(([n, v]) => [n, ...v.map(r2), r2(ASIG_ASIGNADO.reduce((s, k) => s + v[k], 0)), r2(v.slice(0, 5).reduce((s, x) => s + x, 0)), r2(v.reduce((s, x) => s + x, 0))])]); });
+    return xlsMulti('Asignacion_Lenoir_' + m + (qn !== 'mes' ? '_Q' + qn : '') + '.xlsx', sh); }
+  if ((t.id === 'bLqXls' || t.id === 'bLdetXls') && S.liqRows) { const {p, rows} = S.liqRows, sel = t.id === 'bLdetXls' ? [rows[+t.dataset.i]] : rows;
+    return xlsMulti('Liquidacion_Lenoir_' + p.desde + '_' + p.hasta + '.xlsx', [['Resumen', ['CONTRATISTA','TIPO','CANTIDAD','BRUTO CON IGV','DESCUENTO %','DESCUENTO','AJUSTES','NETO','ESTADO'], sel.map(r => [r.contratista, r.tipo, r.cantidad, r.monto, r.descuento_pct, r.descuento, r.ajustes, r.neto, r.guardada ? r.guardada.estado : 'SIN GUARDAR'])],
+      ['Detalle', ['CONTRATISTA','TIPO','PLACA','OT','F. SALIDA','SEDE','GRUPO','TRABAJO','CANTIDAD','TARIFA CON IGV','MONTO'], sel.flatMap(r => r.lineas.map(l => [r.contratista, r.tipo, l.placa, l.ot, l.f_salida, l.sede, l.grupo, l.trabajo, l.cantidad, l.tarifa, l.monto]))]]); }
+
+});
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape') { const m = document.querySelector('.modal.on'); if ($('#zoom').classList.contains('on')) $('#zoom').classList.remove('on'); else if (m) m.classList.remove('on'); else closeF(); }
+  if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('th[data-s]')) { ev.preventDefault(); ev.target.click(); }
+});
+document.addEventListener('submit', ev => { ev.preventDefault(); const f = ev.target;
+  if (['fLogin','fSignup','fForgot','fNewPass'].includes(f.id)) return authSubmit(f);
+  ({fUpd:() => guardarCambio(f, false), fAsig:() => guardarAsig(f), fFecha:() => guardarFecha(f), fNew:() => registrar(f), fOtpc:() => guardarOtpc(f), fTrab:() => guardarTrab(f), fRepro:() => guardarRepro(f), fMov:() => registrarMov(f), fMeta:() => guardarMeta(f), fAj:() => guardarAjuste(f), fTar:() => guardarTarifa(f), fCat:() => addCat(f), fErpMan:() => guardarErpMan(f)}[f.id] || (() => {}))(); });
+document.addEventListener('change', ev => { const t = ev.target; if (t.id === 'erpFile') return cargarErp(t.files[0]); if (t.name === 'codigo' && t.form && t.form.id === 'fErpMan') return erpManPrefill(t);
+  if (t.dataset.rid) setPerf(t.dataset.rid, {rol:t.value}, 'Rol actualizado.');
+  if (t.dataset.pid) setPerf(t.dataset.pid, {persona:t.value.trim().toUpperCase() || null}, 'Nombre en el taller guardado.');
+  if (t.dataset.sg) setSedeGrupo(t.dataset.sg, t.value);
+  if (t.dataset.catid) setCatActivo(t.dataset.catid, t.checked);
+  if (t.id === 'catL') catView();
+  if (t.id === 'mvFotos' || t.id === 'mvFotosG') { const antes = S.movFiles.length + t.files.length; S.movFiles = S.movFiles.concat([...t.files]).slice(0, FOTOS_MAX); t.value = ''; movPrev(); if (antes > FOTOS_MAX) toast('Máximo ' + FOTOS_MAX + ' fotos por registro.'); }
+});
+document.addEventListener('input', ev => { const t = ev.target;
+  if (t.id === 'mvPlaca') { movSugg(); return; }
+  if (t.closest && t.closest('#drIn form') && t.closest('#drIn form').id !== 'fMov') S.fDirty = true;
+});
+document.addEventListener('toggle', ev => { const d = ev.target; if (d.matches && d.matches('details.sec[data-k]')) { if (d.open) S.openSec.add(d.dataset.k); else S.openSec.delete(d.dataset.k); } }, true);
+['#fQ','#fSede','#fCia','#fEtapa','#fEstado','#fAl','#fD1','#fD2','#fEnt','#fGrp','#fCols'].forEach(s => $(s).addEventListener('input', tablero));
+['#rDia','#rTipo','#rSede','#rFecha'].forEach(s => $(s).addEventListener('input', () => { S.rondaVer = null; ronda(); }));
+['#rpQ','#rpEst'].forEach(s => $(s).addEventListener('input', repuestos));
+['#hQ','#hTipo'].forEach(s => $(s).addEventListener('input', historial));
+['#misQ','#misEnt'].forEach(s => $(s).addEventListener('input', misView));
+$('#mDia').addEventListener('input', movView);
+$('#atQ').addEventListener('input', atencion);
+['#mtMes'].forEach(s => $(s).addEventListener('input', metaView));
+['#asMes','#asQ'].forEach(s => $(s).addEventListener('input', asigView));
+['#lqMes','#lqQ','#lDesc'].forEach(s => $(s).addEventListener('input', liqView));
+$('#bqQ').addEventListener('input', buscarPlaca);
+/* ---------- instalación como app ---------- */
+let deferredInstall = null;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function installUI() {
+  const show = !isStandalone() && (deferredInstall || isIOS);
+  document.querySelectorAll('.install').forEach(el => el.classList.toggle('hide', !show));
+}
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; installUI(); });
+window.addEventListener('appinstalled', () => { deferredInstall = null; installUI(); toast('App instalada.'); });
+async function installApp() {
+  if (deferredInstall) { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; installUI(); return; }
+  if (isIOS) { $('#iosTip').classList.remove('hide'); return; }
+}
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+
+/* ---------- arranque ---------- */
+$('#rDia').value = hoyS(); $('#mDia').value = hoyS(); ['#mtMes','#asMes','#lqMes'].forEach(s => { $(s).value = hoyS().slice(0, 7); }); $('#lqQ').value = +hoyS().slice(8) <= 15 ? '1' : '2';
+renderLegend('#legend'); try { if (localStorage.getItem('lenoirCols') === '1') $('#fCols').checked = true; } catch (e) {}
+$('#fCols').addEventListener('change', () => { try { localStorage.setItem('lenoirCols', $('#fCols').checked ? '1' : '0'); } catch (e) {} }); installUI();
+{ const v = location.hash.slice(1); S.view = ALLV.includes(v) ? v : 'tablero'; }
+if (!sb) { showAuth('fLogin'); $('#authMsg').innerHTML = '<b>Falta configurar la conexión.</b> Abre el archivo <code>config.js</code> y pega la URL y la clave publicable de tu proyecto de Supabase.'; document.querySelectorAll('#auth form button').forEach(b => b.disabled = true); return; }
+sb.auth.onAuthStateChange((ev, session) => {
+  if (ev === 'PASSWORD_RECOVERY') { S.recovery = true; showAuth('fNewPass'); return; }
+  if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT' || ev === 'INITIAL_SESSION') setTimeout(() => handleSession(session), 0);
+});
+})();
