@@ -238,6 +238,7 @@ body{padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}
 .segm button b{font:800 18px "Barlow Condensed"}.segm button.on{background:var(--ink);color:var(--bg)}.segm button.on[data-mvt=LLEGADA]{background:var(--cel);color:#000}
 .chipal.info{cursor:default}
 #mvTable th:nth-child(5),#mvTable td.c-di{text-align:center}
+@media (min-width:760px){#tbTable th[data-s="dias"],#tbTable td.c-di,#atTable th:nth-child(6),#atTable td.c-di{text-align:center!important}}
 @media (min-width:760px){#rpTable th:nth-child(n+5):nth-child(-n+8),#rpTable td:nth-child(n+5):nth-child(-n+8){text-align:center!important}#rpTable td{vertical-align:middle}#lqTable th:nth-child(n+3):nth-child(-n+8),#lqTable td:nth-child(n+3):nth-child(-n+8){text-align:center!important}#lqTable td{vertical-align:middle}#rpTable td.c-al .tag{display:block;margin:4px auto 0;width:max-content}}
 .r-mob,.r-pp{display:none}
 @media (max-width:759px){.tbl [data-lbl]::before{content:attr(data-lbl);color:var(--mute);font-size:12px}.r-mob,.r-pp{display:block}}
