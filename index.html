@@ -229,6 +229,28 @@ details.sec>summary::before{content:"›";color:var(--cel);font-size:22px;transi
 .tgrp .tgt{grid-column:1/-1;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
 .tgrp.pl .tgt{color:#29abe2}.tgrp.pt .tgt{color:#e0533d}.tgrp.mo{grid-column:1/-1;grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
 .tgrp label{margin:0}
+.hdl{display:flex;flex-direction:column;gap:8px}
+.hd{display:grid;grid-template-columns:110px 1fr;gap:6px 14px;align-items:center;background:var(--panel);border-radius:12px;padding:10px 14px}
+.hd.hoy{outline:2px solid var(--cel)}
+.hdd{display:flex;flex-direction:column;align-items:center;text-align:center}.hdd b{font:800 24px "Barlow Condensed"}.hdd span{font-size:12px;color:var(--mute);text-transform:capitalize}
+.hdn{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.hdn span{display:flex;flex-direction:column;align-items:center;text-align:center;font-size:12px;color:var(--mute);background:var(--bg);border-radius:10px;padding:6px 4px}
+.hdn b{font:800 22px "Barlow Condensed";color:var(--ink)}.hdn .ll b{color:var(--celD)}
+.hdp{grid-column:2}.hdp summary{cursor:pointer;color:var(--celD);font-weight:600;font-size:13px;text-align:center}.hdp div{margin-top:6px;text-align:center}.hdp small{display:block;color:var(--mute);margin-bottom:3px}
+.hpl{display:inline-block;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:1px 7px;margin:2px;font-size:12px;font-weight:600}
+@media (max-width:640px){.hd{grid-template-columns:1fr}.hdp{grid-column:1}.hdn b{font-size:18px}}
+.mmcar{text-align:center;display:flex;flex-direction:column;align-items:center;gap:4px;margin-bottom:12px}.mmpl{font:800 34px "Barlow Condensed";letter-spacing:.02em}
+.mmdat{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:6px}
+.mmdat div{background:var(--panel);border-radius:10px;padding:8px;text-align:center;display:flex;flex-direction:column;gap:2px}.mmdat small{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.05em}
+.mmh{margin:16px 0 8px;text-align:center}
+.mvl{display:flex;flex-direction:column;align-items:stretch;gap:6px;max-width:520px;margin:0 auto}
+.mvp{display:grid;grid-template-columns:96px 1fr;gap:12px;align-items:center;border:1px solid var(--line);border-left:6px solid var(--k);border-radius:12px;padding:10px 12px;background:var(--bg)}
+.mvh{display:flex;flex-direction:column;align-items:center;text-align:center}.mvh b{font:800 26px "Barlow Condensed"}.mvh span{font-size:12px;color:var(--mute)}
+.mvt{display:flex;flex-direction:column;gap:2px}.mvt span{font-size:13px;color:var(--mute)}.mvt i{font-size:13px;color:var(--mute)}
+.mvdur{text-align:center;font-size:13px;font-weight:700;color:var(--celD);padding:2px 0}
+#mdMov .thumbs{justify-content:center}
+.seg.seg3{grid-template-columns:repeat(3,1fr)}.seg.seg3 button{font-size:17px;padding:10px 6px}
+.seg button.on[data-tipo=RECOJO]{background:var(--amar);color:#000}
 @media print{nav.side,.filters,.btn{display:none!important}.app{display:block}}
 body{padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}
 #nl-badge-frame{bottom:calc(var(--navh) + 10px)!important}
@@ -464,10 +486,13 @@ table.asig th{white-space:normal;text-align:center;font-size:11.5px;line-height:
       <div id="mChart"></div>
       <div class="legend"><span><i style="background:var(--cel)"></i>Llegaron</span><span><i style="background:var(--ink)"></i>Salieron</span></div>
     </div></div>
+    <div class="modal" id="mdMov" role="dialog" aria-modal="true" aria-label="Detalle de llegada y salida"><div class="box">
+      <div class="mhead"><h2>Llegada y salida</h2><button class="btn s" type="button" data-close>Cerrar</button></div><div id="mmIn"></div>
+    </div></div>
     <div class="modal" id="mdHist" role="dialog" aria-modal="true" aria-labelledby="mdHistT"><div class="box wide">
       <div class="mhead"><h2 id="mdHistT">Historial diario fijo</h2><div class="fx"><button class="btn s" type="button" id="bMxls">Exportar Excel</button><button class="btn s" type="button" data-close>Cerrar</button></div></div>
       <p class="motivo" style="margin-top:0">El conteo de cada día queda guardado y no se puede cambiar.</p>
-      <div class="scroll"><table class="stack"><thead><tr><th>DÍA</th><th>EN TALLER</th><th>OT ABIERTAS</th><th>LLEGARON</th><th>SALIERON</th><th>PLACAS QUE LLEGARON</th><th>PLACAS QUE SALIERON</th></tr></thead><tbody id="mHist"></tbody></table></div>
+      <div class="hdl" id="mHist"></div>
     </div></div>
   </section>
 
