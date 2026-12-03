@@ -127,7 +127,7 @@ function carrosStrip(el) {
 }
 
 /* ---------- helpers de UI ---------- */
-const alHTML = e => '<span class="al"><i style="background:' + NIV[e.nivel].c + '"></i>' + NIV[e.nivel].t + '</span>';
+const alHTML = e => '<span class="al' + (e.flags && (e.flags.atr || e.flags.hoy) ? ' blink' : '') + '"><i style="background:' + NIV[e.nivel].c + '"></i>' + NIV[e.nivel].t + '</span>';
 const estHTML = s => s ? '<span class="pill" style="background:' + (ESTC[s] || '#333') + '">' + esc(s) + '</span>' : '';
 const diasTxt = e => e.dias == null ? '—' : e.dias < 0 ? (-e.dias) + ' atraso' : e.dias === 0 ? 'hoy' : e.dias + ' d';
 const otTxt = o => (o.ot ? esc(o.ot) : '<span class="motivo">sin OT</span>') + (o.otProvisional ? '<span class="tag w">PROV</span>' : '') + (o.pcPendiente ? '<span class="tag w">PC</span>' : '');
@@ -462,7 +462,7 @@ function misView() {
     .sort((a, b) => CERR.includes(a.estado) - CERR.includes(b.estado) || String(a.fGilde || '9').localeCompare(String(b.fGilde || '9')));
   $('#misList').innerHTML = L.length ? L.slice(0, 300).map(x => { const d = x.fGilde ? hab(hoy, x.fGilde) : null, cerr = CERR.includes(x.estado);
     const k = cerr ? 'var(--entr)' : d == null ? 'var(--rev)' : d < 0 ? 'var(--rojo)' : d <= 1 ? 'var(--amar)' : 'var(--verde)';
-    return '<div class="vc" style="--k:' + k + '"><div class="r"><h3>' + esc(x.placa) + '</h3>' + estHTML(x.estado) + '</div><div class="r"><span>OT ' + esc(x.ot || '—') + ' · ' + esc(x.modelo || '') + '</span></div><div class="r"><span>Etapa: <b>' + esc(x.etapa || '—') + '</b></span></div><div class="r"><span>Entrega ' + (fmt(x.fGilde) || '—') + '</span><b>' + (cerr ? '' : d == null ? '' : d < 0 ? (-d) + ' día(s) de atraso' : d === 0 ? 'sale hoy' : 'faltan ' + d + ' día(s)') + '</b></div><div class="r" style="border-top:1px solid var(--line);padding-top:6px;margin-top:8px"><span>' + (x.especialidad === 'PLANCHADO' ? 'Planchado' : 'Pintura') + '</span><b>' + num(x.cantidad) + (x.especialidad === 'PLANCHADO' ? ' h' : ' paños') + (x.sinPago ? ' · sin pago' : '') + '</b></div>' + erpCards(x.placa, x.ot, x.especialidad === 'PLANCHADO' ? ['01','04'] : ['02'], 'Lo que te toca') + '</div>'; }).join('') :
+    return '<div class="vc' + (!cerr && d != null && d <= 0 ? ' blink' : '') + '" style="--k:' + k + '"><div class="r"><h3>' + esc(x.placa) + '</h3>' + estHTML(x.estado) + '</div><div class="r"><span>OT ' + esc(x.ot || '—') + ' · ' + esc(x.modelo || '') + '</span></div><div class="r"><span>Etapa: <b>' + esc(x.etapa || '—') + '</b></span></div><div class="r"><span>Entrega ' + (fmt(x.fGilde) || '—') + '</span><b>' + (cerr ? '' : d == null ? '' : d < 0 ? (-d) + ' día(s) de atraso' : d === 0 ? 'sale hoy' : 'faltan ' + d + ' día(s)') + '</b></div><div class="r" style="border-top:1px solid var(--line);padding-top:6px;margin-top:8px"><span>' + (x.especialidad === 'PLANCHADO' ? 'Planchado' : 'Pintura') + '</span><b>' + num(x.cantidad) + (x.especialidad === 'PLANCHADO' ? ' h' : ' paños') + (x.sinPago ? ' · sin pago' : '') + '</b></div>' + erpCards(x.placa, x.ot, x.especialidad === 'PLANCHADO' ? ['01','04'] : ['02'], 'Lo que te toca') + '</div>'; }).join('') :
     '<div class="empty">' + (S.persona ? 'No tienes carros en esta lista.' : 'Administración todavía no puso tu "Nombre en el taller". Pídele que lo complete en Configuración.') + '</div>';
 }
 
@@ -1153,6 +1153,61 @@ function choferView() {
   el.innerHTML = L.length ? L.map(m => '<div class="vc" style="--k:' + (MVL[m.tipo] || ['', 'var(--ink)'])[1] + '"><div class="r"><h3>' + esc(m.placa || m.ordenId) + '</h3><b>' + esc((MVL[m.tipo] || [m.tipo])[0]) + '</b></div><div class="r"><span>' + fmtTs(m.ts) + '</span><span>' + esc(m.chofer) + '</span></div>' + (m.obs ? '<div class="motivo">' + esc(m.obs) + '</div>' : '') + '</div>').join('') : '<div class="motivo">Todavía no registraste carros.</div>';
 }
 
+/* ---------- avisos: parpadean siempre; suenan solo si la persona activó 🔔 ---------- */
+// qué avisos recibe cada rol: atr atrasados · hoy salen hoy · llego llegó un carro · rep llegó un repuesto · fecha cambio de fecha · cc pasa a control de calidad
+const AVISOS = {DEVELOPER:'atr hoy llego rep fecha cc', JEFE:'atr hoy llego rep fecha cc', ASESOR:'atr hoy llego rep fecha', 'CONTROL DE CALIDAD':'atr hoy rep fecha cc',
+  SUPERVISOR:'atr hoy llego', ADMINISTRADOR:'fecha', TRABAJADOR:'atr hoy', CHOFER:'hoy'};
+const recibe = k => (AVISOS[S.role] || '').split(' ').includes(k);
+const AVC = {atr:['var(--rojo)', 1, '⚠'], hoy:['var(--nara)', 1, '⏰'], llego:['var(--cel)', 0, '🚗'], rep:['var(--verde)', 0, '📦'], fecha:['var(--para)', 0, '📅'], cc:['var(--cel)', 0, '✔']};
+const sonidoOn = () => { try { return localStorage.getItem('lenoir.sonido') === '1'; } catch (e) { return false; } };
+let actx = null, ultSon = 0;
+function sonar(urg, forzar) {
+  if (!forzar && (!sonidoOn() || Date.now() - ultSon < 2500)) return; ultSon = Date.now();
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume();
+    const t = actx.currentTime + .02;
+    (urg ? [880, 660, 880] : [660, 990]).forEach((f, i) => { const o = actx.createOscillator(), g = actx.createGain(), a = t + i * .2;
+      o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(.0001, a); g.gain.exponentialRampToValueAtTime(.3, a + .02); g.gain.exponentialRampToValueAtTime(.0001, a + .18);
+      o.connect(g); g.connect(actx.destination); o.start(a); o.stop(a + .19); });
+  } catch (e) {}
+}
+function aviso(tipo, titulo, texto, oid) {
+  const box = $('#avisos'), c = AVC[tipo]; if (!box || !c) return;
+  const d = document.createElement('div'); d.className = 'aviso' + (c[1] ? ' urg' : '') + (oid ? ' link' : ''); d.style.setProperty('--k', c[0]); d.setAttribute('role', 'status');
+  if (oid) d.dataset.oid = oid;
+  d.innerHTML = '<i aria-hidden="true">' + c[2] + '</i><div><b>' + esc(titulo) + '</b><span>' + esc(texto) + '</span></div><button type="button" class="avx" aria-label="Cerrar aviso">×</button>';
+  box.prepend(d); while (box.children.length > 4) box.lastChild.remove();
+  setTimeout(() => d.remove(), c[1] ? 40000 : 20000);
+  sonar(c[1]);
+}
+const placasTxt = L => { const p = [...new Set(L.map(x => x.placa).filter(Boolean))]; return p.slice(0, 8).join(', ') + (p.length > 8 ? ' y ' + (p.length - 8) + ' más' : ''); };
+// al abrir la app: resumen de lo urgente según el rol
+async function resumenAvisos() {
+  if (S.resumenOk) return; S.resumenOk = true;
+  const hoy = hoyS(); let act = [];
+  if (isEd()) act = activos(); else if (S.role === 'TRABAJADOR') act = (S.mis || []).filter(x => !CERR.includes(x.estado));
+  else if (S.role === 'CHOFER') { const L = await soft(q(sb.rpc('salen_hoy'))); const n = new Set(L.map(x => norm(x.placa))).size; if (n) aviso('hoy', (n === 1 ? 'Hoy sale 1 carro' : 'Hoy salen ' + n + ' carros'), placasTxt(L)); return; }
+  const H = act.filter(x => x.fGilde === hoy), A = act.filter(x => x.fGilde && x.fGilde < hoy);
+  const mios = S.role === 'TRABAJADOR' ? ' tuyo' : '', car = n => n + (n === 1 ? ' carro' + mios : ' carros' + (mios ? mios + 's' : ''));
+  if (recibe('atr') && A.length) { const n = new Set(A.map(x => norm(x.placa))).size; aviso('atr', car(n) + (n === 1 ? ' atrasado' : ' atrasados'), 'Ya pasó su F. GILDE: ' + placasTxt(A)); }
+  if (recibe('hoy') && H.length) { const n = new Set(H.map(x => norm(x.placa))).size; aviso('hoy', (n === 1 ? 'Hoy sale ' : 'Hoy salen ') + car(n), placasTxt(H)); }
+}
+const areaDe = et => (etCfg(et) || {}).area || '';
+// cambios en vivo que hizo otra persona
+function avisoOrden(a, b) {
+  if (!a || !b || CERR.includes(b.estado) || (b.ultimoUid && b.ultimoUid === S.me)) return;
+  if (recibe('fecha') && b.fGilde && a.fGilde !== b.fGilde) aviso('fecha', 'Cambio de fecha · ' + b.placa, 'F. GILDE ' + (fmt(a.fGilde) || '—') + ' → ' + fmt(b.fGilde), b._id);
+  if (recibe('cc') && a.etapa !== b.etapa && areaDe(b.etapa) === 'CONTROL DE CALIDAD' && areaDe(a.etapa) !== 'CONTROL DE CALIDAD') aviso('cc', 'Pasa a control de calidad · ' + b.placa, 'Etapa ' + b.etapa + (b.ot ? ' · OT ' + b.ot : ''), b._id);
+}
+function avisoRep(a, b) {
+  if (!recibe('rep') || !a || !b || REC.includes(a.estado) || !['ALMACEN','EN ALMACEN','EN ALMACÉN'].includes(b.estado) || (b.recibidoPor && b.recibidoPor === S.myName)) return;
+  const o = activos().find(x => norm(x.placa) === (b.placaN || norm(b.placa))); if (!o) return;
+  aviso('rep', 'Llegó un repuesto · ' + o.placa, (b.descr || 'Repuesto') + (b.cant ? ' (' + b.cant + ')' : ''), o._id);
+}
+function avisoMov(m) {
+  if (!recibe('llego') || !m || m.tipo !== 'LLEGADA' || m.uid === S.me) return;
+  aviso('llego', 'Llegó un carro · ' + (m.placa || ''), 'Lo registró ' + (m.chofer || 'el chofer') + ' a las ' + new Date(m.ts || Date.now()).toLocaleTimeString('es-PE', {hour:'2-digit', minute:'2-digit'}), m.ordenId);
+}
+
 /* ---------- carga y tiempo real ---------- */
 function groupReps() { const m = new Map(); for (const r of S.repRows.values()) { const k = r.placaN || norm(r.placa); if (!m.has(k)) m.set(k, []); m.get(k).push(r); } S.rep = m; }
 function groupTrab() { const m = new Map(); for (const t of S.trabRows.values()) { if (!m.has(t.ordenId)) m.set(t.ordenId, []); m.get(t.ordenId).push(t); } S.trab = m; }
@@ -1176,29 +1231,29 @@ async function loadAll() {
     S.hist = hist.map(fromRow); S.sol = sol.map(fromRow); S.repro = repro.map(fromRow); setCat(cat);
     S.metas = metas; S.sedeGrupo = sg; S.tarifas = tarifas; S.ajustes = ajustes; S.liqs = liqs; if (S.metaDia) S.metaDia = {};
     cfg.forEach(applyCfg); S.perf = new Map(perf.map(p => [p.id, p]));
-    S.loaded = true; $('#conn').classList.add('hide'); renderAll();
+    S.loaded = true; $('#conn').classList.add('hide'); renderAll(); resumenAvisos();
   } catch (e) { $('#conn').textContent = 'No se pudieron cargar los datos: ' + ((e && e.message) || e); }
 }
 async function loadMis() {
   $('#conn').classList.add('hide');
   try { S.mis = (await q(sb.rpc('mis_trabajos'))).map(fromRow); { const ac = S.mis.filter(x => !CERR.includes(x.estado)); await erpLoad(ac.map(x => x.placa), ac.map(x => x.ot)); } } catch (e) { toast('No se pudieron cargar tus trabajos: ' + ((e && e.message) || e)); }
-  S.loaded = true; renderAll();
+  S.loaded = true; renderAll(); resumenAvisos();
 }
 async function loadChofer() {
   $('#conn').classList.add('hide');
   setCat(await soft(q(sb.from('catalogos').select('lista,valor,orden,activo').eq('lista', 'CHOFER').order('orden'))));
-  await loadMovs(); S.loaded = true; renderAll();
+  await loadMovs(); S.loaded = true; renderAll(); resumenAvisos();
 }
 function subscribe() {
   if (S.channel) return;
   S.channel = sb.channel('lenoir-db').on('postgres_changes', {event:'*', schema:'public'}, p => {
     const n = p.new || {}, o = p.old || {}, del = p.eventType === 'DELETE';
     switch (p.table) {
-      case 'ordenes': if (del) S.ord.delete(o.id); else S.ord.set(n.id, fromRow(n)); break;
-      case 'repuestos': if (del) S.repRows.delete(String(o.id)); else S.repRows.set(String(n.id), fromRow(n)); groupReps(); break;
+      case 'ordenes': if (del) S.ord.delete(o.id); else { const a = S.ord.get(n.id); S.ord.set(n.id, fromRow(n)); avisoOrden(a, S.ord.get(n.id)); } break;
+      case 'repuestos': if (del) S.repRows.delete(String(o.id)); else { const a = S.repRows.get(String(n.id)); S.repRows.set(String(n.id), fromRow(n)); avisoRep(a, S.repRows.get(String(n.id))); } groupReps(); break;
       case 'trabajos': if (del) S.trabRows.delete(String(o.id)); else S.trabRows.set(String(n.id), fromRow(n)); groupTrab(); break;
       case 'trabajos_montos': if (del) S.montos.delete(o.trabajo_id); else S.montos.set(n.trabajo_id, n); break;
-      case 'movimientos': if (!del && !S.movs.some(x => x._id === n.id)) S.movs.unshift(fromRow(n)); break;
+      case 'movimientos': if (!del && !S.movs.some(x => x._id === n.id)) { S.movs.unshift(fromRow(n)); avisoMov(S.movs[0]); } break;
       case 'reprocesos': if (!del && !S.repro.some(x => x._id === n.id)) S.repro.unshift(fromRow(n)); break;
       case 'conteo_diario': if (!del) { const i = S.conteo.findIndex(c => c.dia === n.dia); if (i >= 0) S.conteo[i] = n; else S.conteo.push(n); } break;
       case 'historial': if (!del) { const h = fromRow(n); if (!S.hist.some(x => x._id === h._id)) S.hist.unshift(h); if (S.ficha && h.oid === S.ficha && !S.fichaHist.some(x => x._id === h._id)) { S.fichaHist.unshift(h); } } break;
@@ -1239,6 +1294,13 @@ function renderAll() {
 let rq = 0; const schedule = () => { if (rq) return; rq = requestAnimationFrame(() => { rq = 0; renderAll(); }); };
 function go(v) { closeF(); document.querySelectorAll('.modal.on').forEach(m => m.classList.remove('on')); S.view = v; renderAll(); if (v === 'ronda' && isEd()) loadRondas(); if (v === 'meta' && S.metaDia) delete S.metaDia[mesDe('#mtMes')]; if (v === 'buscar') { buscarPlaca(); $('#bqQ').focus(); } window.scrollTo(0, 0); }
 const ALLV = ['tablero','atencion','mov','ronda','repuestos','meta','asig','liq','dashboard','historial','config','chofer','mis','buscar'];
+document.addEventListener('click', ev => {
+  const sn = ev.target.closest('#bSon');
+  if (sn) { const on = !sonidoOn(); try { localStorage.setItem('lenoir.sonido', on ? '1' : '0'); } catch (e) {} sn.setAttribute('aria-pressed', on); sn.innerHTML = on ? '🔔<span> Sonido activado</span>' : '🔕<span> Sonido apagado</span>'; if (on) sonar(1, true); toast(on ? 'Sonido activado: los avisos van a sonar.' : 'Sonido apagado: los avisos solo parpadean.'); return; }
+  const av = ev.target.closest('.aviso'); if (!av) return;
+  if (ev.target.closest('.avx') || !av.dataset.oid) { av.remove(); return; }
+  av.remove(); if (S.ord.has(av.dataset.oid)) ficha(av.dataset.oid);
+});
 document.addEventListener('click', ev => { const g = ev.target.closest('.vtab [data-go]'); if (g && !g.classList.contains('on')) location.hash = '#' + g.dataset.go; });
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (ALLV.includes(v)) go(v); });
 
@@ -1251,7 +1313,7 @@ function showAuth(which, msg) {
 function setPerfil(p) {
   const prev = S.role; S.role = p.rol; S.myName = p.nombre || p.email || 'Usuario'; S.persona = (p.persona || '').toUpperCase().trim();
   const nom1 = String(S.persona || S.myName).trim().split(/[\s@]+/)[0].toLowerCase().replace(/^./, c => c.toUpperCase());
-  $('#who').innerHTML = '<span class="hola">Hola, ' + esc(nom1) + '</span><span class="rl">' + esc(S.role) + '</span><a href="#" id="bOut">Cerrar sesión</a>';
+  $('#who').innerHTML = '<span class="hola">Hola, ' + esc(nom1) + '</span><span class="rl">' + esc(S.role) + '</span><button type="button" class="bson" id="bSon" aria-pressed="' + sonidoOn() + '">' + (sonidoOn() ? '🔔<span> Sonido activado</span>' : '🔕<span> Sonido apagado</span>') + '</button><a href="#" id="bOut">Cerrar sesión</a>';
   if (!ROLES[p.rol]) { showAuth('pend', p.rol === 'INACTIVO' ? 'Tu cuenta está desactivada. Habla con administración.' : ''); return false; }
   $('#auth').classList.add('hide'); $('#app').classList.remove('hide');
   if (S.started && prev !== p.rol) location.reload(); // cambió el rol: recargar con sus permisos
