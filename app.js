@@ -25,12 +25,15 @@ const NIV = {roja:{c:'var(--rojo)',t:'Atrasado',r:6},naranja:{c:'var(--nara)',t:
 const ESTC = {'ENTREGADO':'#274e13','EN PROCESO':'#ff6d01','PENDIENTE':'#cc0000','PARALIZADO':'#990000','AVANCE':'#0000ff','RECHAZADO':'#b8860b','DEVOLUCION':'#9a8600','PERDIDA':'#9a8600','FUERA DE TALLER':'#555','EN COCHERA':'#555','SIN PC':'#555'};
 const ESTADOS = ['EN PROCESO','AVANCE','PENDIENTE','PARALIZADO','EN COCHERA','SIN PC','ENTREGADO','RECHAZADO','PERDIDA','DEVOLUCION','FUERA DE TALLER'];
 const CERR = ['ENTREGADO','RECHAZADO','PERDIDA','DEVOLUCION','FUERA DE TALLER'];
-const ED = {est:1,et:1,asig:1,reg:1,rep:1,mov:1,trab:1,repro:1,otpc:1};
-const ROLES = {DEVELOPER:Object.assign({fecha:1,cfg:1,money:1,dev:1}, ED), ADMINISTRADOR:Object.assign({fecha:1,cfg:1,money:1}, ED), SUPERVISOR:ED, 'CONTROL DE CALIDAD':ED, TRABAJADOR:{mis:1}, CHOFER:{chofer:1}};
-const ROL_LIST = ['PENDIENTE','DEVELOPER','ADMINISTRADOR','SUPERVISOR','CONTROL DE CALIDAD','TRABAJADOR','CHOFER','INACTIVO'];
+// ver: carga todo el taller · est/et: estado y etapa · asig/trab: horas, paños y trabajos · fecha: reprogramar · money: montos · liq: liquidaciones · cfg: configuración · erp: cargar y corregir el ERP
+const ED = {ver:1,est:1,et:1,asig:1,reg:1,rep:1,mov:1,trab:1,repro:1,otpc:1,erp:1};
+const ROLES = {DEVELOPER:Object.assign({fecha:1,cfg:1,money:1,liq:1,dev:1,sis:1}, ED), JEFE:Object.assign({fecha:1,cfg:1,money:1,liq:1,sis:1}, ED),
+  ADMINISTRADOR:Object.assign({cfg:1,money:1,liq:1}, ED), ASESOR:Object.assign({fecha:1,money:1}, ED),
+  'CONTROL DE CALIDAD':{ver:1,est:1,et:1,repro:1,fecha:1}, SUPERVISOR:{ver:1,et:1}, TRABAJADOR:{mis:1}, CHOFER:{chofer:1}};
+const ROL_LIST = ['PENDIENTE','DEVELOPER','JEFE','ADMINISTRADOR','ASESOR','CONTROL DE CALIDAD','SUPERVISOR','TRABAJADOR','CHOFER','INACTIVO'];
 const VIEWS_ED = ['tablero','atencion','mov','ronda','repuestos','meta','asig','dashboard','historial','config'];
-const viewsOf = r => viewsOf0(r).filter(v => v !== 'config' || r === 'DEVELOPER');
-const viewsOf0 = r => ROLES[r] && ROLES[r].money ? VIEWS_ED.slice(0, 7).concat(['liq'], VIEWS_ED.slice(7)) : ROLES[r] && ROLES[r].est ? VIEWS_ED : r === 'TRABAJADOR' ? ['mis','buscar'] : r === 'CHOFER' ? ['chofer','buscar'] : [];
+const viewsOf = r => viewsOf0(r).filter(v => v !== 'config' || !!(ROLES[r] || {}).sis);
+const viewsOf0 = r => r === 'SUPERVISOR' ? ['tablero','atencion','ronda'] : ROLES[r] && ROLES[r].liq ? VIEWS_ED.slice(0, 7).concat(['liq'], VIEWS_ED.slice(7)) : ROLES[r] && ROLES[r].ver ? VIEWS_ED : r === 'TRABAJADOR' ? ['mis','buscar'] : r === 'CHOFER' ? ['chofer','buscar'] : [];
 const TIPOS_T = ['ORIGINAL','AMPLIACION','INTERNO','RECLAMO','REPROCESO'];
 const RESP_T = ['PLANCHADOR','PINTOR','MECANICO','OTRO'];
 const DEF_ET = [
@@ -48,7 +51,7 @@ const S = {ord:new Map(), repRows:new Map(), rep:new Map(), hist:[], sol:[], cfg
   me:null, myName:'', persona:'', role:'PENDIENTE', view:'tablero', atTab:'todos', sort:null, ficha:null, fichaHist:[], fichaFotos:null, openSec:new Set(),
   fDirty:false, movTipo:'LLEGADA', movFiles:[], started:false, loaded:false, channel:null};
 const can = k => !!(ROLES[S.role] || {})[k];
-const isEd = () => can('est');
+const isEd = () => can('ver');
 /* ---------- fechas y días hábiles (lunes a sábado, sin feriados) ---------- */
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
@@ -176,7 +179,7 @@ function filtroChips() {
 }
 function limpiarFiltros() { FILTROS.forEach(([id]) => { const el = $('#' + id); if (el.type === 'checkbox') el.checked = false; else el.value = ''; }); tablero(); }
 function tablero() {
-  $('#bErp').classList.toggle('hide', !can('money'));
+  $('#bErp').classList.toggle('hide', !can('erp'));
   const hoy = hoyS(), qn = norm($('#fQ').value), qs = $('#fQ').value.trim().toUpperCase();
   const all = [...S.ord.values()].map(o => ({o, e:evalO(o, hoy)}));
   const act = all.filter(x => x.e.nivel !== 'entregado');
@@ -706,7 +709,7 @@ function liqCalc(p) {
   return {rows, faltan:[...faltan], pct};
 }
 function liqView() {
-  if (!can('money')) return;
+  if (!can('liq')) return;
   if ($('#lDesc').value === '') $('#lDesc').value = S.cfg.descLiq ?? 12;
   $('#lPersL').innerHTML = personas().map(v => '<option value="' + esc(v) + '">').join('');
   const m = mesDe('#lqMes'), qn = $('#lqQ').value || '1', p = periodo(m, qn), {rows, faltan, pct} = liqCalc(p); S.liqRows = {p, rows};
@@ -862,13 +865,13 @@ function ficha(id, keep) {
   h += sec('mov', 'Llegadas, salidas y fotos (' + movs.length + ')', (movs.length ? '<div class="tl">' + movs.slice().sort((a, b) => String(b.ts).localeCompare(String(a.ts))).map(m => '<div><small>' + fmtTs(m.ts) + '</small><br><b>' + esc(m.tipo) + '</b> · chofer ' + esc(m.chofer) + (m.obs ? ' <i>«' + esc(m.obs) + '»</i>' : '') + '</div>').join('') + '</div>' : '<div class="motivo">Sin registros del chofer. ' + (o.fIngreso ? 'Según el Excel ingresó el ' + fmt(o.fIngreso) + '.' : '') + '</div>') + '<div id="fFotos">' + fotosHTML() + '</div>' +
     (can('mov') ? '<button class="btn" type="button" data-movp="' + esc(o.placa) + '">Registrar llegada o salida</button>' : ''));
 
-  h += sec('fecha', 'Cambiar fecha programada', '<div class="motivo">' + (S.role === 'DEVELOPER' ? 'La fecha programada nunca cambia sola. ' + (can('fecha') ? 'Como administración, el cambio se aplica con su motivo.' : 'Tu pedido queda pendiente hasta que administración lo apruebe.') : can('fecha') ? 'Pon la nueva fecha y el motivo.' : 'Pon la nueva fecha y el motivo. Administración lo aprueba.') + '</div><form class="f" id="fFecha"><label>Fecha<select name="campo"><option value="f_gilde">F. GILDE (entrega)</option><option value="f_term">Fin de trabajos</option></select></label><label>Nueva fecha<input type="date" name="nuevo" required></label><label class="w">Motivo (obligatorio)<input name="motivo" required></label><div class="w"><button class="btn p">' + (can('fecha') ? 'Cambiar fecha' : 'Solicitar cambio') + '</button></div></form>');
+  if (can('fecha')) h += sec('fecha', 'Cambiar fecha programada', '<div class="motivo">' + (S.role === 'DEVELOPER' ? 'La fecha programada nunca cambia sola. Solo el asesor, control de calidad y el jefe la reprograman, siempre con su motivo.' : 'Pon la nueva fecha y el motivo.') + '</div><form class="f" id="fFecha"><label>Fecha<select name="campo"><option value="f_gilde">F. GILDE (entrega)</option><option value="f_term">Fin de trabajos</option></select></label><label>Nueva fecha<input type="date" name="nuevo" required></label><label class="w">Motivo (obligatorio)<input name="motivo" required></label><div class="w"><button class="btn p">' + (can('fecha') ? 'Cambiar fecha' : 'Solicitar cambio') + '</button></div></form>');
   h += sec('rep', 'Repuestos (' + pend.length + ' pendientes)', reps.length ? '<div class="scroll"><table class="stack"><thead><tr><th>ESTADO</th><th>DESCRIPCIÓN</th><th>CÓDIGO</th><th>F. ESPERADA</th><th>SEMÁFORO</th><th></th></tr></thead><tbody>' + reps.slice().sort((a, b) => REC.includes(a.estado) - REC.includes(b.estado)).slice(0, 60).map(i => '<tr><td>' + esc(i.estado) + '</td><td>' + esc(i.descr) + '</td><td>' + esc(i.codigo) + '</td><td class="nw">' + fmt(i.fEsperada) + '</td><td>' + esc(semRep(i, hoy)) + '</td><td>' + (can('rep') && !REC.includes(i.estado) ? '<button class="btn s" data-recib="' + esc(i._id) + '">Recibido</button>' : '') + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="motivo">Sin repuestos pendientes para esta placa.</div>');
   h += sec('hist', 'Historial', '<div id="fHist">' + histTL() + '</div>');
   const erpR = erpCards(o.placa, o.ot, null, 'Orden del ERP'), erpOk = S.erp && S.erp.has(norm(o.placa));
-  const erpMan = can('money') ? '<details class="sec" style="margin-top:12px"' + (erpR ? '' : ' open') + '><summary>' + (erpR ? 'Corregir o agregar a mano' : 'Agregar a mano (copiar y pegar del ERP)') + '</summary><div class="motivo">Copia el texto de la mano de obra en el ERP y pégalo aquí, un área a la vez. Si luego cargas el Excel del ERP con esta OT, se reemplaza por lo del ERP. Para borrar un área, guárdala vacía.</div>' +
+  const erpMan = can('erp') ? '<details class="sec" style="margin-top:12px"' + (erpR ? '' : ' open') + '><summary>' + (erpR ? 'Corregir o agregar a mano' : 'Agregar a mano (copiar y pegar del ERP)') + '</summary><div class="motivo">Copia el texto de la mano de obra en el ERP y pégalo aquí, un área a la vez. Si luego cargas el Excel del ERP con esta OT, se reemplaza por lo del ERP. Para borrar un área, guárdala vacía.</div>' +
     '<form class="f" id="fErpMan"><label>Área<select name="codigo">' + Object.entries(ERPA).map(([c, a]) => '<option value="' + c + '">' + a[0] + '</option>').join('') + '</select></label><label class="w">Lo que hay que hacer<textarea name="desc" rows="6" placeholder="PLANCHADO&#10;DM FUNDA DELT + ACC Y CUADRAR&#10;CUADRAR ZONA DELT"></textarea></label><div class="w"><button class="btn p">Guardar</button></div></form></details>' : '';
-  h += sec('erp', 'Qué hay que hacer', (erpR ? erpR : erpOk ? (can('money') ? '<div class="motivo">Esta OT todavía no tiene detalle del ERP.</div>' : ERPNO) : '<div class="motivo">Cargando el detalle del ERP…</div>') + erpMan);
+  h += sec('erp', 'Qué hay que hacer', (erpR ? erpR : erpOk ? (can('erp') ? '<div class="motivo">Esta OT todavía no tiene detalle del ERP.</div>' : ERPNO) : '<div class="motivo">Cargando el detalle del ERP…</div>') + erpMan);
   const TABS = [['res', 'Resumen', null], ['erp', 'Qué hacer', ['erp']], ['act', 'Actualizar', ['upd','otpc','asig','fecha']], ['trab', 'Trabajos (' + ts.length + ')', ['trab','repro']], ['mov', 'Llegadas y fotos', ['mov']], ['rep', 'Repuestos' + (pend.length ? ' (' + pend.length + ')' : ''), ['rep']], ['hist', 'Historial', ['hist']]];
   if (!TABS.some(t => t[0] === S.fTab)) S.fTab = 'res';
   const tabsHTML = '<div class="ftabs" role="tablist">' + TABS.map(t => '<button type="button" role="tab" data-ftab="' + t[0] + '" aria-selected="' + (S.fTab === t[0]) + '"' + (S.fTab === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>').join('') + '</div>';
@@ -1130,7 +1133,7 @@ async function loadAll() {
       q(sb.from('historial').select('*').order('ts', {ascending:false}).limit(800)), q(sb.from('solicitudes').select('*').order('ts', {ascending:false}).limit(300)),
       q(sb.from('config').select('*')), q(sb.from('perfiles').select('*')), soft(fetchAll('trabajos')), money ? soft(fetchAll('trabajos_montos', null, 'trabajo_id')) : Promise.resolve([]),
       soft(q(sb.from('reprocesos').select('*').order('id', {ascending:false}).limit(2000))), soft(q(sb.from('catalogos').select('id,lista,valor,orden,activo').order('orden').limit(2000))), loadMovs(), loadConteo(),
-      soft(q(sb.from('metas').select('*').order('mes'))), soft(q(sb.from('sede_grupo').select('*'))), money ? soft(q(sb.from('tarifas').select('*'))) : [], money ? soft(q(sb.from('ajustes').select('*').order('id', {ascending:false}).limit(2000))) : [], money ? soft(q(sb.from('liquidaciones').select('*').order('id', {ascending:false}).limit(2000))) : []]);
+      soft(q(sb.from('metas').select('*').order('mes'))), soft(q(sb.from('sede_grupo').select('*'))), can('liq') ? soft(q(sb.from('tarifas').select('*'))) : [], can('liq') ? soft(q(sb.from('ajustes').select('*').order('id', {ascending:false}).limit(2000))) : [], can('liq') ? soft(q(sb.from('liquidaciones').select('*').order('id', {ascending:false}).limit(2000))) : []]);
     S.ord = new Map(ords.map(r => [r.id, fromRow(r)]));
     S.repRows = new Map(reps.map(r => [String(r.id), fromRow(r)])); groupReps();
     S.trabRows = new Map(trab.map(r => [String(r.id), fromRow(r)])); groupTrab();
