@@ -278,6 +278,7 @@ body{padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}
 .atlist button i{width:12px;height:12px;border-radius:50%;flex:none}.atlist button span{flex:1}.atlist button b{font:800 20px "Barlow Condensed"}.atlist button.on{border-color:var(--ink);background:var(--celS)}.atlist button.zero{opacity:.5}
 .solrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line)}.solrow .sp{min-width:240px}
 .daynav{display:flex;gap:6px;align-items:center}.daynav .btn{min-width:44px;padding:8px 12px}
+.segm.vtab{margin:0 0 14px}
 .segm{display:inline-flex;border:1.5px solid var(--line);border-radius:12px;overflow:hidden;margin-left:auto}
 .segm button{border:0;background:var(--bg);color:var(--ink);font:600 15px Barlow;padding:9px 16px;cursor:pointer;min-height:44px;display:flex;gap:8px;align-items:center}
 .segm button b{font:800 18px "Barlow Condensed"}.segm button.on{background:var(--ink);color:var(--bg)}.segm button.on[data-mvt=LLEGADA]{background:var(--cel);color:#000}
@@ -378,8 +379,7 @@ table.asig th{white-space:normal;text-align:center;font-size:11.5px;line-height:
     <svg class="mk" viewBox="0 0 40 34" aria-hidden="true"><rect x="3" y="4" width="2.6" height="26" fill="#fff"/><rect x="3" y="27.4" width="12" height="2.6" fill="#fff"/><rect x="21" y="4" width="16" height="2.6" fill="#fff"/><rect x="21" y="15.7" width="16" height="2.6" fill="#29abe2"/><rect x="21" y="27.4" width="16" height="2.6" fill="#fff"/></svg></div>
   <div class="navl" id="navl">
     <div class="ngr" data-g="taller">Taller</div>
-    <a href="#tablero" data-v="tablero"><svg><use href="#i-tablero"/></svg><span class="l">Carros en taller</span></a>
-    <a href="#atencion" data-v="atencion"><svg><use href="#i-atencion"/></svg><span class="l">Atención</span><span class="cnt" id="cntAt">0</span></a>
+    <a href="#tablero" data-v="tablero"><svg><use href="#i-tablero"/></svg><span class="l">Carros en taller</span><span class="cnt" id="cntAt">0</span></a>
     <a href="#mov" data-v="mov"><svg><use href="#i-mov"/></svg><span class="l">Llegadas y salidas</span></a>
     <a href="#ronda" data-v="ronda"><svg><use href="#i-ronda"/></svg><span class="l">Ronda</span></a>
     <div class="ngr" data-g="aseso">Asesor y control de calidad</div>
@@ -407,6 +407,7 @@ table.asig th{white-space:normal;text-align:center;font-size:11.5px;line-height:
   <section id="v-tablero" class="hide">
     <div class="top"><div><h1>Carros en taller</h1><div class="sub" id="tbSub"></div></div>
       <div class="fx"><button class="btn" id="bResumen" type="button">Resumen del día</button><button class="btn hide" id="bErp" type="button">Cargar ERP</button><button class="btn" id="bXls" type="button">Exportar</button><button class="btn p" id="bNuevo" type="button">+ Registrar vehículo</button></div></div>
+    <div class="segm vtab" role="tablist" aria-label="Qué carros ver"><button type="button" role="tab" data-go="tablero" aria-selected="true" class="on">Todos los carros</button><button type="button" role="tab" data-go="atencion" aria-selected="false">Requieren atención <b class="atN">0</b></button></div>
     <div class="hero" id="tbHero"></div>
     <div class="modal" id="mdErp" role="dialog" aria-modal="true" aria-labelledby="mdErpT"><div class="box">
       <div class="mhead"><h2 id="mdErpT">Cargar detalle del ERP</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
@@ -456,7 +457,8 @@ table.asig th{white-space:normal;text-align:center;font-size:11.5px;line-height:
   </section>
 
   <section id="v-atencion" class="hide">
-    <div class="top"><div><h1>Requieren atención</h1><div class="sub" id="atSub">Primero lo que ya venció o está en riesgo real.</div></div></div>
+    <div class="top"><div><h1>Carros en taller</h1><div class="sub" id="atSub">Primero lo que ya venció o está en riesgo real.</div></div></div>
+    <div class="segm vtab" role="tablist" aria-label="Qué carros ver"><button type="button" role="tab" data-go="tablero" aria-selected="false">Todos los carros</button><button type="button" role="tab" data-go="atencion" aria-selected="true" class="on">Requieren atención <b class="atN">0</b></button></div>
     <div class="hero" id="atHero"></div>
     <div id="solic"></div>
     <div class="tbbar">

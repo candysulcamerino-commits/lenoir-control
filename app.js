@@ -222,7 +222,7 @@ function atencion() {
   L.sort((a, b) => b.e.prio - a.e.prio);
   const fl = (x, t) => t === 'todos' || (t === 'prox' ? x.e.nivel === 'amarilla' : !!x.e.flags[t]);
   const nT = t => L.filter(x => fl(x, t)).length, crit = L.filter(x => ['roja','naranja','paralizado'].includes(x.e.nivel)).length;
-  $('#cntAt').textContent = crit;
+  $('#cntAt').textContent = crit; document.querySelectorAll('.atN').forEach(x => x.textContent = crit);
   const lab = Object.fromEntries(AT_TABS);
   $('#atHero').innerHTML = '<div class="tot"><b>' + L.length + '</b><span>OT requieren atención · ' + crit + ' críticas</span></div><div class="chipsal" role="group" aria-label="Filtrar por motivo">' +
     AT_MAIN.map(k => { const n = nT(k); return '<button type="button" class="chipal' + (S.atTab === k ? ' on' : '') + (n ? '' : ' zero') + '" data-att="' + k + '" aria-pressed="' + (S.atTab === k) + '"><i style="background:' + AT_COL[k] + '"></i>' + lab[k] + ' <b>' + n + '</b></button>'; }).join('') + '</div>';
@@ -319,11 +319,10 @@ function movView() {
   const llM = placasDe(all.filter(o => (llegD(o) || '').startsWith(mes))).size, saM = placasDe(all.filter(o => (salD(o) || '').startsWith(mes))).size;
   const ll = all.filter(o => llegD(o) === d), sa = all.filter(o => salD(o) === d), tipo = S.mvTab || 'LLEGADA';
   const info = (t, n, col) => '<span class="chipal info"><i style="background:' + col + '"></i>' + t + ' <b>' + n + '</b></span>';
-  $('#mvHero').innerHTML = '<div class="tot"><b>' + c.en + '</b><span>carros en el taller · ' + c.ot + ' OT</span></div><div class="chipsal">' +
-    info('Llegaron hoy', c.nll, 'var(--cel)') + info('Salieron hoy', c.nsa, 'var(--ink)') + info('Llegaron este mes', llM, 'var(--cel)') + info('Salieron este mes', saM, 'var(--ink)') + info('Con más de una OT', c.multi, 'var(--rev)') + '</div>';
+  $('#mvHero').innerHTML = '<div class="chipsal">' + info('Llegaron este mes', llM, 'var(--cel)') + info('Salieron este mes', saM, 'var(--ink)') + info('Con más de una OT', c.multi, 'var(--rev)') + '</div>';
   const nl = placasDe(ll).size, ns = placasDe(sa).size;
   $('#mvSeg').innerHTML = [['LLEGADA', 'Llegaron', nl], ['SALIDA', 'Salieron', ns]].map(([k, t, n]) => '<button type="button" role="tab" data-mvt="' + k + '" aria-selected="' + (tipo === k) + '"' + (tipo === k ? ' class="on"' : '') + '>' + t + ' <b>' + n + '</b></button>').join('');
-  $('#mvSub').textContent = (d === h ? 'Hoy, ' : '') + fmt(d) + ' · ' + nl + ' carro(s) llegaron y ' + ns + ' salieron. Se cuenta por placa, no por OT.';
+  $('#mvSub').textContent = (d === h ? 'Hoy, ' : '') + fmt(d) + ' · se cuenta por placa, no por OT.';
   const arr = tipo === 'LLEGADA' ? ll : sa, G = new Map(); arr.forEach(o => { const k = norm(o.placa); if (!G.has(k)) G.set(k, []); G.get(k).push(o); });
   $('#mvBody').innerHTML = G.size ? [...G.values()].map(os => {
     const o = os[0], m = S.movs.find(x => x.tipo === tipo && dOf(x.ts) === d && os.some(y => y._id === x.ordenId)), mo = [o.modelo, o.color].filter(Boolean).join(' · ');
@@ -383,7 +382,7 @@ function dashboard() {
   $('#dbSub').textContent = 'Datos reales de la app al ' + fmt(hoy) + '.';
   $('#dbTitle').textContent = cum != null ? 'Este mes ' + cum + '% de las entregas salió a tiempo' : 'Dashboard gerencial';
   const cd = carrosDia(hoy), info = (t, n, c) => '<span class="chipal info"><i style="background:' + c + '"></i>' + t + ' <b>' + n + '</b></span>';
-  $('#dbHero').innerHTML = '<div class="tot"><b>' + cd.en + '</b><span>carros en el taller · ' + act.length + ' OT</span></div><div class="chipsal">' + info('Entregadas este mes', entM.length, 'var(--entr)') + info('A tiempo', cum != null ? cum + '%' : '—', 'var(--verde)') + info('Atrasados', c('roja'), 'var(--rojo)') + info('En riesgo', c('naranja'), 'var(--nara)') + info('Salen hoy', act.filter(x => x.o.fGilde === hoy).length, 'var(--amar)') + info('Llegaron hoy', cd.nll, 'var(--cel)') + '</div>';
+  $('#dbHero').classList.add('hide');  // el total y los entregados ya están en Carros en taller y en Metas
   const dt = S.dbTab || 'ent';
   $('#dbSeg').innerHTML = [['ent','Entregas'],['tal','Taller'],['eq','Equipo']].map(([k, t]) => '<button type="button" role="tab" data-dbt="' + k + '" aria-selected="' + (dt === k) + '"' + (dt === k ? ' class="on"' : '') + '>' + t + '</button>').join('');
   document.querySelectorAll('[data-dpanel]').forEach(el => el.classList.toggle('hide', el.dataset.dpanel !== dt));
@@ -822,18 +821,16 @@ function ficha(id, keep) {
   const valorT = money ? ts.reduce((s, t) => s + (+((S.montos.get(t._id) || {}).valor) || 0), 0) : 0;
 
   let h = '<div class="dhead fx"><div class="sp"><h1>' + esc(o.placa) + ' <span style="color:var(--celD)">' + (o.ot ? 'OT ' + esc(o.ot) : 'sin OT') + '</span>' + (o.otProvisional ? '<span class="tag w">OT PROVISIONAL</span>' : '') + (o.pcPendiente ? '<span class="tag w">PC PENDIENTE</span>' : '') + '</h1><div class="sub">' + esc([o.marca, o.modelo, o.color].filter(Boolean).join(' · ')) + ' · ' + esc(o.sede || '') + ' · ' + esc(o.cia || '') + '</div><div class="fsub">' + alHTML(e) + estHTML(o.estado) + '<span class="motivo">etapa <b>' + esc(o.etapa || '—') + '</b>' + (o.fGilde ? ' · entrega ' + fmt(o.fGilde) : '') + '</span></div></div><button class="btn" id="fClose">← Volver</button></div>';
-  h += '<div class="note" style="border-left-color:' + NIV[e.nivel].c + '">' + alHTML(e) + ' · ' + estHTML(o.estado) + ' · etapa <b>' + esc(o.etapa || '—') + '</b>' + (e.mot.length ? '<ul style="margin:6px 0 0;padding-left:18px">' + e.mot.map(m => '<li>' + esc(m) + '</li>').join('') + '</ul>' : '') +
-    (e.proy ? '<div style="margin-top:6px">Según su etapa, saldría alrededor del <b>' + fmt(e.proy) + '</b>' + (o.fGilde ? (e.proy > o.fGilde ? ' — <b style="color:var(--nara)">después</b> de su F. GILDE (' + fmt(o.fGilde) + ')' : ' — antes o en su F. GILDE (' + fmt(o.fGilde) + ')') : '') + '.</div>' : '') + '</div>';
+  h += '<div class="note" style="border-left-color:' + NIV[e.nivel].c + (e.mot.length || e.proy ? '' : ';display:none') + '">' + (e.mot.length ? '<ul style="margin:0;padding-left:18px">' + e.mot.map(m => '<li>' + esc(m) + '</li>').join('') + '</ul>' : '') +
+    (e.proy ? '<div' + (e.mot.length ? ' style="margin-top:6px"' : '') + '>Según su etapa, saldría alrededor del <b>' + fmt(e.proy) + '</b>' + (o.fGilde ? (e.proy > o.fGilde ? ' — <b style="color:var(--nara)">después</b> de su F. GILDE (' + fmt(o.fGilde) + ')' : ' — antes o en su F. GILDE (' + fmt(o.fGilde) + ')') : '') + '.</div>' : '') + '</div>';
   if (otras.length) h += '<div class="motivo">Esta placa tiene otras visitas u OT: ' + otras.map(x => '<a href="#" class="lnk" data-id="' + esc(x._id) + '">' + esc(x.ot || 'sin OT') + ' (' + esc(x.estado || '') + (x.fIngreso ? ', ' + fmt(x.fIngreso) : '') + ')</a>').join(', ') + '. Cada una lleva su propio seguimiento.</div>';
   h += '<div class="facts">' + F('F. GILDE (entrega)', fmt(o.fGilde)) + F('Días hábiles restantes', e.dias == null ? '—' : String(e.dias)) + F('Planchador', (o.planchador || '—') + ' · ' + tot('horas') + ' h') + F('Pintor', (o.pintor || '—') + ' · ' + tot('panos') + ' paños') + F('Llegó al taller', o.llegadaTs ? fmtTs(o.llegadaTs) + (o.llegadaPor ? ' · ' + o.llegadaPor : '') : fmt(o.fIngreso)) + F('Última actualización', fmtTs(o.ultimaAct)) + '</div>' +
     '<details class="sec"><summary>Más datos</summary><div class="facts">' + F('Salió del taller', o.salidaTs ? fmtTs(o.salidaTs) + (o.salidaPor ? ' · ' + o.salidaPor : '') : fmt(o.fSalida)) + F('Inicio de trabajos', fmt(o.fInicio)) + F('Fin de trabajos (programado)', fmt(o.fTerm)) + F('En la etapa desde', fmt(o.etapaDesde)) +
     F('Tercero', o.tercero) + F('Mecánica', o.mecanica) + F('Asesor AGP', o.asesorAgp) + F('Asesor Lenoir', o.asesorLenoir) + F('PC', o.pc) + F('Tipo de visita', o.tipoVisita) + (o.otAnterior ? F('OT anterior', o.otAnterior) : '') + F('Nivel de daños', o.nivel) + F('Obs. PP', o.obsPp) + F('Estado PP', o.estadoPp) + (money ? F('Valor total (soles)', valorT ? soles(valorT) : '') : '') + '</div>' + (o.obs ? '<div class="motivo">Obs. del Excel: ' + esc(o.obs) + '</div>' : '') + '</details>';
-    F('Planchador', o.planchador) + F('Horas (todos sus trabajos)', String(tot('horas'))) + F('Pintor', o.pintor) + F('Paños (todos sus trabajos)', String(tot('panos'))) + F('Tercero', o.tercero) + F('Mecánica', o.mecanica) + F('Asesor AGP', o.asesorAgp) + F('Asesor Lenoir', o.asesorLenoir) + F('PC', o.pc) + F('Tipo de visita', o.tipoVisita) + (o.otAnterior ? F('OT anterior', o.otAnterior) : '') + F('Nivel de daños', o.nivel) + F('Obs. PP', o.obsPp) + F('Estado PP', o.estadoPp) + (money ? F('Valor total (soles)', valorT ? soles(valorT) : '') : '') + '</div>';
   const cut = h.indexOf('<div class="note"'), head = h.slice(0, cut), resumen = h.slice(cut); h = '';
 
   h += sec('upd', 'Actualizar estado y etapa', can('et') ? '<form class="f" id="fUpd"><label>Etapa<select name="etapa">' + opts(etapas, o.etapa) + '</select></label>' + (can('est') ? '<label>Estado general<select name="estado">' + opts(ESTADOS, o.estado) + '</select></label>' : '') + '<label class="w">Observación / avance<textarea name="obs" placeholder="Qué se hizo o qué falta"></textarea></label><div class="w fx"><button class="btn p">Guardar cambio</button><button class="btn" type="button" id="fAv">Solo registrar avance</button></div></form>' : '<div class="motivo">Tu rol no permite cambiar este vehículo.</div>');
   if (can('otpc')) h += sec('otpc', 'OT y PC' + (o.otProvisional || o.pcPendiente || !o.ot ? ' <span class="tag w">PENDIENTE</span>' : ''), '<div class="motivo">Cuando llegue la OT definitiva o la PC, ponla aquí. La OT anterior queda guardada.</div><form class="f" id="fOtpc"><label>OT<input name="ot" value="' + esc(o.ot) + '"></label><label>PC<input name="pc" value="' + esc(o.pc) + '"></label><label class="ck"><input type="checkbox" name="otProvisional"' + (o.otProvisional ? ' checked' : '') + '> OT provisional</label><label class="ck"><input type="checkbox" name="pcPendiente"' + (o.pcPendiente ? ' checked' : '') + '> PC pendiente</label><div class="w"><button class="btn p">Guardar OT y PC</button></div></form>');
-  if (can('asig')) h += sec('asig', 'Asignación', '<form class="f" id="fAsig"><label>Planchador<input name="planchador" value="' + esc(o.planchador) + '" list="lPl"></label><label>Horas<input name="horas" type="number" step="0.25" value="' + esc(o.horas ?? '') + '"></label><label>Pintor<input name="pintor" value="' + esc(o.pintor) + '" list="lPt"></label><label>Paños<input name="panos" type="number" step="0.25" value="' + esc(o.panos ?? '') + '"></label><label>Tercero<input name="tercero" value="' + esc(o.tercero) + '"></label><label>Mecánica<input name="mecanica" value="' + esc(o.mecanica) + '"></label><div class="w"><button class="btn p">Guardar asignación</button></div></form>');
 
   // trabajos
   const TCOL = {ORIGINAL:'var(--cel)', AMPLIACION:'var(--verde)', INTERNO:'var(--rev)', RECLAMO:'var(--nara)', REPROCESO:'var(--rojo)'};
@@ -1192,7 +1189,7 @@ function navRole() {
   document.querySelectorAll('#navl .ngr').forEach(g => { let n = g.nextElementSibling, ok = false; while (n && !n.classList.contains('ngr')) { if (!n.classList.contains('hide')) ok = true; n = n.nextElementSibling; } g.classList.toggle('hide', !ok); });
   if (!al.includes(S.view) && al.length) S.view = al[0];
   document.querySelectorAll('main>section').forEach(s => s.classList.toggle('hide', s.id !== 'v-' + S.view));
-  document.querySelectorAll('#navl a[data-v]').forEach(a => { const on = a.dataset.v === S.view; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  document.querySelectorAll('#navl a[data-v]').forEach(a => { const on = a.dataset.v === S.view || (S.view === 'atencion' && a.dataset.v === 'tablero'); a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
 }
 function renderAll() {
   if (!S.loaded) return; navRole();
@@ -1204,6 +1201,7 @@ function renderAll() {
 let rq = 0; const schedule = () => { if (rq) return; rq = requestAnimationFrame(() => { rq = 0; renderAll(); }); };
 function go(v) { closeF(); document.querySelectorAll('.modal.on').forEach(m => m.classList.remove('on')); S.view = v; renderAll(); if (v === 'ronda' && isEd()) loadRondas(); if (v === 'meta' && S.metaDia) delete S.metaDia[mesDe('#mtMes')]; if (v === 'buscar') { buscarPlaca(); $('#bqQ').focus(); } window.scrollTo(0, 0); }
 const ALLV = ['tablero','atencion','mov','ronda','repuestos','meta','asig','liq','dashboard','historial','config','chofer','mis','buscar'];
+document.addEventListener('click', ev => { const g = ev.target.closest('.vtab [data-go]'); if (g && !g.classList.contains('on')) location.hash = '#' + g.dataset.go; });
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (ALLV.includes(v)) go(v); });
 
 /* ---------- autenticación ---------- */
