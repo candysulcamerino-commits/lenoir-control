@@ -458,7 +458,13 @@ function misView() {
   const tot = (esp) => Math.round(act.filter(x => x.especialidad === esp && !x.sinPago).reduce((s, x) => s + (+x.cantidad || 0), 0) * 10) / 10;
   $('#misSub').textContent = (S.persona ? 'Asignado como ' + S.persona + '. ' : '') + 'Solo ves tus propios carros, con tus horas o paños.';
   $('#misKpis').innerHTML = kpisHTML([['Carros en proceso', placasDe(act).size, 'var(--cel)'], ['Horas de planchado en proceso', tot('PLANCHADO'), 'var(--cel)'], ['Paños de pintura en proceso', tot('PINTURA'), 'var(--cel)'], ['Atrasados', act.filter(x => x.fGilde && x.fGilde < hoy).length, 'var(--rojo)']]);
-  const L = S.mis.filter(x => (ent || !CERR.includes(x.estado)) && (!qn || norm(x.placa).includes(qn) || norm(x.ot).includes(qn)))
+  // botón "Pintar hoy" / "Planchar hoy": sus carros que ya están en esa etapa del taller
+  const HOYB = {PINTURA:['Pintar hoy', 'var(--cel)', '🎨'], PLANCHADO:['Planchar hoy', 'var(--nara)', '🔨']};
+  const tocaHoy = (x, esp) => x.especialidad === esp && !CERR.includes(x.estado) && x.etapa !== 'PINTADO' && (etCfg(x.etapa) || {}).area === esp;
+  const esps = Object.keys(HOYB).filter(k => act.some(x => x.especialidad === k)); if (!esps.includes(S.misHoy)) S.misHoy = '';
+  $('#misHoy').innerHTML = esps.map(k => { const n = placasDe(act.filter(x => tocaHoy(x, k))).size;
+    return '<button type="button" class="chipal' + (S.misHoy === k ? ' on' : '') + (n ? '' : ' zero') + '" data-mishoy="' + k + '" aria-pressed="' + (S.misHoy === k) + '"><span aria-hidden="true">' + HOYB[k][2] + '</span>' + HOYB[k][0] + ' <b>' + n + '</b></button>'; }).join('');
+  const L = S.mis.filter(x => (S.misHoy ? tocaHoy(x, S.misHoy) : (ent || !CERR.includes(x.estado))) && (!qn || norm(x.placa).includes(qn) || norm(x.ot).includes(qn)))
     .sort((a, b) => CERR.includes(a.estado) - CERR.includes(b.estado) || String(a.fGilde || '9').localeCompare(String(b.fGilde || '9')));
   $('#misList').innerHTML = L.length ? L.slice(0, 300).map(x => { const d = x.fGilde ? hab(hoy, x.fGilde) : null, cerr = CERR.includes(x.estado);
     const k = cerr ? 'var(--entr)' : d == null ? 'var(--rev)' : d < 0 ? 'var(--rojo)' : d <= 1 ? 'var(--amar)' : 'var(--verde)';
@@ -1458,6 +1464,7 @@ document.addEventListener('toggle', ev => { const d = ev.target; if (d.matches &
 ['#rpQ','#rpEst'].forEach(s => $(s).addEventListener('input', repuestos));
 ['#hQ','#hTipo'].forEach(s => $(s).addEventListener('input', historial));
 ['#misQ','#misEnt'].forEach(s => $(s).addEventListener('input', misView));
+$('#misHoy').addEventListener('click', ev => { const b = ev.target.closest('[data-mishoy]'); if (!b) return; S.misHoy = S.misHoy === b.dataset.mishoy ? '' : b.dataset.mishoy; misView(); });
 $('#mDia').addEventListener('input', movView);
 $('#atQ').addEventListener('input', atencion);
 ['#mtMes'].forEach(s => $(s).addEventListener('input', metaView));

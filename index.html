@@ -333,6 +333,7 @@ table.asig th{white-space:normal;text-align:center;font-size:11.5px;line-height:
 .bson{display:block;margin:8px 0 6px;background:none;border:1px solid #2b3b46;color:#cfe0ea;border-radius:999px;padding:5px 10px;font:inherit;font-size:12px;cursor:pointer}
 .bson[aria-pressed="true"]{border-color:var(--cel);color:#fff}
 @media(prefers-reduced-motion:reduce){.al.blink i,.vc.blink,.navl a .cnt,.aviso.urg{animation:none}}
+.mishoy{display:flex;gap:8px;flex-wrap:wrap}.mishoy:empty{display:none}.mishoy .chipal{min-height:46px;font-size:16px;padding:8px 16px}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -691,7 +692,7 @@ table.asig th{white-space:normal;text-align:center;font-size:11.5px;line-height:
   <section id="v-mis" class="hide">
     <div class="top"><div><h1>Mis trabajos</h1><div class="sub" id="misSub">Los carros donde estás asignado, con tus horas o paños.</div></div><button class="btn" id="bMisRef">Actualizar</button></div>
     <div class="kpis" id="misKpis"></div>
-    <div class="filters"><input type="search" id="misQ" placeholder="Buscar placa u OT"><label class="fx" style="font-size:14px"><input type="checkbox" id="misEnt"> Ver también los entregados</label></div>
+    <div class="filters"><span id="misHoy" class="mishoy"></span><input type="search" id="misQ" placeholder="Buscar placa u OT"><label class="fx" style="font-size:14px"><input type="checkbox" id="misEnt"> Ver también los entregados</label></div>
     <div class="cards" id="misList"></div>
   </section>
 
