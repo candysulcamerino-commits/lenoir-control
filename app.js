@@ -512,7 +512,7 @@ function erpCard(rows, only, titulo, placa) {
     (mine.length ? mine.map(bloque).join('') : '<div class="motivo">Esta orden no tiene líneas de tu especialidad.</div>') +
     (rest.length ? (only ? '<details class="erpm"><summary>Ver la orden completa</summary>' + rest.map(bloque).join('') + '</details>' : '') : '') + '</div>';
 }
-const ERPNO = '<div class="motivo">Todavía no hay detalle del ERP para esta placa. Se carga desde el Tablero con «Cargar ERP».</div>';
+const ERPNO = '<div class="motivo">Todavía no hay detalle del ERP para esta placa. Se carga desde «Carros en taller» con «Cargar ERP».</div>';
 async function cargarErp(file) {
   const out = $('#erpRes'); if (!file) return;
   if (!window.XLSX) { out.innerHTML = '<div class="note warn">No se pudo cargar el lector de Excel. Revisa tu conexión.</div>'; return; }
@@ -1188,6 +1188,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 function navRole() {
   const al = viewsOf(S.role);
   document.querySelectorAll('#navl a[data-v]').forEach(a => a.classList.toggle('hide', !al.includes(a.dataset.v)));
+  // títulos de área: solo si el área tiene alguna pestaña visible
+  document.querySelectorAll('#navl .ngr').forEach(g => { let n = g.nextElementSibling, ok = false; while (n && !n.classList.contains('ngr')) { if (!n.classList.contains('hide')) ok = true; n = n.nextElementSibling; } g.classList.toggle('hide', !ok); });
   if (!al.includes(S.view) && al.length) S.view = al[0];
   document.querySelectorAll('main>section').forEach(s => s.classList.toggle('hide', s.id !== 'v-' + S.view));
   document.querySelectorAll('#navl a[data-v]').forEach(a => { const on = a.dataset.v === S.view; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -1212,7 +1214,8 @@ function showAuth(which, msg) {
 }
 function setPerfil(p) {
   const prev = S.role; S.role = p.rol; S.myName = p.nombre || p.email || 'Usuario'; S.persona = (p.persona || '').toUpperCase().trim();
-  $('#who').innerHTML = '<b>' + esc(S.myName) + '</b><span class="rl">' + esc(S.role) + (S.persona && S.persona !== S.myName.toUpperCase() ? ' · ' + esc(S.persona) : '') + '</span><a href="#" id="bOut">Cerrar sesión</a>';
+  const nom1 = String(S.persona || S.myName).trim().split(/[\s@]+/)[0].toLowerCase().replace(/^./, c => c.toUpperCase());
+  $('#who').innerHTML = '<span class="hola">Hola, ' + esc(nom1) + '</span><span class="rl">' + esc(S.role) + '</span><a href="#" id="bOut">Cerrar sesión</a>';
   if (!ROLES[p.rol]) { showAuth('pend', p.rol === 'INACTIVO' ? 'Tu cuenta está desactivada. Habla con administración.' : ''); return false; }
   $('#auth').classList.add('hide'); $('#app').classList.remove('hide');
   if (S.started && prev !== p.rol) location.reload(); // cambió el rol: recargar con sus permisos
@@ -1308,7 +1311,7 @@ document.addEventListener('click', ev => {
   if (t.id === 'bRpdf') return rondaPDF();
   if (t.id === 'bRxls') { const {dia, L} = rondaList(); return xls('Ronda_Lenoir_' + dia + '.xlsx', ['PLACA','OT','MODELO','COLOR','SEDE','ASESOR AGP','PLANCH','HORAS','PINTOR','PAÑOS','F. SALIDA','F. GILDE','ETAPA/AREA','ESTADO GENERAL','ALERTA'], L.map(({o, e}) => [o.placa, o.ot, o.modelo, o.color, o.sede, o.asesorAgp, o.planchador, o.horas, o.pintor, o.panos, o.fTerm, o.fGilde, o.etapa, sitEntrega(o, e, dia), NIV[e.nivel].t])); }
   if (t.id === 'bMxls') return xls('Llegadas_salidas_Lenoir_' + hoyS() + '.xlsx', ['DIA','CARROS EN TALLER','OT ABIERTAS','LLEGARON','SALIERON','PLACAS QUE LLEGARON','PLACAS QUE SALIERON'], conteoVivo().slice().reverse().map(c => [c.dia, c.en_taller, c.ordenes_abiertas, c.llegaron, c.salieron, (c.placas_llegaron || []).join(', '), (c.placas_salieron || []).join(', ')]));
-  if (t.id === 'bXls') { const L = S.tbList || []; return xls('Tablero_Lenoir_' + hoyS() + '.xlsx', ['PLACA','OT','OT PROVISIONAL','PC','PC PENDIENTE','MARCA','MODELO','COLOR','SEDE','ASESOR AGP','ASESOR LENOIR','CIA SEGURO','PLANCHADOR','HORAS','PINTOR','PAÑOS','TERCERO','MECANICA','F. INGRESO','LLEGADA (CHOFER)','F. PROM TRAB TERM','F. GILDE','F. SALIDA REAL','SALIDA (CHOFER)','ETAPA','ESTADO GENERAL','DIAS HABILES RESTANTES','ALERTA','MOTIVOS','ULTIMA ACTUALIZACION'], L.map(({o, e}) => [o.placa, o.ot, o.otProvisional ? 'SI' : '', o.pc, o.pcPendiente ? 'SI' : '', o.marca, o.modelo, o.color, o.sede, o.asesorAgp, o.asesorLenoir, o.cia, o.planchador, o.horas, o.pintor, o.panos, o.tercero, o.mecanica, o.fIngreso, fmtTs(o.llegadaTs), o.fTerm, o.fGilde, o.fSalida, fmtTs(o.salidaTs), o.etapa, o.estado, e.dias, NIV[e.nivel].t, e.mot.join(' | '), fmtTs(o.ultimaAct)])); }
+  if (t.id === 'bXls') { const L = S.tbList || []; return xls('Carros_en_taller_' + hoyS() + '.xlsx', ['PLACA','OT','OT PROVISIONAL','PC','PC PENDIENTE','MARCA','MODELO','COLOR','SEDE','ASESOR AGP','ASESOR LENOIR','CIA SEGURO','PLANCHADOR','HORAS','PINTOR','PAÑOS','TERCERO','MECANICA','F. INGRESO','LLEGADA (CHOFER)','F. PROM TRAB TERM','F. GILDE','F. SALIDA REAL','SALIDA (CHOFER)','ETAPA','ESTADO GENERAL','DIAS HABILES RESTANTES','ALERTA','MOTIVOS','ULTIMA ACTUALIZACION'], L.map(({o, e}) => [o.placa, o.ot, o.otProvisional ? 'SI' : '', o.pc, o.pcPendiente ? 'SI' : '', o.marca, o.modelo, o.color, o.sede, o.asesorAgp, o.asesorLenoir, o.cia, o.planchador, o.horas, o.pintor, o.panos, o.tercero, o.mecanica, o.fIngreso, fmtTs(o.llegadaTs), o.fTerm, o.fGilde, o.fSalida, fmtTs(o.salidaTs), o.etapa, o.estado, e.dias, NIV[e.nivel].t, e.mot.join(' | '), fmtTs(o.ultimaAct)])); }
   if (t.id === 'bCfgSave') return guardarCfg();
   if (b.dataset.ldet) return liqDetalle(+b.dataset.ldet);
   if (b.dataset.lsave) return liqGuardar(+b.dataset.lsave, false);
