@@ -574,6 +574,45 @@ async function rondaPDF() {
   saveFile('Ronda_Lenoir_' + dia + '.pdf', doc.output('blob'));
   if (!S.rondaVer) { try { await q(sb.from('rondas').upsert({fecha:dia, datos:{rows:R.rows, niv:R.niv}, tipo:$('#rTipo').selectedOptions[0].textContent, generado_ts:new Date().toISOString(), uid:S.me}, {onConflict:'fecha'})); loadRondas(); } catch (e) {} }
 }
+/* ---------- reporte del día (PDF con letra grande para imprimir) ---------- */
+function reporteDatos(hoy) {
+  const act = activos().map(o => ({o, e:evalO(o, hoy)})), byG = (a, b) => String(a.o.fGilde || '').localeCompare(String(b.o.fGilde || '')) || String(a.o.placa).localeCompare(String(b.o.placa));
+  const mc = o => [o.modelo, o.color].filter(Boolean).join(' · ');
+  return {
+    hoy: act.filter(x => x.o.fGilde === hoy).sort(byG).map(({o}) => [o.placa, o.ot || '', mc(o), o.etapa || '', o.planchador || '', o.pintor || '', '']),
+    atr: act.filter(x => x.o.fGilde && x.o.fGilde < hoy).sort(byG).map(({o, e}) => [o.placa, o.ot || '', mc(o), o.etapa || '', fmt(o.fGilde), e.dias != null && e.dias < 0 ? (-e.dias) + (e.dias === -1 ? ' día' : ' días') : '', '']),
+    pin: act.filter(x => x.e.area === 'PINTURA').sort(byG).map(({o}) => [o.placa, o.ot || '', mc(o), o.etapa || '', o.pintor || '', o.panos ?? '', fmt(o.fGilde)])
+  };
+}
+function reportePDF() {
+  if (!window.jspdf) return toast('No se pudo cargar el generador de PDF. Revisa tu conexión.');
+  const hoy = hoyS(), D = reporteDatos(hoy);
+  const doc = new window.jspdf.jsPDF({orientation:'portrait', unit:'mm', format:'a4'}), W = 210;
+  doc.setFillColor(5, 6, 7); doc.rect(0, 0, W, 22, 'F'); pdfLogo(doc, 8, 4.5);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(255, 255, 255); doc.text('REPORTE DEL DÍA', 70, 12);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(12); doc.setTextColor(41, 171, 226); doc.text(fmt(hoy) + ' · impreso ' + fmtTs(new Date().toISOString()), 70, 18);
+  doc.setFontSize(14); doc.setTextColor(0); doc.setFont('helvetica', 'bold');
+  doc.text('Salen hoy: ' + D.hoy.length + '     Ya debieron salir: ' + D.atr.length + '     En pintura: ' + D.pin.length, 8, 32);
+  let y = 38;
+  const parte = (titulo, col, head, body, vacio, anchos) => {
+    if (y > 250) { doc.addPage(); y = 14; }
+    doc.setFillColor(...col); doc.rect(8, y, W - 16, 11, 'F');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.setTextColor(255, 255, 255); doc.text(titulo + '  (' + body.length + ')', 12, y + 7.8);
+    y += 13;
+    if (!body.length) { doc.setFont('helvetica', 'normal'); doc.setFontSize(14); doc.setTextColor(80); doc.text(vacio, 10, y + 6); y += 14; return; }
+    doc.autoTable({startY:y, head:[head], body, theme:'grid', rowPageBreak:'avoid', margin:{left:8, right:8},
+      styles:{fontSize:13, cellPadding:2.2, textColor:[0,0,0], lineColor:[190,190,190], lineWidth:0.2, valign:'middle'},
+      headStyles:{fillColor:[0,0,0], textColor:[255,255,255], fontSize:12, fontStyle:'bold'}, alternateRowStyles:{fillColor:[242,246,249]},
+      columnStyles:Object.assign({0:{fontStyle:'bold', fontSize:15}}, anchos)});
+    y = doc.lastAutoTable.finalY + 9;
+  };
+  parte('SALEN HOY', [255, 109, 1], ['PLACA','OT','MODELO / COLOR','ETAPA','PLANCHADOR','PINTOR','LISTO'], D.hoy, 'Hoy no sale ningún carro.', {6:{cellWidth:21}});
+  parte('YA DEBIERON SALIR', [204, 0, 0], ['PLACA','OT','MODELO / COLOR','ETAPA','DEBIÓ SALIR','ATRASO','LISTO'], D.atr, 'No hay carros atrasados.', {5:{fontStyle:'bold', textColor:[204,0,0]}, 6:{cellWidth:21}});
+  parte('EN PINTURA HOY', [41, 171, 226], ['PLACA','OT','MODELO / COLOR','ETAPA','PINTOR','PAÑOS','SALE'], D.pin, 'No hay carros en pintura.', {});
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(110); doc.text('Lenoir · Reporte del día ' + fmt(hoy) + ' · página ' + i + ' de ' + n, 8, 290); }
+  saveFile('Reporte_del_dia_' + hoy + '.pdf', doc.output('blob'));
+}
 function saveFile(name, blob) {
   const url = URL.createObjectURL(blob), a = document.createElement('a');
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
@@ -1307,6 +1346,7 @@ document.addEventListener('click', ev => {
   if (t.id === 'bMreg') return openMov('');
   if (t.id === 'bMisRef') return loadMis();
   if (t.id === 'bRpdf') return rondaPDF();
+  if (t.id === 'bRdia') return reportePDF();
   if (t.id === 'bRxls') { const {dia, L} = rondaList(); return xls('Ronda_Lenoir_' + dia + '.xlsx', ['PLACA','OT','MODELO','COLOR','SEDE','ASESOR AGP','PLANCH','HORAS','PINTOR','PAÑOS','F. SALIDA','F. GILDE','ETAPA/AREA','ESTADO GENERAL','ALERTA'], L.map(({o, e}) => [o.placa, o.ot, o.modelo, o.color, o.sede, o.asesorAgp, o.planchador, o.horas, o.pintor, o.panos, o.fTerm, o.fGilde, o.etapa, sitEntrega(o, e, dia), NIV[e.nivel].t])); }
   if (t.id === 'bMxls') return xls('Llegadas_salidas_Lenoir_' + hoyS() + '.xlsx', ['DIA','CARROS EN TALLER','OT ABIERTAS','LLEGARON','SALIERON','PLACAS QUE LLEGARON','PLACAS QUE SALIERON'], conteoVivo().slice().reverse().map(c => [c.dia, c.en_taller, c.ordenes_abiertas, c.llegaron, c.salieron, (c.placas_llegaron || []).join(', '), (c.placas_salieron || []).join(', ')]));
   if (t.id === 'bXls') { const L = S.tbList || []; return xls('Carros_en_taller_' + hoyS() + '.xlsx', ['PLACA','OT','OT PROVISIONAL','PC','PC PENDIENTE','MARCA','MODELO','COLOR','SEDE','ASESOR AGP','ASESOR LENOIR','CIA SEGURO','PLANCHADOR','HORAS','PINTOR','PAÑOS','TERCERO','MECANICA','F. INGRESO','LLEGADA (CHOFER)','F. PROM TRAB TERM','F. GILDE','F. SALIDA REAL','SALIDA (CHOFER)','ETAPA','ESTADO GENERAL','DIAS HABILES RESTANTES','ALERTA','MOTIVOS','ULTIMA ACTUALIZACION'], L.map(({o, e}) => [o.placa, o.ot, o.otProvisional ? 'SI' : '', o.pc, o.pcPendiente ? 'SI' : '', o.marca, o.modelo, o.color, o.sede, o.asesorAgp, o.asesorLenoir, o.cia, o.planchador, o.horas, o.pintor, o.panos, o.tercero, o.mecanica, o.fIngreso, fmtTs(o.llegadaTs), o.fTerm, o.fGilde, o.fSalida, fmtTs(o.salidaTs), o.etapa, o.estado, e.dias, NIV[e.nivel].t, e.mot.join(' | '), fmtTs(o.ultimaAct)])); }
