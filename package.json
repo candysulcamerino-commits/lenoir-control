@@ -1,0 +1,9 @@
+{
+  "name": "lenoir-control-local",
+  "private": true,
+  "description": "LENOIR · Control de Vehículos — copia para ver en tu computadora",
+  "scripts": {
+    "dev": "node server.js",
+    "dev:win": "powershell -ExecutionPolicy Bypass -File dev.ps1"
+  }
+}

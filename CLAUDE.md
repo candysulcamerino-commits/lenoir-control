@@ -22,9 +22,19 @@ Se pasa el Excel a CSV, se sube a `stg_ordenes`, `stg_trabajos` y `stg_repuestos
 Esa función respeta las órdenes tocadas en la app (`ultimo_uid` no nulo) y no borra órdenes con llegadas, fotos o historial.
 Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 
-## Pendiente al 30/11/2026 (carga del Excel _14)
-- `stg_trabajos` ya está al día con el Excel _14.
-- Falta que Candy suba `ordenes_cambios.csv` (145 filas) a `stg_ordenes` y `repuestos_cambios.csv` (837 filas) a `stg_repuestos`.
-- Después: `select * from lenoir_importar();` y además actualizar los campos de `trabajos` existentes (tipo, pc, cia, obs_pp, estado_pp, f_amp, planchador, horas, pintor, panos, sin_pago, fila_excel) desde `stg_trabajos` por `import_key`, solo en órdenes con `ultimo_uid` nulo (la función no actualiza trabajos ya existentes).
-- Pendiente de decidir con la jefa: espacio de fotos (1 GB gratis en Supabase; con ~60 fotos por carro se llena en ~2 semanas). Opciones: Supabase Pro, Google Drive, o borrar fotos viejas.
-- Netlify (lenoir-control.netlify.app) quedó sin créditos; borrarlo cuando todo el equipo use el link de GitHub, y luego quitar su URL de Supabase → Auth → URL Configuration.
+## Desarrollo local
+- Carpeta de trabajo de Candy: `C:\Users\candy\Documents\LenoirApp\lenoir-control` (clon de este repo). Los cambios se dejan ahí y ella recarga con Ctrl + F5.
+- `npm run dev` (server.js, Node) o `powershell -ExecutionPolicy Bypass -File dev.ps1` → http://localhost:5173. Usa los datos REALES de Supabase.
+
+## APIs externas (Factiliza)
+- Token solo como secreto `FACTILIZA_TOKEN` en Supabase → Edge Functions → Secrets. Nunca en el código.
+- Edge Function `consulta-placa`: Orden de trabajo → Buscar auto (marca, modelo, color, VIN, motor). Cachea 30 días en `placa_cache`.
+- Edge Function `consulta-dni`: Configuración → Listas (nombre por DNI). No guarda nada.
+
+## Módulo Orden de trabajo
+- Tablas `ot_ordenes` y `ot_mano_obra` (solo es_asesor). Se guarda con `guardar_ot(jsonb)`: crea/actualiza la orden en `ordenes` (marca ultimo_uid, el Excel no la pisa), pasa planchador/horas (01) y pintor/paños (02) a trabajos, y escribe las líneas en `erp_detalle` con origen 'APP'.
+
+## Pendiente
+- Etapa 7 (Administración) y Etapa 8 (avisos con la app cerrada).
+- Decidir espacio de fotos (1 GB gratis en Supabase).
+- Borrar Netlify y quitar su URL de Supabase Auth cuando todos usen el link de GitHub.
