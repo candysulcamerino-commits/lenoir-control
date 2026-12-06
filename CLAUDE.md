@@ -26,10 +26,10 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 - Carpeta de trabajo de Candy: `C:\Users\candy\Documents\LenoirApp\lenoir-control` (clon de este repo). Los cambios se dejan ahí y ella recarga con Ctrl + F5.
 - `npm run dev` (server.js, Node) o `powershell -ExecutionPolicy Bypass -File dev.ps1` → http://localhost:5173. Usa los datos REALES de Supabase.
 
-## APIs externas (Factiliza)
-- Token solo como secreto `FACTILIZA_TOKEN` en Supabase → Edge Functions → Secrets. Nunca en el código.
-- Edge Function `consulta-placa`: Orden de trabajo → Buscar auto (marca, modelo, color, VIN, motor). Cachea 30 días en `placa_cache`.
-- Edge Function `consulta-dni`: Configuración → Listas (nombre por DNI). No guarda nada.
+## APIs externas
+- Tokens solo como secretos en Supabase → Edge Functions → Secrets. Nunca en el código.
+- Edge Function `consulta-placa`: Orden de trabajo → Buscar auto. Usa SUNARP vía ApisTED (secreto `APISTED_TOKEN`, 60 créditos por consulta). Cachea 30 días en `placa_cache` (solo filas con fuente 'APISTED').
+- Edge Function `consulta-dni`: Configuración → Listas (nombre por DNI). Usa Factiliza (secreto `FACTILIZA_TOKEN`). No guarda nada.
 
 ## Módulo Orden de trabajo
 - Tablas `ot_ordenes` y `ot_mano_obra` (solo es_asesor). Se guarda con `guardar_ot(jsonb)`: crea/actualiza la orden en `ordenes` (marca ultimo_uid, el Excel no la pisa), pasa planchador/horas (01) y pintor/paños (02) a trabajos, y escribe las líneas en `erp_detalle` con origen 'APP'.
