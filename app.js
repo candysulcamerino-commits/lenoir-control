@@ -822,25 +822,10 @@ function catView() {
   const vals = S.catRows.filter(r => r.lista === l).sort((a, b) => (a.orden || 0) - (b.orden || 0) || a.valor.localeCompare(b.valor));
   el.innerHTML = '<div class="fx"><select id="catL" aria-label="Lista">' + opts(listas, l) + '</select><span class="motivo">' + vals.filter(v => v.activo).length + ' activos de ' + vals.length + '</span></div>' +
     '<div class="chips">' + vals.map(v => '<label class="chipc' + (v.activo ? '' : ' off') + '"><input type="checkbox" data-catid="' + v.id + '"' + (v.activo ? ' checked' : '') + (can('cfg') ? '' : ' disabled') + '> ' + esc(v.valor) + '</label>').join('') + '</div>' +
-    (can('cfg') ? '<form class="fx catf" id="fCat" style="margin-top:8px"><span class="inb catdni"><input name="dni" inputmode="numeric" maxlength="8" placeholder="DNI (opcional)" aria-label="Número de DNI" autocomplete="off"><button class="btn s" type="button" id="bDni">Buscar DNI</button></span>' +
-      '<input name="valor" placeholder="Nombre o nuevo valor para ' + esc(l) + '" style="flex:1" aria-label="Nombre o valor"><button class="btn p">Agregar</button></form>' : '') +
+    (can('cfg') ? '<form class="fx" id="fCat" style="margin-top:8px"><input name="valor" placeholder="Nuevo valor para ' + esc(l) + '" style="flex:1"><button class="btn p">Agregar</button></form>' : '') +
     '<p class="motivo">Desmarcar = ya no aparece en las listas para elegir, pero no se borra de los datos antiguos.</p>';
 }
 async function setCatActivo(id, activo) { await guard(async () => { await q(sb.from('catalogos').update({activo}).eq('id', id)); const r = S.catRows.find(x => x.id === +id); if (r) r.activo = activo; setCat(S.catRows); saved(activo ? 'Valor activado.' : 'Valor desactivado.'); }); }
-// DNI → nombre completo (Factiliza, por la función segura de Supabase; el DNI no se guarda)
-async function buscarDni() {
-  const f = $('#fCat'); if (!f) return; const dni = f.dni.value.replace(/\D/g, '');
-  if (dni.length !== 8) { toast('El DNI debe tener 8 dígitos.'); f.dni.focus(); return; }
-  if (S.dniBusy === dni) return; S.dniBusy = dni;
-  const b = $('#bDni'); if (b) { b.disabled = true; b.textContent = 'Buscando…'; }
-  try {
-    const {data, error} = await sb.functions.invoke('consulta-dni', {body:{dni}});
-    let d = data; if (error) { try { d = await error.context.json(); } catch (e) { d = {error:error.message}; } }
-    if (d && d.nombre_completo) { f.valor.value = d.nombre_completo.toUpperCase(); f.valor.focus(); toast('Nombre encontrado: puedes acortarlo antes de agregar.'); }
-    else toast((d && d.error) || 'No se encontró ese DNI.');
-  } catch (e) { toast('No se pudo consultar el DNI: ' + (e.message || e)); }
-  finally { S.dniBusy = null; const b2 = $('#bDni'); if (b2) { b2.disabled = false; b2.textContent = 'Buscar DNI'; } }
-}
 async function addCat(form) { const v = (new FormData(form).get('valor') || '').trim().toUpperCase(), l = $('#catL').value; if (!v) return;
   await guard(async () => { const d = await q(sb.from('catalogos').upsert({lista:l, valor:v, activo:true, orden:999}, {onConflict:'lista,valor'}).select('*')); S.catRows = S.catRows.filter(r => r.id !== d[0].id).concat(d); setCat(S.catRows); form.reset(); catView(); saved('Agregado a ' + l + '.'); }); }
 
@@ -1337,7 +1322,8 @@ function otAplicarSunarp(d, pn) {
   const g = T.gen, pon = (k, v) => { v = v == null ? '' : String(v).trim(); if (v && v !== 'NINGUNA' && !String(g[k] ?? '').trim()) g[k] = v; };
   const v = (x) => x && x !== 'NINGUNA' ? String(x).trim() : '';
   ['marca','modelo','color','motor'].forEach(k => { if (v(d[k])) g[k] = v(d[k]); });  // SUNARP manda sobre los datos del vehículo
-  if (v(d.vin || d.serie)) g.vin = v(d.vin || d.serie); if (d.anio_modelo) { g.anio_mod = d.anio_modelo; g.anio_fab = d.anio_modelo; }  // año de fabricación = año de modelo pon('cliente_nombre', d.propietarios);
+  if (v(d.vin || d.serie)) g.vin = v(d.vin || d.serie); if (d.anio_modelo) { g.anio_mod = d.anio_modelo; g.anio_fab = d.anio_modelo; }  // año de fabricación = año de modelo
+  pon('cliente_nombre', d.propietarios);
   if (pn.length === 6) g.placa = pn.slice(0, 3) + '-' + pn.slice(3);
   T.sunarp = {anterior:d.placa_anterior && d.placa_anterior !== 'NINGUNA' ? d.placa_anterior : '', estado:d.estado || '', anot:d.anotaciones || '', robo:d.alerta_robo || '', sede:d.sede_registral || '', cache:!!d.desde_cache, fecha:d.fecha_consulta || ''};
   T.dirty = true; otEditor(); return true;
@@ -1539,9 +1525,6 @@ function renderAll() {
 let rq = 0; const schedule = () => { if (rq) return; rq = requestAnimationFrame(() => { rq = 0; renderAll(); }); };
 function go(v) { closeF(); document.querySelectorAll('.modal.on').forEach(m => m.classList.remove('on')); S.view = v; renderAll(); if (v === 'ronda' && isEd()) loadRondas(); if (v === 'meta' && S.metaDia) delete S.metaDia[mesDe('#mtMes')]; if (v === 'buscar') { buscarPlaca(); $('#bqQ').focus(); } if (v === 'ot') otView(); window.scrollTo(0, 0); }
 const ALLV = ['tablero','atencion','mov','ronda','ot','repuestos','meta','asig','liq','dashboard','historial','config','chofer','mis','buscar'];
-document.addEventListener('click', ev => { if (ev.target.closest('#bDni')) buscarDni(); });
-document.addEventListener('input', ev => { const t = ev.target; if (t.name === 'dni' && t.closest('#fCat')) { const v = t.value.replace(/\D/g, '').slice(0, 8); if (v !== t.value) t.value = v; if (v.length === 8) buscarDni(); } });
-document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.name === 'dni' && ev.target.closest('#fCat')) { ev.preventDefault(); buscarDni(); } });
 document.addEventListener('click', ev => {
   const sn = ev.target.closest('#bSon');
   if (sn) { const on = !sonidoOn(); try { localStorage.setItem('lenoir.sonido', on ? '1' : '0'); } catch (e) {} sn.setAttribute('aria-pressed', on); sn.innerHTML = on ? '🔔<span> Sonido activado</span>' : '🔕<span> Sonido apagado</span>'; if (on) sonar(1, true); toast(on ? 'Sonido activado: los avisos van a sonar.' : 'Sonido apagado: los avisos solo parpadean.'); return; }
