@@ -1211,7 +1211,7 @@ async function otAbrir(id) {
     if (cab) lin = await soft(q(sb.from('ot_mano_obra').select('*').eq('orden_id', id).order('item'))); }
   if (!S.tarifas || !S.tarifas.length) S.tarifas = await soft(q(sb.from('tarifas').select('*')));
   const hoy = hoyS();
-  S.ot = {id:id || null, tab:'gen', dirty:false, gen:{
+  S.ot = {id:id || null, tab:'gen', dirty:false, vehPlaca:norm(o.placa || ''), gen:{
     serie:cab?.serie || 'CHORRILLOS', ot:o.ot || '', fecha:cab?.fecha || o.fIngreso || hoy, tipo:cab?.tipo || 'PLANCHADO Y PINTURA', pc:o.pc || '',
     placa:o.placa || '', marca:cab?.marca || o.marca || '', modelo:o.modelo || '', color:o.color || '', vin:cab?.vin || '', motor:cab?.motor || '',
     anio_fab:cab?.anio_mod ?? cab?.anio_fab ?? '', anio_mod:cab?.anio_mod ?? cab?.anio_fab ?? '', km:cab ? (cab.km ?? '') : 5000, horometro:cab?.horometro ?? '',
@@ -1335,8 +1335,9 @@ function otAplicarSunarp(d, pn) {
   const T = S.ot; if (!T || norm(T.gen.placa) !== pn) return false;
   if ($('#otGen')) otLeerGen();
   const g = T.gen, pon = (k, v) => { v = v == null ? '' : String(v).trim(); if (v && v !== 'NINGUNA' && !String(g[k] ?? '').trim()) g[k] = v; };
-  ['marca','modelo','color'].forEach(k => { if (d[k]) g[k] = d[k]; });  // SUNARP manda sobre los datos del vehículo
-  pon('vin', d.vin || d.serie); pon('motor', d.motor); if (d.anio_modelo) { g.anio_mod = d.anio_modelo; g.anio_fab = d.anio_modelo; }  // año de fabricación = año de modelo pon('cliente_nombre', d.propietarios);
+  const v = (x) => x && x !== 'NINGUNA' ? String(x).trim() : '';
+  ['marca','modelo','color','motor'].forEach(k => { if (v(d[k])) g[k] = v(d[k]); });  // SUNARP manda sobre los datos del vehículo
+  if (v(d.vin || d.serie)) g.vin = v(d.vin || d.serie); if (d.anio_modelo) { g.anio_mod = d.anio_modelo; g.anio_fab = d.anio_modelo; }  // año de fabricación = año de modelo pon('cliente_nombre', d.propietarios);
   if (pn.length === 6) g.placa = pn.slice(0, 3) + '-' + pn.slice(3);
   T.sunarp = {anterior:d.placa_anterior && d.placa_anterior !== 'NINGUNA' ? d.placa_anterior : '', estado:d.estado || '', anot:d.anotaciones || '', robo:d.alerta_robo || '', sede:d.sede_registral || '', cache:!!d.desde_cache, fecha:d.fecha_consulta || ''};
   T.dirty = true; otEditor(); return true;
@@ -1345,6 +1346,9 @@ async function otBuscarAuto() {
   otLeerGen(); const pn = norm(S.ot.gen.placa); if (pn.length < 5) return toast('Escribe la placa primero.');
   if (S.otBuscando === pn) return toast('Ya se está consultando esa placa…');
   const g = S.ot.gen;
+  // placa distinta a la del vehículo cargado: se borran los datos del auto anterior
+  if (S.ot.vehPlaca && pn !== S.ot.vehPlaca) { ['marca','modelo','color','vin','motor','anio_fab','anio_mod','horometro'].forEach(k => g[k] = ''); g.km = 5000; S.ot.sunarp = null; S.ot.vehPlaca = pn; otEditor(); }
+  S.ot.vehPlaca = pn;
   // 1) lo que ya sabemos del carro en la app (su última orden): sede, seguro, asesor
   const L = [...S.ord.values()].filter(o => norm(o.placa) === pn).sort((a, b) => String(b.fIngreso || b.createdAt || '').localeCompare(String(a.fIngreso || a.createdAt || '')));
   if (L[0]) { const o = L[0]; ['marca','modelo','color','sede'].forEach(k => { if (!g[k] && o[k]) g[k] = o[k]; }); if (!g.seguro && o.cia) g.seguro = o.cia; if (!g.asesor_gm && o.asesorAgp) g.asesor_gm = o.asesorAgp; g.placa = o.placa; otEditor(); }
