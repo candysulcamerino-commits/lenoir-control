@@ -1178,6 +1178,8 @@ function choferView() {
 const OT_COD = {'01':['Planchado','var(--nara)'], '02':['Pintura','var(--cel)'], '03':['Terceros','var(--para)'], '04':['Mecánica','var(--verde)'], '05':['Repuestos','var(--mute)']};
 const OT_TIPOS = ['PLANCHADO Y PINTURA','PLANCHADO','PINTURA','MECANICA','PLANCHADO, PINTURA Y MECANICA','REPUESTOS','TERCEROS'];
 const IGV = 0.18;
+// cliente por defecto de las órdenes nuevas (Gildemeister)
+const OT_CLIENTE = {doc:'20503258901', nombre:'MAQUINARIA NACIONAL S.A.', tel:'016127777'};
 const otNum = v => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(n) ? n : 0; };
 const otLinea = l => { const sub = otNum(l.cantidad) * otNum(l.precio) * (1 - otNum(l.dscto) / 100); return {sub, igv:sub * IGV, tot:sub * (1 + IGV), dsc:otNum(l.cantidad) * otNum(l.precio) * otNum(l.dscto) / 100}; };
 const s2 = v => (Math.round(v * 100) / 100).toLocaleString('es-PE', {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -1212,8 +1214,8 @@ async function otAbrir(id) {
   S.ot = {id:id || null, tab:'gen', dirty:false, gen:{
     serie:cab?.serie || 'CHORRILLOS', ot:o.ot || '', fecha:cab?.fecha || o.fIngreso || hoy, tipo:cab?.tipo || 'PLANCHADO Y PINTURA', pc:o.pc || '',
     placa:o.placa || '', marca:cab?.marca || o.marca || '', modelo:o.modelo || '', color:o.color || '', vin:cab?.vin || '', motor:cab?.motor || '',
-    anio_fab:cab?.anio_fab ?? '', anio_mod:cab?.anio_mod ?? '', km:cab?.km ?? '', horometro:cab?.horometro ?? '',
-    cliente_doc:cab?.cliente_doc || '', cliente_nombre:cab?.cliente_nombre || '', telefono:cab?.telefono || '', celular:cab?.celular || '', email:cab?.email || '', contacto:cab?.contacto || '',
+    anio_fab:cab?.anio_fab ?? '', anio_mod:cab?.anio_mod ?? '', km:cab ? (cab.km ?? '') : 5000, horometro:cab?.horometro ?? '',
+    cliente_doc:cab ? cab.cliente_doc || '' : OT_CLIENTE.doc, cliente_nombre:cab ? cab.cliente_nombre || '' : OT_CLIENTE.nombre, telefono:cab ? cab.telefono || '' : OT_CLIENTE.tel, celular:cab?.celular || '', email:cab?.email || '', contacto:cab?.contacto || '',
     recepcionista:cab?.recepcionista || o.asesorLenoir || (catL('ASESOR LENOIR').find(n => norm(n).startsWith(norm(String(S.persona || S.myName).split(/\s/)[0]))) || ''),
     asesor_gm:o.asesorAgp || '', sede:o.sede || '', f_est_entrega:cab?.f_est_entrega ? dtLocal(cab.f_est_entrega) : (o.fGilde ? o.fGilde + 'T12:00' : ''),
     t_cambio:cab?.t_cambio ?? '', f_salida:cab?.f_salida || '', seguro:cab?.seguro || o.cia || '', siniestro:cab?.siniestro || '', poliza:cab?.poliza || '',
@@ -1334,7 +1336,7 @@ function otAplicarSunarp(d, pn) {
   if ($('#otGen')) otLeerGen();
   const g = T.gen, pon = (k, v) => { v = v == null ? '' : String(v).trim(); if (v && v !== 'NINGUNA' && !String(g[k] ?? '').trim()) g[k] = v; };
   ['marca','modelo','color'].forEach(k => { if (d[k]) g[k] = d[k]; });  // SUNARP manda sobre los datos del vehículo
-  pon('vin', d.vin || d.serie); pon('motor', d.motor); pon('anio_mod', d.anio_modelo); pon('cliente_nombre', d.propietarios);
+  pon('vin', d.vin || d.serie); pon('motor', d.motor); pon('anio_mod', d.anio_modelo); pon('anio_fab', d.anio_modelo); pon('cliente_nombre', d.propietarios);
   if (pn.length === 6) g.placa = pn.slice(0, 3) + '-' + pn.slice(3);
   T.sunarp = {anterior:d.placa_anterior && d.placa_anterior !== 'NINGUNA' ? d.placa_anterior : '', estado:d.estado || '', anot:d.anotaciones || '', robo:d.alerta_robo || '', sede:d.sede_registral || '', cache:!!d.desde_cache, fecha:d.fecha_consulta || ''};
   T.dirty = true; otEditor(); return true;
