@@ -822,10 +822,26 @@ function catView() {
   const vals = S.catRows.filter(r => r.lista === l).sort((a, b) => (a.orden || 0) - (b.orden || 0) || a.valor.localeCompare(b.valor));
   el.innerHTML = '<div class="fx"><select id="catL" aria-label="Lista">' + opts(listas, l) + '</select><span class="motivo">' + vals.filter(v => v.activo).length + ' activos de ' + vals.length + '</span></div>' +
     '<div class="chips">' + vals.map(v => '<label class="chipc' + (v.activo ? '' : ' off') + '"><input type="checkbox" data-catid="' + v.id + '"' + (v.activo ? ' checked' : '') + (can('cfg') ? '' : ' disabled') + '> ' + esc(v.valor) + '</label>').join('') + '</div>' +
-    (can('cfg') ? '<form class="fx" id="fCat" style="margin-top:8px"><input name="valor" placeholder="Nuevo valor para ' + esc(l) + '" style="flex:1"><button class="btn p">Agregar</button></form>' : '') +
+    (can('cfg') ? '<form class="fx catf" id="fCat" style="margin-top:8px"><span class="inb catdni"><input name="dni" inputmode="numeric" maxlength="8" placeholder="DNI del trabajador" aria-label="Número de DNI" autocomplete="off"><button class="btn s" type="button" id="bDni">Buscar DNI</button></span>' +
+      '<input name="valor" placeholder="Nombre o nuevo valor para ' + esc(l) + '" style="flex:1" aria-label="Nombre o valor"><button class="btn p">Agregar</button></form>' : '') +
     '<p class="motivo">Desmarcar = ya no aparece en las listas para elegir, pero no se borra de los datos antiguos.</p>';
 }
 async function setCatActivo(id, activo) { await guard(async () => { await q(sb.from('catalogos').update({activo}).eq('id', id)); const r = S.catRows.find(x => x.id === +id); if (r) r.activo = activo; setCat(S.catRows); saved(activo ? 'Valor activado.' : 'Valor desactivado.'); }); }
+// DNI → nombre completo (RENIEC vía ApisTED, por la función segura de Supabase; el DNI no se guarda)
+async function buscarDni() {
+  const f = $('#fCat'); if (!f) return; const dni = f.dni.value.replace(/\D/g, '');
+  if (dni.length !== 8) { toast('El DNI debe tener 8 dígitos.'); f.dni.focus(); return; }
+  if (S.dniBusy === dni) return; S.dniBusy = dni;
+  const b = $('#bDni'); if (b) { b.disabled = true; b.textContent = 'Buscando…'; }
+  try {
+    const {data, error} = await sb.functions.invoke('consulta-dni', {body:{dni}});
+    let d = data; if (error) { try { d = await error.context.json(); } catch (e) { d = {error:error.message}; } }
+    const f2 = $('#fCat');
+    if (d && d.nombre_completo && f2) { f2.valor.value = d.nombre_completo.toUpperCase(); f2.valor.focus(); toast('Nombre encontrado. Puedes acortarlo y tocar «Agregar».'); }
+    else toast((d && d.error) || 'No se encontró ese DNI.');
+  } catch (e) { toast('No se pudo consultar el DNI: ' + (e.message || e)); }
+  finally { S.dniBusy = null; const b2 = $('#bDni'); if (b2) { b2.disabled = false; b2.textContent = 'Buscar DNI'; } }
+}
 async function addCat(form) { const v = (new FormData(form).get('valor') || '').trim().toUpperCase(), l = $('#catL').value; if (!v) return;
   await guard(async () => { const d = await q(sb.from('catalogos').upsert({lista:l, valor:v, activo:true, orden:999}, {onConflict:'lista,valor'}).select('*')); S.catRows = S.catRows.filter(r => r.id !== d[0].id).concat(d); setCat(S.catRows); form.reset(); catView(); saved('Agregado a ' + l + '.'); }); }
 
@@ -1169,13 +1185,37 @@ const otNum = v => { const n = parseFloat(String(v ?? '').replace(',', '.')); re
 const otLinea = l => { const sub = otNum(l.cantidad) * otNum(l.precio) * (1 - otNum(l.dscto) / 100); return {sub, igv:sub * IGV, tot:sub * (1 + IGV), dsc:otNum(l.cantidad) * otNum(l.precio) * otNum(l.dscto) / 100}; };
 const s2 = v => (Math.round(v * 100) / 100).toLocaleString('es-PE', {minimumFractionDigits:2, maximumFractionDigits:2});
 const dtLocal = v => { if (!v) return ''; const d = new Date(v); if (isNaN(d)) return String(v).slice(0, 16); const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); };
+async function otCorrelativo() {
+  const r = await soft(q(sb.from('ot_correlativo').select('*')));
+  S.otCorr = r; const c = r.find(x => x.serie === 'CHORRILLOS') || r[0]; S.otSig = c ? String(c.siguiente) : '';
+  otCfgPanel();
+}
+function otCfgPanel() {
+  const el = $('#otCfgBox'); if (!el) return;
+  const c = (S.otCorr || []).find(x => x.serie === 'CHORRILLOS') || (S.otCorr || [])[0];
+  if (!S.otCfgOpen) { el.innerHTML = S.otSig ? '' : (can('cfg') ? '<div class="card motivo otaviso">Aún no está configurado el número de orden: toca <b>⚙ N° de orden</b> para elegir con qué número empezar.</div>' : '<div class="card motivo otaviso">Aún no está configurado el número de orden. Pídele a Candy o al jefe que lo configure.</div>'); return; }
+  el.innerHTML = '<form class="card otcfg" id="fOtCorr"><h3>Número de orden automático</h3>' +
+    '<p class="motivo">Cada orden nueva toma el siguiente número al guardarse. Si un número ya existe en la app, lo salta.</p><div class="f2">' +
+    '<label>Serie<input name="serie" value="' + esc(c ? c.serie : 'CHORRILLOS') + '" list="lOtSerie2"></label>' +
+    '<label>Siguiente número<input name="siguiente" type="number" min="1" step="1" required value="' + esc(c ? c.siguiente : '') + '" placeholder="Ej. 21419"></label>' +
+    '<div class="otcierre fx"><button class="btn p">Guardar</button><button class="btn" type="button" id="otCfgX">Cerrar</button></div></div>' +
+    (c ? '<p class="motivo">La próxima orden será la <b>' + esc(c.siguiente) + '</b>.</p>' : '') + '<datalist id="lOtSerie2"><option value="CHORRILLOS"></datalist></form>';
+}
+async function guardarCorrelativo(f) {
+  const serie = (f.serie.value || 'CHORRILLOS').trim().toUpperCase(), n = parseInt(f.siguiente.value, 10);
+  if (!(n > 0)) return toast('Pon un número válido.');
+  try { await q(sb.rpc('ot_config_correlativo', {p_serie:serie, p_siguiente:n})); S.otCfgOpen = false; await otCorrelativo(); toast('Listo: la próxima orden será la ' + n + '.'); if (S.ot) otEditor(); }
+  catch (e) { toast('No se pudo guardar: ' + (e.message || e)); }
+}
 async function otView() {
   if (!can('erp')) return;
+  $('#otCfgBtn').classList.toggle('hide', !can('cfg'));
+  otCorrelativo();
   if (S.ot) return otEditor();
   $('#otSub').textContent = 'Abre la orden aquí: aparece sola en Carros en taller y a cada trabajador le sale en Mis trabajos.';
   $('#otBox').innerHTML = '<div class="card motivo">Cargando órdenes…</div>';
-  const L = await soft(q(sb.from('ot_ordenes').select('orden_id,serie,fecha,tipo,marca,recepcionista,estado,cliente_nombre,updated_at').order('updated_at', {ascending:false}).limit(200)));
-  S.otLista = L; otLista();
+  S.otCargando = true; const L = await soft(q(sb.from('ot_ordenes').select('orden_id,serie,fecha,tipo,marca,recepcionista,estado,cliente_nombre,updated_at').order('updated_at', {ascending:false}).limit(200)));
+  S.otLista = L; S.otCargando = false; otLista();
 }
 function otLista() {
   const qn = norm($('#otQ') ? $('#otQ').value : '');
@@ -1230,7 +1270,7 @@ function otEditor() {
   const tit = [g.marca, g.modelo, g.color].filter(Boolean).join(' ');
   let h = '<div class="othead"><div class="otid"><b class="pl">' + esc(g.placa || 'PLACA') + '</b><span class="rec">' + esc(g.recepcionista || '') + '</span><span class="veh">' + esc(tit) + '</span></div>' +
     '<div class="fx"><button class="btn" type="button" id="otVolver">← Órdenes</button>' + (ro ? '' : '<button class="btn p" type="button" id="otGuardar">Guardar</button>') + '</div></div>' +
-    '<div class="otnum"><span>Serie <b>' + esc(g.serie || '—') + '</b></span><span>N° orden <b>' + esc(g.ot || 'por asignar') + '</b></span><span>Fecha <b>' + esc(fmt(g.fecha) || '—') + '</b></span><span>Tipo <b>' + esc(g.tipo || '—') + '</b></span>' +
+    '<div class="otnum"><span>Serie <b>' + esc(g.serie || '—') + '</b></span><span>N° orden <b>' + esc(g.ot || (S.otSig ? 'se genera al guardar (' + S.otSig + ')' : 'por asignar')) + '</b></span><span>Fecha <b>' + esc(fmt(g.fecha) || '—') + '</b></span><span>Tipo <b>' + esc(g.tipo || '—') + '</b></span>' +
     '<span class="pill" style="background:' + (ro ? 'var(--mute)' : 'var(--verde)') + '">' + esc(g.estado) + '</span></div>' +
     '<div class="segm vtab" role="tablist" aria-label="Partes de la orden">' + [['gen','Datos generales'], ['mo','Mano de obra'], ['per','Personal asignado']].map(([k, t]) =>
       '<button type="button" role="tab" data-ottab="' + k + '" aria-selected="' + (T.tab === k) + '"' + (T.tab === k ? ' class="on"' : '') + '>' + t + (k === 'mo' && T.lin.length ? ' <b>' + T.lin.length + '</b>' : '') + '</button>').join('') + '</div>';
@@ -1241,7 +1281,7 @@ function otEditor() {
       (sn.anot && sn.anot !== 'NINGUNA' ? '<span>Anotaciones <b>' + esc(sn.anot) + '</b></span>' : '') + (sn.sede ? '<span>Sede registral <b>' + esc(sn.sede) + '</b></span>' : '') +
       '<span class="mu">' + (sn.cache ? 'Consulta guardada' : 'Consultado') + (sn.fecha ? ' ' + esc(sn.fecha) : '') + '</span></div>';
     h += '<form class="otgen" id="otGen" autocomplete="off">' +
-      '<div class="card"><h3>Orden</h3><div class="f2">' + F('Serie', 'serie', 'text', ' list="lOtSerie"') + F('N° orden de trabajo (del ERP)', 'ot', 'text', ' inputmode="numeric" placeholder="Si aún no hay, déjalo vacío"') + F('Fecha', 'fecha', 'date') +
+      '<div class="card"><h3>Orden</h3><div class="f2">' + F('Serie', 'serie', 'text', ' list="lOtSerie"') + '<label>N° orden de trabajo<input name="ot" value="' + esc(g.ot || '') + '" readonly class="ro" placeholder="Se genera al guardar' + (S.otSig ? ' (' + esc(S.otSig) + ')' : '') + '"></label>' + F('Fecha', 'fecha', 'date') +
         F('Tipo', 'tipo', 'select', opts(OT_TIPOS, g.tipo)) + F('N° PC / Proforma', 'pc', 'text') + '</div></div>' +
       '<div class="card"><h3>Vehículo</h3><div class="f2"><label>Placa<span class="inb"><input name="placa" value="' + esc(g.placa) + '" placeholder="ABC-123" style="text-transform:uppercase"' + (ro ? ' disabled' : '') + '>' + (ro ? '' : '<button class="btn s" type="button" id="otBusca" title="Busca en la app y en SUNARP">Buscar auto</button>') + '</span></label>' +
         F('Marca', 'marca', 'text', ' list="lOtMarca"') + F('Modelo', 'modelo', 'text', ' list="lOtModelo"') + F('Color', 'color', 'text') + F('Serie (VIN)', 'vin', 'text') + F('N° motor', 'motor', 'text') +
@@ -1311,7 +1351,8 @@ async function otGuardar() {
     const gen = Object.assign({}, g, {f_est_entrega:g.f_est_entrega ? new Date(g.f_est_entrega).toISOString() : ''});
     const id = await q(sb.rpc('guardar_ot', {p:{orden_id:S.ot.id, gen, lineas:S.ot.lin.map((l, i) => Object.assign({}, l, {item:i + 1}))}}));
     S.ot.id = id; S.ot.dirty = false;
-    const fr = await soft(q(sb.from('ordenes').select('*').eq('id', id))); if (fr[0]) S.ord.set(id, fromRow(fr[0]));  // que se vea al instante en Carros en taller
+    const fr = await soft(q(sb.from('ordenes').select('*').eq('id', id))); if (fr[0]) { S.ord.set(id, fromRow(fr[0])); S.ot.gen.ot = fr[0].ot || ''; S.ot.vehPlaca = norm(fr[0].placa); }
+    otCorrelativo();  // que se vea al instante en Carros en taller
     toast('Orden guardada. Ya está en Carros en taller.'); otEditor();
   } catch (e) { toast('No se pudo guardar: ' + (e.message || e)); if (b) { b.disabled = false; b.textContent = 'Guardar'; } }
 }
@@ -1359,6 +1400,8 @@ async function otBuscarAuto() {
 $('#v-ot').addEventListener('click', ev => {
   const t = ev.target;
   if (t.closest('#otNueva')) { S.ot = null; otAbrir(null); return; }
+  if (t.closest('#otCfgBtn')) { S.otCfgOpen = !S.otCfgOpen; otCfgPanel(); return; }
+  if (t.closest('#otCfgX')) { S.otCfgOpen = false; otCfgPanel(); return; }
   const ab = t.closest('[data-otabrir]'); if (ab) { otAbrir(ab.dataset.otabrir); return; }
   if (!S.ot) return;
   if (t.closest('#otVolver')) { if (S.ot.dirty && !confirm('Hay cambios sin guardar. ¿Salir igual?')) return; S.ot = null; otView(); return; }
@@ -1518,13 +1561,16 @@ function navRole() {
 function renderAll() {
   if (!S.loaded) return; navRole();
   if (isEd()) { fillFilters(); tablero(); atencion(); config();
-    if (S.view === 'mov') movView(); if (S.view === 'ronda') ronda(); if (S.view === 'meta') metaView(); if (S.view === 'asig') asigView(); if (S.view === 'liq') liqView(); if (S.view === 'config') catView(); if (S.view === 'repuestos') repuestos(); if (S.view === 'dashboard') dashboard(); if (S.view === 'historial') historial(); if (S.view === 'ot' && !S.ot && S.otLista && document.activeElement?.id !== 'otQ') otLista();
+    if (S.view === 'mov') movView(); if (S.view === 'ronda') ronda(); if (S.view === 'meta') metaView(); if (S.view === 'asig') asigView(); if (S.view === 'liq') liqView(); if (S.view === 'config') catView(); if (S.view === 'repuestos') repuestos(); if (S.view === 'dashboard') dashboard(); if (S.view === 'historial') historial(); if (S.view === 'ot' && !S.ot) { if (!S.otLista) { if (!S.otCargando) otView(); } else if (document.activeElement?.id !== 'otQ') otLista(); }
     if (S.ficha && !S.fDirty) ficha(S.ficha, true); }
   if (S.view === 'mis') misView(); if (S.view === 'chofer') choferView();
 }
 let rq = 0; const schedule = () => { if (rq) return; rq = requestAnimationFrame(() => { rq = 0; renderAll(); }); };
 function go(v) { closeF(); document.querySelectorAll('.modal.on').forEach(m => m.classList.remove('on')); S.view = v; renderAll(); if (v === 'ronda' && isEd()) loadRondas(); if (v === 'meta' && S.metaDia) delete S.metaDia[mesDe('#mtMes')]; if (v === 'buscar') { buscarPlaca(); $('#bqQ').focus(); } if (v === 'ot') otView(); window.scrollTo(0, 0); }
 const ALLV = ['tablero','atencion','mov','ronda','ot','repuestos','meta','asig','liq','dashboard','historial','config','chofer','mis','buscar'];
+document.addEventListener('click', ev => { if (ev.target.closest('#bDni')) buscarDni(); });
+document.addEventListener('input', ev => { const t = ev.target; if (t.name === 'dni' && t.closest('#fCat')) { const v = t.value.replace(/\D/g, '').slice(0, 8); if (v !== t.value) t.value = v; if (v.length === 8) buscarDni(); } });
+document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.name === 'dni' && ev.target.closest('#fCat')) { ev.preventDefault(); buscarDni(); } });
 document.addEventListener('click', ev => {
   const sn = ev.target.closest('#bSon');
   if (sn) { const on = !sonidoOn(); try { localStorage.setItem('lenoir.sonido', on ? '1' : '0'); } catch (e) {} sn.setAttribute('aria-pressed', on); sn.innerHTML = on ? '🔔<span> Sonido activado</span>' : '🔕<span> Sonido apagado</span>'; if (on) sonar(1, true); toast(on ? 'Sonido activado: los avisos van a sonar.' : 'Sonido apagado: los avisos solo parpadean.'); return; }
@@ -1671,7 +1717,7 @@ document.addEventListener('keydown', ev => {
 });
 document.addEventListener('submit', ev => { ev.preventDefault(); const f = ev.target;
   if (['fLogin','fSignup','fForgot','fNewPass'].includes(f.id)) return authSubmit(f);
-  ({fUpd:() => guardarCambio(f, false), fAsig:() => guardarAsig(f), fFecha:() => guardarFecha(f), fNew:() => registrar(f), fOtpc:() => guardarOtpc(f), fTrab:() => guardarTrab(f), fRepro:() => guardarRepro(f), fMov:() => registrarMov(f), fMeta:() => guardarMeta(f), fAj:() => guardarAjuste(f), fTar:() => guardarTarifa(f), fCat:() => addCat(f), fErpMan:() => guardarErpMan(f)}[f.id] || (() => {}))(); });
+  ({fOtCorr:() => guardarCorrelativo(f), fUpd:() => guardarCambio(f, false), fAsig:() => guardarAsig(f), fFecha:() => guardarFecha(f), fNew:() => registrar(f), fOtpc:() => guardarOtpc(f), fTrab:() => guardarTrab(f), fRepro:() => guardarRepro(f), fMov:() => registrarMov(f), fMeta:() => guardarMeta(f), fAj:() => guardarAjuste(f), fTar:() => guardarTarifa(f), fCat:() => addCat(f), fErpMan:() => guardarErpMan(f)}[f.id] || (() => {}))(); });
 document.addEventListener('change', ev => { const t = ev.target; if (t.id === 'erpFile') return cargarErp(t.files[0]); if (t.name === 'codigo' && t.form && t.form.id === 'fErpMan') return erpManPrefill(t);
   if (t.dataset.rid) setPerf(t.dataset.rid, {rol:t.value}, 'Rol actualizado.');
   if (t.dataset.pid) setPerf(t.dataset.pid, {persona:t.value.trim().toUpperCase() || null}, 'Nombre en el taller guardado.');

@@ -366,6 +366,9 @@ table.asig th{white-space:normal;text-align:center;font-size:11.5px;line-height:
 @media(max-width:640px){.f3 .w2{grid-column:1/-1}.otid .pl{font-size:24px}}
 .otsun{display:flex;flex-wrap:wrap;align-items:center;gap:6px 20px;margin-bottom:14px;border-left:6px solid var(--cel);font-size:14px}.otsun b{margin-left:4px}.otsun>b:first-child{margin:0;font:700 17px "Barlow Condensed"}.otsun .mu{color:var(--mute);margin-left:auto}
 .otsun.robo{border-left-color:var(--rojo)}.otsun .rb{color:var(--rojo);font-weight:800}
+.otcfg{margin-bottom:14px;border-left:6px solid var(--cel)}.otcfg h3{margin:0 0 6px;font:700 19px "Barlow Condensed"}.otaviso{margin-bottom:14px;border-left:6px solid var(--nara)}
+input.ro{background:var(--panel);color:var(--ink);font-weight:700}
+.catf{flex-wrap:wrap}.catdni{flex:0 1 320px}.catdni input{width:170px;flex:1}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -624,7 +627,8 @@ table.asig th{white-space:normal;text-align:center;font-size:11.5px;line-height:
   <!-- ===== ASIGNACIÓN ===== -->
   <section id="v-ot" class="hide">
     <div class="top"><div><h1>Orden de trabajo</h1><div class="sub" id="otSub"></div></div>
-      <div class="fx"><button class="btn p" type="button" id="otNueva">+ Nueva orden</button></div></div>
+      <div class="fx"><button class="btn hide" type="button" id="otCfgBtn">⚙ N° de orden</button><button class="btn p" type="button" id="otNueva">+ Nueva orden</button></div></div>
+    <div id="otCfgBox"></div>
     <div id="otBox"></div>
   </section>
 

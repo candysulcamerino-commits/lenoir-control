@@ -29,9 +29,11 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 ## APIs externas
 - Tokens solo como secretos en Supabase → Edge Functions → Secrets. Nunca en el código.
 - Edge Function `consulta-placa`: Orden de trabajo → Buscar auto. Usa SUNARP vía ApisTED (secreto `APISTED_TOKEN`, 60 créditos por consulta). Cachea 30 días en `placa_cache` (solo filas con fuente 'APISTED').
+- Edge Function `consulta-dni`: Configuración → Listas (nombre del trabajador por DNI). Usa RENIEC vía ApisTED (mismo `APISTED_TOKEN`, 1 crédito). No guarda nada.
 
 ## Módulo Orden de trabajo
 - Tablas `ot_ordenes` y `ot_mano_obra` (solo es_asesor). Se guarda con `guardar_ot(jsonb)`: crea/actualiza la orden en `ordenes` (marca ultimo_uid, el Excel no la pisa), pasa planchador/horas (01) y pintor/paños (02) a trabajos, y escribe las líneas en `erp_detalle` con origen 'APP'.
+- N° de orden automático: tabla `ot_correlativo` (serie → siguiente). Se configura con `ot_config_correlativo(serie, n)` (es_admin, botón «⚙ N° de orden»). `guardar_ot` toma el número con `ot_tomar_numero` si la orden no tiene OT (salta números que ya existen en `ordenes`).
 
 ## Pendiente
 - Etapa 7 (Administración) y Etapa 8 (avisos con la app cerrada).
