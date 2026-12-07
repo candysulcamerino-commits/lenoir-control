@@ -32,9 +32,13 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 - Registro de autos `vehiculos` (placa_n, marca, modelo, color, VIN, motor, años; fuente ERP/SUNARP/ORDEN). Se cargó una vez con el reporte R_Autocar del ERP (2022–2026, ~10.4 mil placas, sin color/motor/año) vía `vehiculos_cargar_erp(jsonb)` (solo agrega). `guardar_ot` registra/actualiza el auto con `vehiculo_registrar`. En la orden, al escribir una placa de 6 caracteres (Enter o salir del campo) se busca sola: registro gratis primero; si faltan motor/año el botón dice «Usar SUNARP» (pagado); si no está, consulta SUNARP sola.
 - Edge Function `consulta-dni`: Configuración → Listas (nombre del trabajador por DNI). Usa RENIEC vía ApisTED (mismo `APISTED_TOKEN`, 1 crédito). No guarda nada.
 
+## Llegadas y salidas
+- `registrar_movimiento(placa, tipo, chofer, obs, p_orden)`: una LLEGADA/RECOJO nunca se pega sola a una OT anterior. Crea un **ingreso sin OT** (origen 'Chofer', ot '', pc_pendiente, marca/modelo/color del registro `vehiculos`). Recojo → llegada del mismo viaje reusa ese ingreso. Si la placa tiene órdenes abiertas, la app pregunta («Ingreso nuevo» marcado por defecto o «Sigue en la OT …» → p_orden). SALIDA usa la orden abierta en taller.
+- Botón «Abrir orden de trabajo» (roles con erp) tras registrar, en la lista de Llegaron y en el cuadro de detalle de la placa. «+ Nueva orden» con una placa que tiene ingreso sin OT usa ese ingreso.
+
 ## Módulo Orden de trabajo
 - Tablas `ot_ordenes` y `ot_mano_obra` (solo es_asesor). Se guarda con `guardar_ot(jsonb)`: crea/actualiza la orden en `ordenes` (marca ultimo_uid, el Excel no la pisa), pasa planchador/horas (01) y pintor/paños (02) a trabajos, y escribe las líneas en `erp_detalle` con origen 'APP'.
-- N° de orden automático: tabla `ot_correlativo` (serie → siguiente). Se configura con `ot_config_correlativo(serie, n)` (es_admin, botón «⚙ N° de orden»). `guardar_ot` toma el número con `ot_tomar_numero` si la orden no tiene OT (salta números que ya existen en `ordenes`).
+- N° de orden automático: tabla `ot_correlativo` (serie → siguiente). Se configura con `ot_config_correlativo(serie, n)` (es_admin, botón «⚙ N° de orden»). `guardar_ot` toma el número con `ot_tomar_numero` si la orden no tiene OT (salta números que ya existen en `ordenes`). Una OT provisional (6xxx del Excel) no cuenta: al guardar se reemplaza por el número real y la provisional queda en `ot_anterior`.
 
 ## Pendiente
 - Etapa 7 (Administración) y Etapa 8 (avisos con la app cerrada).

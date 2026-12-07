@@ -130,7 +130,7 @@ function carrosStrip(el) {
 const alHTML = e => '<span class="al' + (e.flags && (e.flags.atr || e.flags.hoy) ? ' blink' : '') + '"><i style="background:' + NIV[e.nivel].c + '"></i>' + NIV[e.nivel].t + '</span>';
 const estHTML = s => s ? '<span class="pill" style="background:' + (ESTC[s] || '#333') + '">' + esc(s) + '</span>' : '';
 const diasTxt = e => e.dias == null ? '—' : e.dias < 0 ? (-e.dias) + ' atraso' : e.dias === 0 ? 'hoy' : e.dias + ' d';
-const otTxt = o => (o.ot ? esc(o.ot) : '<span class="motivo">sin OT</span>') + (o.otProvisional ? '<span class="tag w">PROV</span>' : '') + (o.pcPendiente ? '<span class="tag w">PC</span>' : '');
+const otTxt = o => (o.ot ? esc(o.ot) : '<span class="motivo">sin OT · por abrir</span>') + (o.otProvisional ? '<span class="tag w">PROV</span>' : '') + (o.pcPendiente ? '<span class="tag w">PC</span>' : '');
 const opts = (arr, sel, first) => (first != null ? '<option value="">' + esc(first) + '</option>' : '') + arr.map(v => '<option' + (v === sel ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
 const uniq = k => [...new Set([...S.ord.values()].map(o => o[k]).filter(Boolean))].sort();
 const activos = () => [...S.ord.values()].filter(o => !CERR.includes(o.estado));
@@ -299,7 +299,7 @@ function movDet(id) {
   $('#mmIn').innerHTML = '<div class="mmcar"><div class="mmpl">' + esc(o.placa) + '</div><div class="motivo">' + esc([o.marca, o.modelo, o.color].filter(Boolean).join(' · ') || '—') + '</div>' + estHTML(o.estado) + '</div>' +
     '<div class="mmdat">' + dato('OT', os.map(x => x.ot || 'sin OT').join(' · ')) + dato('Sede', o.sede) + dato('Aseguradora', o.cia) + dato('Asesor', o.asesorAgp) + dato('Etapa', o.etapa) + dato('Entrega', fmt(o.fGilde)) + '</div>' +
     '<h3 class="mmh">Recorrido</h3><div class="mvl">' + pasos + '</div><h3 class="mmh">Fotos</h3><div id="mmFotos"><div class="motivo">Cargando fotos…</div></div>' +
-    '<div class="fx" style="justify-content:center;margin-top:14px"><button class="btn" type="button" data-mmficha="' + esc(id) + '">Ver ficha completa</button></div>';
+    '<div class="fx" style="justify-content:center;margin-top:14px;gap:10px"><button class="btn" type="button" data-mmficha="' + esc(id) + '">Ver ficha completa</button>' + abrirOtBtn(id, o.placa, o.ot && !o.otProvisional ? 'Ver orden de trabajo' : 'Abrir orden de trabajo') + '</div>';
   $('#mdMov').classList.add('on');
   (async () => { try { const d = await q(sb.from('fotos').select('*').in('orden_id', [...ids]).order('id')); let urls = [];
       if (d.length) { const {data} = await sb.storage.from('fotos').createSignedUrls(d.map(f => f.ruta), 3600); urls = data || []; }
@@ -329,7 +329,7 @@ function movView() {
     const chofer = m ? m.chofer : (tipo === 'LLEGADA' ? o.llegadaPor : o.salidaPor);
     const rc = tipo === 'LLEGADA' && m ? S.movs.filter(x => x.tipo === 'RECOJO' && os.some(y => y._id === x.ordenId) && String(x.ts) <= String(m.ts) && dOf(x.ts) === d).sort((a, b) => String(b.ts).localeCompare(String(a.ts)))[0] : null;
     return '<tr class="row" data-mvo="' + esc(o._id) + '"><td class="bar" style="background:' + (tipo === 'LLEGADA' ? 'var(--cel)' : 'var(--ink)') + '"></td>' +
-      '<td class="c-pl"><b>' + esc(o.placa) + '</b>' + (os.length > 1 ? '<span class="tag">' + os.length + ' OT</span>' : '') + '<div class="sm">' + esc(mo || '—') + '</div></td><td class="c-ot nw">' + os.map(otTxt).join('<br>') + '</td>' +
+      '<td class="c-pl"><b>' + esc(o.placa) + '</b>' + (os.length > 1 ? '<span class="tag">' + os.length + ' OT</span>' : '') + '<div class="sm">' + esc(mo || '—') + '</div></td><td class="c-ot nw">' + os.map(otTxt).join('<br>') + (tipo === 'LLEGADA' ? os.filter(x => !x.ot).slice(0, 1).map(x => '<div style="margin-top:6px">' + abrirOtBtn(x._id, x.placa) + '</div>').join('') : '') + '</td>' +
       '<td class="c-et"><span>' + (chofer ? 'Chofer: <b>' + esc(chofer) + '</b>' : '<span class="motivo">Sin registro del chofer</span>') + '</span><div class="sm">' + esc(o.etapa || '') + '</div></td>' +
       '<td class="n c-di">' + (m ? fmtTs(m.ts).slice(11) : '<span class="motivo">sin hora</span>') + (rc ? '<div class="sm">recogido ' + fmtTs(rc.ts).slice(11) + ' · ' + durTxt(rc.ts, m.ts) + '</div>' : '') + '</td><td class="c-al">' + estHTML(o.estado) + '</td></tr>'; }).join('')
     : '<tr><td colspan="6"><div class="empty">Ningún carro ' + (tipo === 'LLEGADA' ? 'llegó' : 'salió') + ' el ' + fmt(d) + '.</div></td></tr>';
@@ -1121,9 +1121,27 @@ function movSugg(now) {
   mvT = setTimeout(async () => { try { const d = await q(sb.rpc('buscar_placa', {p_placa:v})); if (!$('#mvPlaca') || $('#mvPlaca').value !== v) return;
     const exact = d.find(x => norm(x.placa) === n);
     $('#mvSugg').innerHTML = exact ? '' : d.slice(0, 5).map(x => '<button type="button" data-pick="' + esc(x.placa) + '"><b>' + esc(x.placa) + '</b> · ' + esc([x.modelo, x.color].filter(Boolean).join(' ') || 'sin modelo') + ' · ' + esc(x.etapa || x.estado || '') + '</button>').join('');
-    $('#mvInfo').innerHTML = exact ? '<div class="note ok" style="margin:0">Está en el taller: <b>' + esc([exact.modelo, exact.color].filter(Boolean).join(' · ') || exact.placa) + '</b> · ' + esc(exact.etapa || exact.estado || '') + (exact.llegada_ts ? ' · llegó ' + fmtTs(exact.llegada_ts) : '') + '</div>'
-      : n.length >= 5 ? (S.movTipo !== 'SALIDA' ? '<div class="note warn" style="margin:0">No está en el taller. Se creará como <b>carro nuevo con PC pendiente</b> para que administración abra la OT.</div>' : '<div class="note warn" style="margin:0">No hay una orden abierta con esa placa. Revisa que esté bien escrita.</div>') : '';
+    $('#mvInfo').innerHTML = S.movTipo === 'SALIDA' ? (exact ? '<div class="note ok" style="margin:0">Está en el taller: <b>' + esc([exact.modelo, exact.color].filter(Boolean).join(' · ') || exact.placa) + '</b> · ' + esc(exact.etapa || exact.estado || '') + (exact.llegada_ts ? ' · llegó ' + fmtTs(exact.llegada_ts) : '') + '</div>'
+        : n.length >= 5 ? '<div class="note warn" style="margin:0">No hay una orden abierta con esa placa. Revisa que esté bien escrita.</div>' : '')
+      : n.length >= 5 ? movOpciones(d.filter(x => norm(x.placa) === n)) : '';
   } catch (e) { $('#mvInfo').textContent = ''; } }, now ? 0 : 300);
+}
+// llegada/recojo: un carro que llega es un INGRESO NUEVO sin OT, salvo que la persona elija una orden que sigue abierta
+function movOpciones(abiertas) {
+  const ing = abiertas.find(x => !x.ot && x.origen === 'Chofer');
+  if (ing) return '<div class="note ok" style="margin:0">Ya tiene un <b>ingreso sin OT</b> abierto' + (ing.llegada_ts ? ' (llegó ' + fmtTs(ing.llegada_ts) + ')' : '') + '. Se registra en ese mismo ingreso.</div>';
+  const otras = abiertas.filter(x => x.ot);
+  if (!otras.length) return '<div class="note ok" style="margin:0">Se registra como <b>ingreso nuevo, sin OT</b>. El asesor abre la orden de trabajo.</div>';
+  return '<div class="note warn" style="margin:0"><b>Esta placa tiene ' + (otras.length > 1 ? otras.length + ' órdenes abiertas' : 'una orden abierta') + '.</b> ¿El carro viene por un trabajo nuevo o sigue en esa orden?' +
+    '<label class="mvop"><input type="radio" name="mvOrden" value="" checked><span><b>Ingreso nuevo</b> · sin OT, el asesor abre la orden</span></label>' +
+    otras.slice(0, 3).map(x => '<label class="mvop"><input type="radio" name="mvOrden" value="' + esc(x.orden_id) + '"><span>Sigue en la <b>OT ' + esc(x.ot) + '</b> · ' + esc(x.etapa || x.estado || '') + (x.f_ingreso ? ' · ingresó ' + fmt(x.f_ingreso) : '') + '</span></label>').join('') + '</div>';
+}
+const abrirOtBtn = (id, placa, txt) => can('erp') ? '<button type="button" class="btn ' + (txt ? '' : 's ') + 'p" data-abrirot="' + esc(id) + '" data-placa="' + esc(placa || '') + '">' + (txt || 'Abrir orden de trabajo') + '</button>' : '';
+async function abrirOtDe(id, placa) {
+  try { const r = await q(sb.from('ordenes').select('*').eq('id', id)); if (r[0]) S.ord.set(id, fromRow(r[0])); } catch (e) {}
+  if (!S.ord.has(id) && placa) S.ord.set(id, {_id:id, placa, ot:''});
+  document.querySelectorAll('.modal.on').forEach(m => m.classList.remove('on'));
+  S.ot = null; otAbrir(id);
 }
 const FOTOS_MAX = 80;
 async function comprimir(file, max, qual) {
@@ -1144,7 +1162,7 @@ async function registrarMov(form) {
   if (tipo === 'LLEGADA' && !S.movFiles.length) return toast('Toma al menos una foto del carro al llegar.');
   movBusy = true; const btn = $('#mvBtn'); btn.disabled = true; btn.textContent = 'Guardando…';
   try {
-    const r = (await q(sb.rpc('registrar_movimiento', {p_placa:placa, p_tipo:tipo, p_chofer:chofer, p_obs:obs})))[0];
+    const r = (await q(sb.rpc('registrar_movimiento', {p_placa:placa, p_tipo:tipo, p_chofer:chofer, p_obs:obs, p_orden:tipo === 'SALIDA' ? null : (fd.get('mvOrden') || null)})))[0];
     let ok = 0, fail = 0;
     const files = S.movFiles.slice(), tot = files.length; let next = 0;
     const subir = async () => { while (next < tot) { const i = next++;
@@ -1158,7 +1176,8 @@ async function registrarMov(form) {
     const hora = fmtTs(new Date().toISOString()).slice(11);
     S.movFiles = []; form.reset(); movPrev(); $('#mvSugg').innerHTML = ''; $('#mvInfo').innerHTML = '';
     if (S.persona) { const sel = form.elements.chofer; if (sel && [...sel.options].some(x => x.value === S.persona)) sel.value = S.persona; }
-    $('#mvMsg').innerHTML = '<div class="note ok"><b>' + ({RECOJO:'Recojo en sede registrado', LLEGADA:'Llegada registrada', SALIDA:'Salida registrada'})[tipo] + ' a las ' + hora + '</b> · ' + esc(placa) + (r.nuevo ? '<br>Carro nuevo: quedó con <b>PC pendiente</b> para que administración abra la OT.' : '') + (ok ? '<br>' + ok + ' foto(s) guardada(s).' : '') + (fail ? '<br><b style="color:var(--nara)">' + fail + ' foto(s) no se subieron.</b> Revisa la señal e inténtalo desde la ficha del carro.' : '') + '</div>';
+    $('#mvMsg').innerHTML = '<div class="note ok"><b>' + ({RECOJO:'Recojo en sede registrado', LLEGADA:'Llegada registrada', SALIDA:'Salida registrada'})[tipo] + ' a las ' + hora + '</b> · ' + esc(placa) + (r.nuevo ? '<br>Ingreso nuevo <b>sin OT</b>: ' + (can('erp') ? 'ábrele su orden de trabajo.' : 'el asesor abrirá la orden de trabajo.') : '') + (ok ? '<br>' + ok + ' foto(s) guardada(s).' : '') + (fail ? '<br><b style="color:var(--nara)">' + fail + ' foto(s) no se subieron.</b> Revisa la señal e inténtalo desde la ficha del carro.' : '') + '</div>';
+    if (r.nuevo && can('erp')) $('#mvMsg').insertAdjacentHTML('beforeend', '<div style="margin-top:8px">' + abrirOtBtn(r.orden_id, placa) + '</div>');
     await loadMovs(); schedule();
   } catch (e) { const m = (e && e.message) || String(e); $('#mvMsg').innerHTML = '<div class="note warn">' + esc(/Tu rol|No hay una orden|Placa|chofer/i.test(m) ? m : 'No se pudo registrar: ' + m) + '</div>'; }
   finally { movBusy = false; btn.disabled = false; btn.textContent = 'Registrar ' + TIPOW[S.movTipo]; }
@@ -1258,7 +1277,7 @@ async function otAbrir(id) {
   if (!S.tarifas || !S.tarifas.length) S.tarifas = await soft(q(sb.from('tarifas').select('*')));
   const hoy = hoyS();
   S.ot = {id:id || null, tab:'gen', dirty:false, vehPlaca:norm(o.placa || ''), gen:{
-    serie:cab?.serie || 'CHORRILLOS', ot:o.ot || '', fecha:cab?.fecha || o.fIngreso || hoy, tipo:cab?.tipo || 'PLANCHADO Y PINTURA', pc:o.pc || '',
+    serie:cab?.serie || 'CHORRILLOS', ot:o.otProvisional ? '' : (o.ot || ''), fecha:cab?.fecha || o.fIngreso || hoy, tipo:cab?.tipo || 'PLANCHADO Y PINTURA', pc:o.pc || '',
     placa:o.placa || '', marca:cab?.marca || o.marca || '', modelo:o.modelo || '', color:o.color || '', vin:cab?.vin || '', motor:cab?.motor || '',
     anio_fab:cab?.anio_mod ?? cab?.anio_fab ?? '', anio_mod:cab?.anio_mod ?? cab?.anio_fab ?? '', km:cab ? (cab.km ?? '') : 5000, horometro:cab?.horometro ?? '',
     cliente_doc:cab?.cliente_doc || OT_CLIENTE.doc, cliente_nombre:cab?.cliente_nombre || OT_CLIENTE.nombre, telefono:cab?.telefono || OT_CLIENTE.tel,  // en toda orden, si está vacío celular:cab?.celular || '', email:cab?.email || '', contacto:cab?.contacto || '',
@@ -1416,6 +1435,9 @@ async function otBuscarAuto() {
   // placa distinta a la del vehículo cargado: se borran los datos del auto anterior
   if (S.ot.vehPlaca && pn !== S.ot.vehPlaca) { ['marca','modelo','color','vin','motor','anio_fab','anio_mod','horometro'].forEach(k => g[k] = ''); g.km = 5000; S.ot.sunarp = null; S.ot.regSolo = null; S.ot.vehPlaca = pn; otEditor(); }
   S.ot.vehPlaca = pn;
+  // orden nueva para una placa que ya llegó al taller sin OT: se usa ese mismo ingreso (no se duplica el carro)
+  if (!S.ot.id) { const ing = [...S.ord.values()].find(o => norm(o.placa) === pn && !String(o.ot || '').trim() && o.origen === 'Chofer' && !CERR.includes(o.estado));
+    if (ing) { S.ot.id = ing._id; toast('Este carro llegó al taller ' + (ing.fIngreso ? 'el ' + fmt(ing.fIngreso) + ' ' : '') + 'sin OT: la orden se abre sobre ese ingreso.'); } }
   // 1) lo que ya sabemos del carro en la app (su última orden): sede, seguro, asesor
   const L = [...S.ord.values()].filter(o => norm(o.placa) === pn).sort((a, b) => String(b.fIngreso || b.createdAt || '').localeCompare(String(a.fIngreso || a.createdAt || '')));
   if (L[0]) { const o = L[0]; ['marca','modelo','color','sede'].forEach(k => { if (!g[k] && o[k]) g[k] = o[k]; }); if (!g.seguro && o.cia) g.seguro = o.cia; if (!g.asesor_gm && o.asesorAgp) g.asesor_gm = o.asesorAgp; g.placa = o.placa; otEditor(); }
@@ -1688,6 +1710,7 @@ document.addEventListener('click', ev => {
   if (t.id === 'zoom' || t.id === 'zoomImg') { $('#zoom').classList.remove('on'); return; }
   if (b.dataset.zoom) { $('#zoomImg').src = b.dataset.zoom; $('#zoom').classList.add('on'); return; }
   if (b.dataset.tipo) { setTipo(b.dataset.tipo); return; }
+  const aot = t.closest && t.closest('[data-abrirot]'); if (aot) { ev.preventDefault(); abrirOtDe(aot.dataset.abrirot, aot.dataset.placa); return; }
   if (b.dataset.pick) { $('#mvPlaca').value = b.dataset.pick; movSugg(true); return; }
   if (b.dataset.rmf != null) { S.movFiles.splice(+b.dataset.rmf, 1); movPrev(); return; }
   const ft = t.closest('[data-ftab]'); if (ft && S.ficha) { S.fTab = ft.dataset.ftab; S.fDirty = false; ficha(S.ficha, true); $('#drIn').scrollTop = 0; return; }
