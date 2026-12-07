@@ -618,6 +618,89 @@ function reportePDF() {
   for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(110); doc.text('Lenoir · Reporte del día ' + fmt(hoy) + ' · página ' + i + ' de ' + n, 8, 204); }
   saveFile('Reporte_del_dia_' + hoy + '.pdf', doc.output('blob'));
 }
+/* ---------- orden de trabajo impresa para el taller (sin montos) ---------- */
+const OT_RGB = {'01':[255,109,1], '02':[41,171,226], '03':[106,27,154], '04':[46,158,79], '05':[110,120,130]};
+function otPDF() {
+  const T = S.ot; if (!T) return;
+  if ($('#otGen')) otLeerGen();
+  if (!T.id || T.dirty) return toast('Primero toca «Guardar» y luego imprime.');
+  if (!window.jspdf) return toast('No se pudo cargar el generador de PDF. Revisa tu conexión.');
+  // mismo formato del ERP, más limpio: 1 hoja si se puede (letra un poco menor), máximo 2
+  let doc = null;
+  for (const f of [11, 10.3, 9.6]) { doc = otPDFdoc(T, f); if (doc.getNumberOfPages() === 1) break; }
+  if (doc.getNumberOfPages() > 1) for (const f of [11, 10, 9, 8.2, 7.5]) { doc = otPDFdoc(T, f); if (doc.getNumberOfPages() <= 2) break; }
+  const g = T.gen; imprimirPDF(doc, 'OT_' + (g.ot || 'SIN_N') + '_' + norm(g.placa) + '.pdf');
+}
+// abre la ventana de imprimir del equipo (ahí también se puede «Guardar como PDF»)
+function imprimirPDF(doc, name) {
+  const movil = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  try {
+    doc.autoPrint();
+    const url = URL.createObjectURL(doc.output('blob'));
+    if (movil) { const w = window.open(url, '_blank'); if (!w) saveFile(name, doc.output('blob')); else toast('Se abrió la orden: toca Compartir → Imprimir.'); return; }
+    let fr = $('#printFrame'); if (fr) fr.remove();
+    fr = document.createElement('iframe'); fr.id = 'printFrame'; fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+    fr.onload = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { window.open(url, '_blank'); } };
+    fr.src = url; document.body.appendChild(fr);
+    setTimeout(() => URL.revokeObjectURL(url), 300000);
+  } catch (e) { saveFile(name, doc.output('blob')); }
+}
+function otPDFdoc(T, F) {
+  const g = T.gen, W = 210, H = 297, M = 9, doc = new window.jspdf.jsPDF({orientation:'portrait', unit:'mm', format:'a4'});
+  const v = x => String(x ?? '').trim(), num = g.ot || 'SIN N°', GR = [120, 130, 140];
+  // cabecera: logo, N° de orden en recuadro y fechas
+  doc.addImage(LOGO_PDF, 'PNG', M, 7, 44, 44 * 134 / 585);
+  doc.setDrawColor(0); doc.setLineWidth(0.5); doc.roundedRect(78, 6, 52, 13, 2, 2);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...GR); doc.text('ORDEN N°', 104, 10.5, {align:'center'});
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(0); doc.text(num, 104, 17, {align:'center'});
+  const kv = (k, val, x, y, w) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...GR); doc.text(k, x, y);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(0); let t = v(val) || '—'; while (w && t.length > 3 && doc.getTextWidth(t) > w) t = t.slice(0, -2) + '…'; doc.text(t, x + 19, y); };
+  kv('FECHA', fmtTs(new Date().toISOString()), 140, 9, 42); kv('F. ORDEN', fmt(g.fecha), 140, 14, 42); kv('RECEP.', g.recepcionista, 140, 19, 42);
+  doc.setDrawColor(41, 171, 226); doc.setLineWidth(0.7); doc.line(M, 23, W - M, 23); doc.setLineWidth(0.2);
+  // cliente (izquierda) y vehículo (derecha)
+  let y = 27; doc.setDrawColor(200, 205, 210); doc.roundedRect(M, y, W - 2 * M, 37, 2, 2);
+  const dir = v(g.cliente_doc) === OT_CLIENTE.doc ? OT_CLIENTE.dir : '';
+  [['CLIENTE', g.cliente_nombre], ['DNI / RUC', g.cliente_doc], ['DIRECCIÓN', dir], ['TELÉFONO', [g.telefono, g.celular].map(v).filter(Boolean).join(' · ')], ['CONTACTO', g.contacto], ['EMAIL', g.email]]
+    .forEach(([k, val], i) => kv(k, val, M + 4, y + 6 + i * 5.6, 78));
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...GR); doc.text('PLACA', 118, y + 7);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.setTextColor(0); doc.text(v(g.placa) || '—', 137, y + 7.5);
+  [['MARCA', g.marca], ['MODELO', g.modelo], ['COLOR', g.color], ['AÑO', g.anio_mod], ['MOTOR', g.motor], ['CHASIS', g.vin]].forEach(([k, val], i) => kv(k, val, 118, y + 13.5 + (i % 6) * 4.3, 55));
+  kv('KM', g.km, 172, y + 13.5, 14);
+  y += 42;
+  // trabajo a realizar: sede/PC, asesor y aseguradora (como en el ERP)
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...GR); doc.text('TRABAJO A REALIZAR', M, y);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(0);
+  const tr = [[g.sede, g.pc ? 'PC ' + v(g.pc) : ''].map(v).filter(Boolean).join('  ·  '), v(g.asesor_gm), v(g.seguro)].filter(Boolean);
+  tr.forEach((t, i) => doc.text(t, M, y + 5.5 + i * 5)); y += 5.5 + Math.max(1, tr.length) * 5 + 2;
+  // mano de obra (izquierda) y trabajadores (derecha)
+  const lin = T.lin.filter(l => v(l.descripcion) || otNum(l.cantidad)).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo)));
+  const hrs = l => otNum(l.cantidad) ? otNum(l.cantidad).toFixed(2) : '';
+  const est = {theme:'plain', styles:{fontSize:F, cellPadding:{top:1.4, bottom:1.4, left:2, right:2}, textColor:[15, 20, 25], lineColor:[205, 210, 215], lineWidth:0.2, valign:'top', overflow:'linebreak'},
+    headStyles:{fillColor:[236, 240, 243], textColor:[0, 0, 0], fontStyle:'bold', fontSize:F - 0.5, lineWidth:0.2, lineColor:[205, 210, 215]}};
+  const wMO = 122, xT = M + wMO + 5, wT = W - M - xT;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...GR); doc.text('MANO DE OBRA', M, y); doc.text('TRABAJADORES', xT, y);
+  doc.autoTable(Object.assign({}, est, {startY:y + 2, margin:{left:M, right:W - M - wMO, top:10, bottom:12}, tableWidth:wMO,
+    head:[['CÓD.', 'DESCRIPCIÓN', 'HRS']], body:lin.length ? lin.map(l => [l.codigo, v(l.descripcion) || '—', hrs(l)]) : [['', 'Sin mano de obra registrada.', '']],
+    columnStyles:{0:{cellWidth:17, fontStyle:'bold'}, 2:{cellWidth:15, halign:'right', fontStyle:'bold'}},
+    didParseCell:d => { if (d.section === 'body' && d.column.index === 0) { const c = OT_RGB[d.cell.raw]; if (c) d.cell.styles.textColor = c; } },
+    didDrawCell:d => { if (d.section === 'body' && d.column.index === 0) { const c = OT_RGB[d.cell.raw]; if (c) { doc.setFillColor(...c); doc.rect(d.cell.x, d.cell.y, 1.4, d.cell.height, 'F'); } } }}));
+  const pagMO = doc.getNumberOfPages(), finMO = doc.lastAutoTable.finalY;
+  const trab = []; lin.forEach(l => { const n = v(l.trabajador); if (!n) return; const t = trab.find(x => x[0] === n); if (t) t[1] += otNum(l.cantidad); else trab.push([n, otNum(l.cantidad)]); });
+  doc.setPage(1);
+  doc.autoTable(Object.assign({}, est, {startY:y + 2, margin:{left:xT, right:M, top:10, bottom:12}, tableWidth:wT,
+    head:[['NOMBRE', 'HRS']], body:trab.length ? trab.map(([n, h]) => [n, h ? h.toFixed(2) : '']) : [['Sin asignar', '']],
+    columnStyles:{1:{cellWidth:15, halign:'right', fontStyle:'bold'}}}));
+  doc.setPage(pagMO);
+  if (v(g.observaciones)) {
+    let yo = finMO + 6; doc.setFontSize(F); const ob = doc.splitTextToSize(v(g.observaciones), W - 2 * M);
+    if (yo + 6 + ob.length * F * 0.42 > H - 12) { doc.addPage(); yo = 14; }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...GR); doc.text('OBSERVACIONES', M, yo);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(F); doc.setTextColor(20); doc.text(ob, M, yo + 5);
+  }
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(130); doc.text('Lenoir Automotriz · OT ' + num + ' · ' + v(g.placa) + ' · hoja para el taller' + (n > 1 ? ' · página ' + i + ' de ' + n : ''), M, H - 6); }
+  return doc;
+}
 function saveFile(name, blob) {
   const url = URL.createObjectURL(blob), a = document.createElement('a');
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
@@ -1199,7 +1282,7 @@ const OT_COD = {'01':['Planchado','var(--nara)'], '02':['Pintura','var(--cel)'],
 const OT_TIPOS = ['PLANCHADO Y PINTURA','PLANCHADO','PINTURA','MECANICA','PLANCHADO, PINTURA Y MECANICA','REPUESTOS','TERCEROS'];
 const IGV = 0.18;
 // cliente por defecto de toda orden de trabajo (Gildemeister): se pone cuando el campo está vacío
-const OT_CLIENTE = {doc:'20503258901', nombre:'MAQUINARIA NACIONAL S.A.', tel:'016127777'};
+const OT_CLIENTE = {doc:'20503258901', nombre:'MAQUINARIA NACIONAL S.A.', tel:'016127777', dir:'AV. CRISTOBAL DE PERALTA NORTE 968'};
 const otNum = v => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(n) ? n : 0; };
 const otLinea = l => { const sub = otNum(l.cantidad) * otNum(l.precio) * (1 - otNum(l.dscto) / 100); return {sub, igv:sub * IGV, tot:sub * (1 + IGV), dsc:otNum(l.cantidad) * otNum(l.precio) * otNum(l.dscto) / 100}; };
 const s2 = v => (Math.round(v * 100) / 100).toLocaleString('es-PE', {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -1315,7 +1398,7 @@ function otEditor() {
   const dl = (id, arr) => '<datalist id="' + id + '">' + [...new Set(arr)].filter(Boolean).sort().map(v => '<option value="' + esc(v) + '">').join('') + '</datalist>';
   const tit = [g.marca, g.modelo, g.color].filter(Boolean).join(' ');
   let h = '<div class="othead"><div class="otid"><b class="pl">' + esc(g.placa || 'PLACA') + '</b><span class="rec">' + esc(g.recepcionista || '') + '</span><span class="veh">' + esc(tit) + '</span></div>' +
-    '<div class="fx"><button class="btn" type="button" id="otVolver">← Órdenes</button>' + (ro ? '' : '<button class="btn p" type="button" id="otGuardar">Guardar</button>') + '</div></div>' +
+    '<div class="fx"><button class="btn" type="button" id="otVolver">← Órdenes</button>' + (T.id ? '<button class="btn" type="button" id="otPrint" title="Hoja para el taller, sin montos">🖨 Imprimir</button>' : '') + (ro ? '' : '<button class="btn p" type="button" id="otGuardar">Guardar</button>') + '</div></div>' +
     '<div class="otnum"><span>Serie <b>' + esc(g.serie || '—') + '</b></span><span>N° orden <b>' + esc(g.ot || (S.otSig ? 'se genera al guardar (' + S.otSig + ')' : 'por asignar')) + '</b></span><span>Fecha <b>' + esc(fmt(g.fecha) || '—') + '</b></span><span>Tipo <b>' + esc(g.tipo || '—') + '</b></span>' +
     '<span class="pill" style="background:' + (ro ? 'var(--mute)' : 'var(--verde)') + '">' + esc(g.estado) + '</span></div>' +
     '<div class="segm vtab" role="tablist" aria-label="Partes de la orden">' + [['gen','Datos generales'], ['mo','Mano de obra'], ['per','Personal asignado']].map(([k, t]) =>
@@ -1477,6 +1560,7 @@ $('#v-ot').addEventListener('click', ev => {
   if (t.closest('#otCfgX')) { S.otCfgOpen = false; otCfgPanel(); return; }
   const ab = t.closest('[data-otabrir]'); if (ab) { otAbrir(ab.dataset.otabrir); return; }
   if (!S.ot) return;
+  if (t.closest('#otPrint')) { otPDF(); return; }
   if (t.closest('#otVolver')) { if (S.ot.dirty && !confirm('Hay cambios sin guardar. ¿Salir igual?')) return; S.ot = null; otView(); return; }
   if (t.closest('#otGuardar')) return otGuardar();
   if (t.closest('#otBusca')) return otBuscarAuto();

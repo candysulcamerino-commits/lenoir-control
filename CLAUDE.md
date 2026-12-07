@@ -40,6 +40,8 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 - Tablas `ot_ordenes` y `ot_mano_obra` (solo es_asesor). Se guarda con `guardar_ot(jsonb)`: crea/actualiza la orden en `ordenes` (marca ultimo_uid, el Excel no la pisa), pasa planchador/horas (01) y pintor/paños (02) a trabajos, y escribe las líneas en `erp_detalle` con origen 'APP'.
 - N° de orden automático: tabla `ot_correlativo` (serie → siguiente). Se configura con `ot_config_correlativo(serie, n)` (es_admin, botón «⚙ N° de orden»). `guardar_ot` toma el número con `ot_tomar_numero` si la orden no tiene OT (salta números que ya existen en `ordenes`). Una OT provisional (6xxx del Excel) no cuenta: al guardar se reemplaza por el número real y la provisional queda en `ot_anterior`.
 
+- Botón «🖨 Imprimir» (orden guardada): hoja para el taller sin montos, formato del ERP mejorado (`otPDF`/`otPDFdoc`): N° en recuadro, cliente/vehículo, trabajo a realizar, mano de obra (código con color) y trabajadores. 1 hoja si se puede, máximo 2 (achica la letra). Abre la ventana de imprimir (`imprimirPDF`); en celular abre el PDF en otra pestaña.
+
 ## Pendiente
 - Etapa 7 (Administración) y Etapa 8 (avisos con la app cerrada).
 - Decidir espacio de fotos (1 GB gratis en Supabase).
