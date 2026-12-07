@@ -28,7 +28,8 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 
 ## APIs externas
 - Tokens solo como secretos en Supabase → Edge Functions → Secrets. Nunca en el código.
-- Edge Function `consulta-placa`: Orden de trabajo → Buscar auto. Usa SUNARP vía ApisTED (secreto `APISTED_TOKEN`, 60 créditos por consulta). Cachea 30 días en `placa_cache` (solo filas con fuente 'APISTED').
+- Edge Function `consulta-placa`: Orden de trabajo → Buscar auto. Usa SUNARP vía ApisTED (secreto `APISTED_TOKEN`, 60 créditos por consulta). Guarda cada consulta para siempre en `placa_cache` (solo filas con fuente 'APISTED'). Antes de pagar, la app usa `vehiculo_guardado(placa)`, que lee el registro de autos `vehiculos` y la consulta guardada.
+- Registro de autos `vehiculos` (placa_n, marca, modelo, color, VIN, motor, años; fuente ERP/SUNARP/ORDEN). Se cargó una vez con el reporte R_Autocar del ERP (2022–2026, ~10.4 mil placas, sin color/motor/año) vía `vehiculos_cargar_erp(jsonb)` (solo agrega). `guardar_ot` registra/actualiza el auto con `vehiculo_registrar`. En la orden, al escribir una placa de 6 caracteres (Enter o salir del campo) se busca sola: registro gratis primero; si faltan motor/año el botón dice «Usar SUNARP» (pagado); si no está, consulta SUNARP sola.
 - Edge Function `consulta-dni`: Configuración → Listas (nombre del trabajador por DNI). Usa RENIEC vía ApisTED (mismo `APISTED_TOKEN`, 1 crédito). No guarda nada.
 
 ## Módulo Orden de trabajo

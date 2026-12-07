@@ -1278,6 +1278,7 @@ async function otAbrir(id) {
     }
   }
   if (S.view !== 'ot') location.hash = '#ot'; else otEditor();
+  otRellenarGuardado();
 }
 function otTarifa(cod) {
   const tipo = cod === '01' ? 'PLANCHADO' : cod === '02' ? 'PINTURA' : ''; if (!tipo) return '';
@@ -1309,7 +1310,7 @@ function otEditor() {
     h += '<form class="otgen" id="otGen" autocomplete="off">' +
       '<div class="card"><h3>Orden</h3><div class="f2">' + F('Serie', 'serie', 'text', ' list="lOtSerie"') + '<label>N° orden de trabajo<input name="ot" value="' + esc(g.ot || '') + '" readonly class="ro" placeholder="Se genera al guardar' + (S.otSig ? ' (' + esc(S.otSig) + ')' : '') + '"></label>' + F('Fecha', 'fecha', 'date') +
         F('Tipo', 'tipo', 'select', opts(OT_TIPOS, g.tipo)) + F('N° PC / Proforma', 'pc', 'text') + '</div></div>' +
-      '<div class="card"><h3>Vehículo</h3><div class="f2"><label>Placa<span class="inb"><input name="placa" value="' + esc(g.placa) + '" placeholder="ABC-123" style="text-transform:uppercase"' + (ro ? ' disabled' : '') + '>' + (ro ? '' : '<button class="btn s" type="button" id="otBusca" title="Busca en la app y en SUNARP">Buscar auto</button>') + '</span></label>' +
+      '<div class="card"><h3>Vehículo</h3><div class="f2"><label>Placa<span class="inb"><input name="placa" value="' + esc(g.placa) + '" placeholder="ABC-123" style="text-transform:uppercase"' + (ro ? ' disabled' : '') + '>' + (ro ? '' : '<button class="btn s" type="button" id="otBusca" title="Busca en el registro de autos y, si no está, en SUNARP">' + otBtnTxt() + '</button>') + '</span></label>' +
         F('Marca', 'marca', 'text', ' list="lOtMarca"') + F('Modelo', 'modelo', 'text', ' list="lOtModelo"') + F('Color', 'color', 'text') + F('Serie (VIN)', 'vin', 'text') + F('N° motor', 'motor', 'text') +
         F('Año fabricación', 'anio_fab', 'number') + F('Año modelo', 'anio_mod', 'number') + F('Kilometraje', 'km', 'number') + F('Horómetro', 'horometro', 'number', ' step="0.01"') + '</div></div>' +
       '<div class="card"><h3>Cliente</h3><div class="f2">' + F('RUC / DNI', 'cliente_doc', 'text', ' inputmode="numeric"') + F('Razón social / nombre', 'cliente_nombre', 'text', '', 1) + F('Teléfono', 'telefono', 'tel') + F('Celular', 'celular', 'tel') +
@@ -1392,21 +1393,44 @@ function otAplicarSunarp(d, pn) {
   if (v(d.vin || d.serie)) g.vin = v(d.vin || d.serie); if (d.anio_modelo) { g.anio_mod = d.anio_modelo; g.anio_fab = d.anio_modelo; }  // año de fabricación = año de modelo
   pon('cliente_nombre', d.propietarios);
   if (pn.length === 6) g.placa = pn.slice(0, 3) + '-' + pn.slice(3);
-  T.sunarp = {anterior:d.placa_anterior && d.placa_anterior !== 'NINGUNA' ? d.placa_anterior : '', estado:d.estado || '', anot:d.anotaciones || '', robo:d.alerta_robo || '', sede:d.sede_registral || '', cache:!!d.desde_cache, fecha:d.fecha_consulta || ''};
+  if (d.estado || d.fecha_consulta) T.sunarp = {anterior:d.placa_anterior && d.placa_anterior !== 'NINGUNA' ? d.placa_anterior : '', estado:d.estado || '', anot:d.anotaciones || '', robo:d.alerta_robo || '', sede:d.sede_registral || '', cache:!!d.desde_cache, fecha:d.fecha_consulta || ''};
   T.dirty = true; otEditor(); return true;
 }
+const otGuardado = async pn => pn.length >= 5 ? await q(sb.rpc('vehiculo_guardado', {p_placa:pn})).catch(() => null) : null;
+async function otRellenarGuardado() {
+  const T = S.ot; if (!T || String(T.gen.vin || '').trim()) return;
+  const pn = norm(T.gen.placa), d = await otGuardado(pn); if (!d || S.ot !== T || norm(T.gen.placa) !== pn) return;
+  if ($('#otGen')) otLeerGen();
+  const g = T.gen, v = x => x && x !== 'NINGUNA' ? String(x).trim() : '', pon = (k, x) => { if (v(x) && !String(g[k] ?? '').trim()) g[k] = v(x); };
+  ['marca','modelo','color','motor'].forEach(k => pon(k, d[k])); pon('vin', d.vin || d.serie); pon('anio_mod', d.anio_modelo); pon('anio_fab', d.anio_modelo);
+  if (d.estado) T.sunarp = {anterior:v(d.placa_anterior), estado:d.estado || '', anot:d.anotaciones || '', robo:d.alerta_robo || '', sede:d.sede_registral || '', cache:true, fecha:d.fecha_consulta || ''};
+  T.vehPlaca = pn; T.regSolo = !String(g.motor || '').trim() || !String(g.anio_mod || '').trim() ? pn : null;
+  otEditor(); toast('Datos del vehículo que ya estaban guardados (sin costo).');
+}
+// texto del botón: si el auto vino del registro sin motor/año, el botón ofrece completar con SUNARP
+const otBtnTxt = () => S.ot && S.ot.regSolo && S.ot.regSolo === norm(S.ot.gen.placa) ? 'Usar SUNARP' : 'Buscar auto';
 async function otBuscarAuto() {
   otLeerGen(); const pn = norm(S.ot.gen.placa); if (pn.length < 5) return toast('Escribe la placa primero.');
   if (S.otBuscando === pn) return toast('Ya se está consultando esa placa…');
   const g = S.ot.gen;
   // placa distinta a la del vehículo cargado: se borran los datos del auto anterior
-  if (S.ot.vehPlaca && pn !== S.ot.vehPlaca) { ['marca','modelo','color','vin','motor','anio_fab','anio_mod','horometro'].forEach(k => g[k] = ''); g.km = 5000; S.ot.sunarp = null; S.ot.vehPlaca = pn; otEditor(); }
+  if (S.ot.vehPlaca && pn !== S.ot.vehPlaca) { ['marca','modelo','color','vin','motor','anio_fab','anio_mod','horometro'].forEach(k => g[k] = ''); g.km = 5000; S.ot.sunarp = null; S.ot.regSolo = null; S.ot.vehPlaca = pn; otEditor(); }
   S.ot.vehPlaca = pn;
   // 1) lo que ya sabemos del carro en la app (su última orden): sede, seguro, asesor
   const L = [...S.ord.values()].filter(o => norm(o.placa) === pn).sort((a, b) => String(b.fIngreso || b.createdAt || '').localeCompare(String(a.fIngreso || a.createdAt || '')));
   if (L[0]) { const o = L[0]; ['marca','modelo','color','sede'].forEach(k => { if (!g[k] && o[k]) g[k] = o[k]; }); if (!g.seguro && o.cia) g.seguro = o.cia; if (!g.asesor_gm && o.asesorAgp) g.asesor_gm = o.asesorAgp; g.placa = o.placa; otEditor(); }
   // 2) SUNARP (ApisTED) por la función segura de Supabase; la primera vez puede tardar ~20 s
-  S.otBuscando = pn; const b = $('#otBusca'); if (b) { b.disabled = true; b.textContent = 'Consultando SUNARP…'; }
+  S.otBuscando = pn; const b = $('#otBusca'); if (b) { b.disabled = true; b.textContent = 'Buscando…'; }
+  const forzar = S.ot.regSolo === pn;  // ya se cargó del registro y la persona pidió completar con SUNARP
+  const gu = forzar ? null : await otGuardado(pn);
+  if (gu && String(gu.vin || gu.serie || gu.marca || '').trim()) {
+    otAplicarSunarp(gu, pn);
+    const falta = !String(gu.motor || '').trim() || !gu.anio_modelo;
+    if (S.ot && norm(S.ot.gen.placa) === pn) { S.ot.regSolo = falta ? pn : null; }
+    S.otBuscando = null; const b3 = $('#otBusca'); if (b3) { b3.disabled = false; b3.textContent = otBtnTxt(); }
+    return toast('Auto ya registrado: datos cargados sin costo' + (falta ? '. Faltan motor/año: escríbelos o toca «Usar SUNARP» (consulta pagada).' : '.'));
+  }
+  if (b) b.textContent = 'Consultando SUNARP…';
   toast('Consultando SUNARP… puede tardar hasta 30 segundos.');
   let msg = '';
   try {
@@ -1420,7 +1444,7 @@ async function otBuscarAuto() {
                : 'Llegaron los datos de SUNARP de ' + pn + ', pero esa orden ya no está abierta. Ábrela y toca «Buscar auto» otra vez (sin costo).';
     }
   } catch (e) { msg = 'No se pudo consultar SUNARP: ' + (e.message || e); }
-  finally { S.otBuscando = null; const b2 = $('#otBusca'); if (b2) { b2.disabled = false; b2.textContent = 'Buscar auto'; } }
+  finally { S.otBuscando = null; if (S.ot && S.ot.regSolo === pn) S.ot.regSolo = null; const b2 = $('#otBusca'); if (b2) { b2.disabled = false; b2.textContent = otBtnTxt(); } }
   toast(msg || 'Sin datos nuevos.');
 }
 $('#v-ot').addEventListener('click', ev => {
@@ -1452,7 +1476,10 @@ $('#v-ot').addEventListener('input', ev => {
     const tt = $('.ottot'); if (tt) tt.innerHTML = S.ot.tab === 'mo' ? otTotMO() : otTotPer();
   }
 });
-$('#v-ot').addEventListener('change', ev => { if (S.ot && ev.target.closest('#otGen')) { otLeerGen(); otHead(); } });
+$('#v-ot').addEventListener('change', ev => { if (S.ot && ev.target.closest('#otGen')) { otLeerGen(); otHead();
+  // placa nueva y completa (6 caracteres): se buscan los datos del auto solos
+  if (ev.target.name === 'placa' && !ev.target.disabled) { const pn = norm(ev.target.value); if (pn.length === 6 && pn !== S.ot.vehPlaca && S.otBuscando !== pn) otBuscarAuto(); } } });
+$('#v-ot').addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.name === 'placa' && ev.target.closest('#otGen')) { ev.preventDefault(); ev.target.blur(); } });
 
 /* ---------- avisos: parpadean siempre; suenan solo si la persona activó 🔔 ---------- */
 // qué avisos recibe cada rol: atr atrasados · hoy salen hoy · llego llegó un carro · rep llegó un repuesto · fecha cambio de fecha · cc pasa a control de calidad
