@@ -1214,19 +1214,40 @@ async function otView() {
   if (S.ot) return otEditor();
   $('#otSub').textContent = 'Abre la orden aquí: aparece sola en Carros en taller y a cada trabajador le sale en Mis trabajos.';
   $('#otBox').innerHTML = '<div class="card motivo">Cargando órdenes…</div>';
-  S.otCargando = true; const L = await soft(q(sb.from('ot_ordenes').select('orden_id,serie,fecha,tipo,marca,recepcionista,estado,cliente_nombre,updated_at').order('updated_at', {ascending:false}).limit(200)));
+  S.otCargando = true; const L = await soft(q(sb.from('ot_ordenes').select('orden_id,serie,fecha,tipo,marca,recepcionista,estado,cliente_nombre,creado_por,created_at,updated_at').order('updated_at', {ascending:false}).limit(200)));
   S.otLista = L; S.otCargando = false; otLista();
 }
+const OT_FIL = [['todas','Todas'], ['hoy','Hoy'], ['semana','Esta semana'], ['abiertas','Abiertas'], ['cerradas','Cerradas'], ['mias','Mías']];
 function otLista() {
-  const qn = norm($('#otQ') ? $('#otQ').value : '');
-  const L = (S.otLista || []).map(r => Object.assign({}, r, {o:S.ord.get(r.orden_id) || {placa:String(r.orden_id).split('-')[0].replace(/^([A-Z0-9]{3})([A-Z0-9]{3})$/, '$1-$2'), ot:/-\d+$/.test(r.orden_id) ? r.orden_id.split('-').pop() : '', marca:r.marca}})).filter(r => !qn || norm(r.o.placa).includes(qn) || norm(r.o.ot).includes(qn) || norm(r.cliente_nombre).includes(qn));
-  $('#otBox').innerHTML = '<div class="filters"><input type="search" id="otQ" placeholder="Buscar placa, OT o cliente" value="' + esc($('#otQ') ? $('#otQ').value : '') + '"></div>' +
-    (L.length ? '<div class="otlist">' + L.map(r => '<button type="button" class="otc" data-otabrir="' + esc(r.orden_id) + '" style="--k:' + (r.estado === 'CERRADA' ? 'var(--mute)' : 'var(--cel)') + '">' +
-      '<div class="r"><b class="pl">' + esc(r.o.placa || r.orden_id) + '</b><span class="pill" style="background:' + (r.estado === 'CERRADA' ? 'var(--mute)' : 'var(--verde)') + '">' + esc(r.estado || 'ABIERTA') + '</span></div>' +
-      '<div>' + (r.o.ot ? 'OT ' + esc(r.o.ot) : '<i>OT por asignar</i>') + ' · ' + esc([r.o.marca, r.o.modelo, r.o.color].filter(Boolean).join(' ')) + '</div>' +
-      '<div class="mu">' + esc(r.tipo || '') + (r.recepcionista ? ' · ' + esc(r.recepcionista) : '') + ' · ' + esc(fmt(r.fecha) || '') + '</div>' +
-      (r.cliente_nombre ? '<div class="mu">' + esc(r.cliente_nombre) + '</div>' : '') + '</button>').join('') + '</div>'
-      : '<div class="card motivo" style="text-align:center">' + ((S.otLista || []).length ? 'Ninguna orden coincide.' : 'Todavía no hay órdenes abiertas en la app. Toca «+ Nueva orden».') + '</div>');
+  const qv = $('#otQ') ? $('#otQ').value : '', qn = norm(qv), hoy = hoyS(), fil = S.otFil || 'todas';
+  const lunes = (() => { const d = new Date(hoy + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toISOString().slice(0, 10); })();
+  const yo = norm(String(S.persona || S.myName || '').split(/\s/)[0]);
+  const pasa = {todas:() => true, hoy:r => r.fecha === hoy, semana:r => (r.fecha || '') >= lunes, abiertas:r => r.estado !== 'CERRADA', cerradas:r => r.estado === 'CERRADA',
+    mias:r => r.creado_por === S.me || (yo && norm(r.recepcionista).startsWith(yo))};
+  const enApp = new Set((S.otLista || []).map(r => r.orden_id));
+  const base = (S.otLista || []).map(r => Object.assign({}, r, {o:S.ord.get(r.orden_id) || {placa:String(r.orden_id).split('-')[0].replace(/^([A-Z0-9]{3})([A-Z0-9]{3})$/, '$1-$2'), ot:/-\d+$/.test(r.orden_id) ? r.orden_id.split('-').pop() : '', marca:r.marca}}))
+    .filter(r => !qn || norm(r.o.placa).includes(qn) || norm(r.o.ot).includes(qn) || norm(r.cliente_nombre).includes(qn))
+    .sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  const L = base.filter(pasa[fil] || pasa.todas);
+  // órdenes del taller todavía no abiertas aquí: solo al buscar
+  const X = qn.length >= 3 ? [...S.ord.values()].filter(o => !enApp.has(o._id) && (norm(o.placa).includes(qn) || norm(o.ot).includes(qn)))
+    .sort((a, b) => (norm(b.ot) === qn) - (norm(a.ot) === qn) || String(b.fIngreso || '').localeCompare(String(a.fIngreso || ''))).slice(0, 30) : [];
+  let h = '<div class="filters"><input type="search" id="otQ" placeholder="Buscar placa, N° de orden o cliente" value="' + esc(qv) + '"></div>';
+  if ((S.otLista || []).length) h += '<div class="otfil" role="group" aria-label="Filtrar órdenes">' + OT_FIL.map(([k, t]) => { const n = base.filter(pasa[k]).length;
+    return '<button type="button" class="chipal' + (fil === k ? ' on' : '') + (n ? '' : ' zero') + '" data-otfil="' + k + '" aria-pressed="' + (fil === k) + '">' + t + ' <b>' + n + '</b></button>'; }).join('') + '</div>';
+  if (L.length) h += '<div class="otrows">' + L.map(r => { const o = r.o, cer = r.estado === 'CERRADA';
+    return '<button type="button" class="otr" data-otabrir="' + esc(r.orden_id) + '" style="--k:' + (cer ? 'var(--mute)' : 'var(--cel)') + '">' +
+      '<b class="pl">' + esc(o.placa || r.orden_id) + '</b><span class="n">' + (o.ot ? 'OT ' + esc(o.ot) : '<i>sin N°</i>') + '</span>' +
+      '<span class="m">' + esc([o.marca || r.marca, o.modelo].filter(Boolean).join(' ') || '—') + '</span><span class="rc">' + esc(r.recepcionista || '—') + '</span>' +
+      '<span class="f">' + esc(fmt(r.fecha) || '') + '</span><span class="pill" style="background:' + (cer ? 'var(--mute)' : 'var(--verde)') + '">' + esc(r.estado || 'ABIERTA') + '</span></button>'; }).join('') + '</div>';
+  else if ((S.otLista || []).length && !X.length) h += '<div class="card motivo" style="text-align:center">' + (qn ? 'Ninguna orden de la app coincide con «' + esc(qv) + '».' : 'No hay órdenes en este filtro.') + '</div>';
+  if (X.length) h += '<h3 class="otsep">Órdenes del taller</h3><p class="motivo">Tócala para abrirla aquí con sus datos y su mano de obra.</p><div class="otlist">' +
+      X.map(o => '<button type="button" class="otc" data-otabrir="' + esc(o._id) + '" style="--k:var(--para)"><div class="r"><b class="pl">' + esc(o.placa || o._id) + '</b><span class="pill" style="background:var(--para)">DEL TALLER</span></div>' +
+        '<div>' + (o.ot ? 'OT ' + esc(o.ot) : '<i>OT por asignar</i>') + ' · ' + esc([o.marca, o.modelo, o.color].filter(Boolean).join(' ')) + '</div>' +
+        '<div class="mu">' + esc([o.etapa, o.estado].filter(Boolean).join(' · ')) + (o.fIngreso ? ' · ingresó ' + esc(fmt(o.fIngreso)) : '') + '</div></button>').join('') + '</div>';
+  if (!(S.otLista || []).length && !X.length) h += '<div class="card motivo" style="text-align:center">' + (qn ? (qn.length < 3 ? 'Escribe al menos 3 letras o números.' : 'No se encontró ninguna orden con «' + esc(qv) + '».')
+      : 'Todavía no hay órdenes abiertas en la app. Toca «+ Nueva orden» o busca una placa o N° de orden del taller.') + '</div>';
+  $('#otBox').innerHTML = h;
   const i = $('#otQ'); i.oninput = () => { const p = i.selectionStart; otLista(); const j = $('#otQ'); j.focus(); j.setSelectionRange(p, p); };
 }
 async function otAbrir(id) {
@@ -1247,9 +1268,14 @@ async function otAbrir(id) {
     mon_franq:cab?.mon_franq || '', franquicia:cab?.franquicia ?? '', descuento:cab?.descuento ?? 0, observaciones:cab?.observaciones || o.obs || '', f_cierre:cab?.f_cierre || '', estado:cab?.estado || 'ABIERTA'},
     lin:lin.map(l => ({codigo:l.codigo, descripcion:l.descripcion || '', moneda:l.moneda || 'S', costo_total:l.costo_total ?? 0, cantidad:l.cantidad ?? 0, precio:l.precio ?? 0, dscto:l.dscto ?? 0,
       trabajador:l.trabajador || '', costo_hora:l.costo_hora ?? '', horas:l.horas ?? 0, minutos:l.minutos ?? 0}))};
-  if (!cab && id) { // orden que vino del Excel: arma la mano de obra con su planchador y pintor
-    if (o.horas || o.planchador) S.ot.lin.push(otNueva('01', {cantidad:o.horas || 0, trabajador:o.planchador || ''}));
-    if (o.panos || o.pintor) S.ot.lin.push(otNueva('02', {cantidad:o.panos || 0, trabajador:o.pintor || ''}));
+  if (!cab && id) { // orden que vino del Excel/ERP: mano de obra desde el detalle del ERP (o, si no hay, su planchador y pintor)
+    const E = o.ot ? (await soft(q(sb.rpc('erp_detalle_de', {p_placas:[norm(o.placa)], p_ots:[String(o.ot)]})))).filter(e => String(e.ot) === String(o.ot)).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo)) || a.seq - b.seq) : [];
+    if (E.length) E.forEach(e => S.ot.lin.push(otNueva(e.codigo, {descripcion:e.descripcion || '', cantidad:e.cantidad ?? (e.codigo === '03' || e.codigo === '05' ? 1 : 0),
+      trabajador:e.codigo === '01' ? o.planchador || '' : e.codigo === '02' ? o.pintor || '' : ''})));
+    else {
+      if (o.horas || o.planchador) S.ot.lin.push(otNueva('01', {cantidad:o.horas || 0, trabajador:o.planchador || ''}));
+      if (o.panos || o.pintor) S.ot.lin.push(otNueva('02', {cantidad:o.panos || 0, trabajador:o.pintor || ''}));
+    }
   }
   if (S.view !== 'ot') location.hash = '#ot'; else otEditor();
 }
@@ -1401,6 +1427,7 @@ $('#v-ot').addEventListener('click', ev => {
   const t = ev.target;
   if (t.closest('#otNueva')) { S.ot = null; otAbrir(null); return; }
   if (t.closest('#otCfgBtn')) { S.otCfgOpen = !S.otCfgOpen; otCfgPanel(); return; }
+  const fl = t.closest('[data-otfil]'); if (fl) { S.otFil = fl.dataset.otfil; otLista(); return; }
   if (t.closest('#otCfgX')) { S.otCfgOpen = false; otCfgPanel(); return; }
   const ab = t.closest('[data-otabrir]'); if (ab) { otAbrir(ab.dataset.otabrir); return; }
   if (!S.ot) return;
