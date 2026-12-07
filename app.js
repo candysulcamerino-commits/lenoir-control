@@ -155,7 +155,7 @@ function fillFilters() {
 const sortVal = (x, k) => k === 'dias' ? x.e.dias : k === 'prio' ? x.e.prio : x.o[k];
 function cmp(a, b, k, dir) { const A = sortVal(a, k), B = sortVal(b, k); const na = A == null || A === '', nb = B == null || B === '';
   if (na || nb) return na === nb ? 0 : na ? 1 : -1; return (typeof A === 'number' && typeof B === 'number' ? A - B : String(A).localeCompare(String(B), 'es', {numeric:true})) * dir; }
-const TB_COLS = () => [['placa','PLACA'],['ot','OT'],['etapa','ETAPA Y ESTADO']].concat($('#fCols').checked ? [['sede','SEDE'],['cia','ASEGURADORA'],['planchador','PLANCHADOR'],['pintor','PINTOR']] : [], [['fGilde','ENTREGA'],['dias','DÍAS'],['prio','ALERTA']]);
+const TB_COLS = () => [['placa','PLACA'],['ot','OT'],['fIngreso','INGRESO'],['etapa','ETAPA Y ESTADO']].concat($('#fCols').checked ? [['sede','SEDE'],['cia','ASEGURADORA'],['planchador','PLANCHADOR'],['pintor','PINTOR']] : [], [['fGilde','ENTREGA'],['dias','DÍAS'],['prio','ALERTA']]);
 function tbHead() {
   $('#tbHead').innerHTML = '<tr><th class="bar"></th>' + TB_COLS().map(([k, t]) => { const on = S.sort && S.sort.k === k;
     return '<th data-s="' + k + '" tabindex="0" aria-sort="' + (on ? (S.sort.d > 0 ? 'ascending' : 'descending') : 'none') + '">' + t + (on ? '<span class="ar">' + (S.sort.d > 0 ? '▲' : '▼') + '</span>' : '') + '</th>'; }).join('') + '</tr>';
@@ -165,6 +165,7 @@ function tbRow(o, e, g) {
   return '<tr class="row" data-id="' + esc(o._id) + '"><td class="bar" style="background:' + NIV[e.nivel].c + '"></td>' +
     '<td class="c-pl"><b>' + esc(o.placa) + '</b>' + (g && g.n > 1 ? '<span class="tag">' + g.n + ' OT</span>' : '') + '<div class="sm">' + esc(mo || '—') + '</div></td>' +
     '<td class="c-ot nw">' + (g && g.n > 1 ? g.ots : otTxt(o)) + '</td>' +
+    '<td class="nw c-fi">' + (fmt(g ? g.fi : o.fIngreso) || '<span class="motivo">—</span>') + '</td>' +
     '<td class="c-et"><span>' + esc(g ? g.et : (o.etapa || '—')) + '</span><div class="sm">' + estHTML(o.estado) + '</div></td>' +
     (x ? '<td class="c-x">' + esc(o.sede) + '</td><td class="c-x">' + esc(o.cia) + '</td><td class="c-x">' + esc(g ? g.pl : o.planchador) + '</td><td class="c-x">' + esc(g ? g.pt : o.pintor) + '</td>' : '') +
     '<td class="nw c-fg">' + (fmt(o.fGilde) || '<span class="motivo">sin fecha</span>') + '</td><td class="n c-di">' + diasTxt(e) + '</td>' +
@@ -194,14 +195,14 @@ function tablero() {
   const f = {s:$('#fSede').value, c:$('#fCia').value, et:$('#fEtapa').value, es:$('#fEstado').value, al:fa, d1:$('#fD1').value, d2:$('#fD2').value, ent:$('#fEnt').checked, grp:$('#fGrp').checked};
   const L = all.filter(({o, e}) => (f.ent || e.nivel !== 'entregado') && (!qn || norm(o.placa).includes(qn) || norm(o.ot).includes(qn) || (o.modelo || '').toUpperCase().includes(qs)) && (!f.s || o.sede === f.s) && (!f.c || o.cia === f.c) && (!f.et || o.etapa === f.et) && (!f.es || o.estado === f.es) && (!f.al || e.nivel === f.al) && (!f.d1 || (o.fGilde && o.fGilde >= f.d1)) && (!f.d2 || (o.fGilde && o.fGilde <= f.d2)));
   if (S.sort) L.sort((a, b) => cmp(a, b, S.sort.k, S.sort.d) || b.e.prio - a.e.prio);
-  else L.sort((a, b) => b.e.prio - a.e.prio || String(a.o.fGilde || '9').localeCompare(String(b.o.fGilde || '9')));
+  else L.sort((a, b) => String(a.o.fIngreso || '9').localeCompare(String(b.o.fIngreso || '9')) || b.e.prio - a.e.prio);  // del que entró primero al más nuevo
   S.tbList = L;
   const MAX = 300; let html, n;
   if (f.grp) {
     const G = new Map(); L.forEach(x => { const k = norm(x.o.placa); if (!G.has(k)) G.set(k, []); G.get(k).push(x); });
     const u = (arr, k) => [...new Set(arr.map(x => x.o[k]).filter(Boolean))].join(', ');
     const gs = [...G.values()]; n = gs.length;
-    html = gs.slice(0, MAX).map(arr => { const x = arr[0]; return tbRow(x.o, x.e, {n:arr.length, ots:arr.map(y => otTxt(y.o)).join('<br>'), pl:u(arr, 'planchador'), pt:u(arr, 'pintor'), et:u(arr, 'etapa')}); }).join('');
+    html = gs.slice(0, MAX).map(arr => { const x = arr[0]; return tbRow(x.o, x.e, {n:arr.length, ots:arr.map(y => otTxt(y.o)).join('<br>'), pl:u(arr, 'planchador'), pt:u(arr, 'pintor'), et:u(arr, 'etapa'), fi:arr.map(y => y.o.fIngreso).filter(Boolean).sort()[0] || ''}); }).join('');
     $('#tbSub').textContent = n + ' carros (' + L.length + ' OT) · en vivo · hoy ' + fmt(hoy);
   } else {
     n = L.length; html = L.slice(0, MAX).map(({o, e}) => tbRow(o, e)).join('');
@@ -287,10 +288,10 @@ function rondaAgrupar(L, dia) {
     const ult = f => fmt(xs.map(x => f(x.o)).filter(Boolean).sort().pop() || '');
     const es = estEntrega(xs.map(x => x.o), dia);
     rows.push([o.placa, '', o.modelo || '', o.color || '', uno(x => x.sede), uno(x => x.asesorAgp), uno(x => x.planchador), suma(x => x.horas), uno(x => x.pintor), suma(x => x.panos),
-      ult(x => x.fTerm), ult(x => x.fGilde), (porAbrir(xs.map(x => x.o)) ? 'FALTA ABRIR OT' : uno(x => x.etapa)), sitEntrega(o, w.e, dia), NIV[w.e.nivel].t, es ? fmt(es.f) : '', es && es.tarde ? 1 : 0, porAbrir(xs.map(x => x.o)) ? 1 : 0]);
+      ult(x => x.fTerm), ult(x => x.fGilde), (porAbrir(xs.map(x => x.o)) ? 'FALTA ABRIR OT' : uno(x => x.etapa)), sitEntrega(o, w.e, dia), NIV[w.e.nivel].t, es ? fmt(es.f) : '', es && es.tarde ? 1 : 0, porAbrir(xs.map(x => x.o)) ? 1 : 0, xs.map(x => x.o.fIngreso).filter(Boolean).sort()[0] || '']);
     niv.push(w.e.nivel); ids.push(o._id);
   });
-  const ix = rows.map((r, i) => i).sort((a, b) => rSec(rows[a]) - rSec(rows[b]) || a - b);
+  const ix = rows.map((r, i) => i).sort((a, b) => rSec(rows[a]) - rSec(rows[b]) || String(rows[a][18] || '9').localeCompare(String(rows[b][18] || '9')) || a - b);  // en cada sección, del que entró primero
   return {rows:ix.map(i => rows[i]), niv:ix.map(i => niv[i]), ids:ix.map(i => ids[i])};
 }
 function rRow(r, niv, id) { // r = fila de 15 columnas, igual que el PDF
@@ -300,6 +301,7 @@ function rRow(r, niv, id) { // r = fila de 15 columnas, igual que el PDF
     '<td class="c-x">' + esc(r[4]) + '<div class="sm">' + esc(r[5]) + '</div></td>' +
     '<td class="c-x">' + (r[6] ? esc(r[6]) + ' · ' + esc(r[7]) + ' h' : '<span class="motivo">—</span>') + '<div class="sm">' + (r[8] ? esc(r[8]) + ' · ' + esc(r[9]) + ' paños' : '') + '</div></td>' +
     '<td class="c-et"><span>' + esc(r[12]) + '</span>' + (r[17] && id ? '<div style="margin-top:6px">' + abrirOtBtn(id, r[0]) + '</div>' : '<div class="sm r-pp">' + esc([r[6], r[8]].filter(Boolean).join(' / ')) + '</div>') + '</td>' +
+    '<td class="nw c-fi">' + (r[18] ? esc(fmt(r[18])) : '<span class="motivo">—</span>') + '</td>' +
     '<td class="c-x nw">' + esc(r[10]) + '</td><td class="nw c-fg">' + (esc(r[11]) || '<span class="motivo">sin fecha</span>') + '</td>' +
     '<td class="nw c-fg"' + (r[16] ? ' style="color:var(--rojo);font-weight:700" title="Según lo que suele tardar, no llega a la F. Gilde"' : '') + '>' + (r[15] ? esc(r[15]) : '<span class="motivo">—</span>') + '</td>' +
     '<td class="c-al"><span class="pill" style="background:' + (SIT_COL[sit] || ESTC[sit] || '#555') + '">' + esc(sit) + '</span></td></tr>';
@@ -321,8 +323,8 @@ function ronda() {
   const nf = (sd ? 1 : 0) + (ff ? 1 : 0); $('#rCnt').textContent = nf; $('#rCnt').classList.toggle('hide', !nf);
   $('#rSub').textContent = R ? 'Ronda guardada del ' + fmt(R.dia) : 'Ronda del ' + fmt($('#rDia').value || hoyS()) + ' · se arma sola con los datos de la app.';
   let sec = -1;
-  $('#rBody').innerHTML = rows.length ? rows.map((r, i) => { const k = rSec(r), cab = k !== sec ? (sec = k, '<tr class="rsec" style="--k:' + RSEC[k][1] + '"><td colspan="9"><b>' + RSEC[k][0] + '</b><span>' + rows.filter(x => rSec(x) === k).length + '</span></td></tr>') : '';
-    return cab + rRow(r, niv[i], ids[i]); }).join('') : '<tr><td colspan="9"><div class="empty">No hay vehículos para esta ronda.</div></td></tr>';
+  $('#rBody').innerHTML = rows.length ? rows.map((r, i) => { const k = rSec(r), cab = k !== sec ? (sec = k, '<tr class="rsec" style="--k:' + RSEC[k][1] + '"><td colspan="10"><b>' + RSEC[k][0] + '</b><span>' + rows.filter(x => rSec(x) === k).length + '</span></td></tr>') : '';
+    return cab + rRow(r, niv[i], ids[i]); }).join('') : '<tr><td colspan="10"><div class="empty">No hay vehículos para esta ronda.</div></td></tr>';
 }
 
 /* ---------- llegadas y salidas ---------- */
@@ -609,17 +611,17 @@ async function rondaPDF() {
   const R = S.rondaVer || rondaData(), dia = R.dia; if (!R.rows.length) return toast('No hay vehículos para la ronda.');
   if (!window.jspdf) return toast('No se pudo cargar el generador de PDF. Revisa tu conexión.');
   const doc = new window.jspdf.jsPDF({orientation:'landscape', unit:'mm', format:'a4'});
-  const ix = R.rows.map((r, i) => i).sort((a, b) => rSec(R.rows[a]) - rSec(R.rows[b]) || a - b), body = [], nvs = [], tds = [];
+  const ix = R.rows.map((r, i) => i).sort((a, b) => rSec(R.rows[a]) - rSec(R.rows[b]) || String(R.rows[a][18] || '9').localeCompare(String(R.rows[b][18] || '9')) || a - b), body = [], nvs = [], tds = [];
   ix.forEach((i, n) => { const k = rSec(R.rows[i]);
-    if (!n || rSec(R.rows[ix[n - 1]]) !== k) { body.push([{content:RSEC[k][0] + '  (' + ix.filter(j => rSec(R.rows[j]) === k).length + ')', colSpan:15, styles:{fillColor:RSEC[k][2], textColor:[255,255,255], fontStyle:'bold', fontSize:9}}]); nvs.push(null); }
-    const r = R.rows[i]; body.push(r.slice(0, 15).filter((x, c) => c !== 1).concat([r[15] || ''])); nvs.push(R.niv[i]); tds[body.length - 1] = !!r[16]; });
+    if (!n || rSec(R.rows[ix[n - 1]]) !== k) { body.push([{content:RSEC[k][0] + '  (' + ix.filter(j => rSec(R.rows[j]) === k).length + ')', colSpan:16, styles:{fillColor:RSEC[k][2], textColor:[255,255,255], fontStyle:'bold', fontSize:9}}]); nvs.push(null); }
+    const r = R.rows[i], f = r.slice(0, 15).filter((x, c) => c !== 1); f.splice(1, 0, r[18] ? fmt(r[18]) : ''); body.push(f.concat([r[15] || ''])); nvs.push(R.niv[i]); tds[body.length - 1] = !!r[16]; });
   pdfHead(doc, 297, 'RONDA DIARIA', 'Ronda del ' + fmt(dia) + ' · ' + R.rows.length + ' vehículos · generada ' + fmtTs(R.ts || new Date().toISOString()));
-  doc.autoTable({startY:25, head:[['PLACA','MODELO','COLOR','SEDE','ASESOR AGP','PLANCH','HORAS','PINTOR','PAÑOS','F. SALIDA','F. GILDE','ETAPA/AREA','ESTADO GENERAL','ALERTA','SUGERIDA']], body,
+  doc.autoTable({startY:25, head:[['PLACA','INGRESO','MODELO','COLOR','SEDE','ASESOR AGP','PLANCH','HORAS','PINTOR','PAÑOS','F. SALIDA','F. GILDE','ETAPA/AREA','ESTADO GENERAL','ALERTA','SUGERIDA']], body,
     styles:{fontSize:7.2, cellPadding:1.3}, headStyles:{fillColor:[0,0,0], textColor:[255,255,255]}, alternateRowStyles:{fillColor:[240,248,252]}, margin:{left:6, right:6},
     didParseCell:d => { if (d.section !== 'body' || nvs[d.row.index] === null) return; const nv = nvs[d.row.index] || 'revisar';
-      if (d.column.index === 12) { const c = SITC[d.cell.raw]; if (c) { d.cell.styles.fillColor = c; d.cell.styles.textColor = [255,255,255]; d.cell.styles.fontStyle = 'bold'; } }
-      if (d.column.index === 14 && tds[d.row.index]) { d.cell.styles.textColor = [204,0,0]; d.cell.styles.fontStyle = 'bold'; }
-      if (d.column.index === 13) { d.cell.styles.fillColor = NIVRGB[nv]; d.cell.styles.textColor = nv === 'amarilla' ? [0,0,0] : [255,255,255]; d.cell.styles.fontStyle = 'bold'; }
+      if (d.column.index === 13) { const c = SITC[d.cell.raw]; if (c) { d.cell.styles.fillColor = c; d.cell.styles.textColor = [255,255,255]; d.cell.styles.fontStyle = 'bold'; } }
+      if (d.column.index === 15 && tds[d.row.index]) { d.cell.styles.textColor = [204,0,0]; d.cell.styles.fontStyle = 'bold'; }
+      if (d.column.index === 14) { d.cell.styles.fillColor = NIVRGB[nv]; d.cell.styles.textColor = nv === 'amarilla' ? [0,0,0] : [255,255,255]; d.cell.styles.fontStyle = 'bold'; }
       if (d.column.index === 0 && nv === 'roja') { d.cell.styles.textColor = [204,0,0]; d.cell.styles.fontStyle = 'bold'; } }});
   const y = doc.lastAutoTable.finalY + 5; doc.setFontSize(7); doc.setTextColor(80); doc.text('F. SALIDA = fin de trabajos (F. PROM TRAB TERM) · F. GILDE = fecha de entrega (F. PROM SALIDA) · SUGERIDA = cuándo suele salir un carro con esas horas y paños, según su etapa. Alerta calculada por el sistema.', 6, Math.min(y, 205));
   imprimirPDF(doc, 'Ronda_Lenoir_' + dia + '.pdf');
@@ -1628,7 +1630,11 @@ function otSugHTML() {
   const pn = norm(T.gen.placa), otras = [...S.ord.values()].filter(o => norm(o.placa) === pn && o._id !== T.id && !CERR.includes(o.estado));
   const yo = Object.assign({}, S.ord.get(T.id) || {}, {horas:h, panos:p, fIngreso:(S.ord.get(T.id) || {}).fIngreso || T.gen.fecha || hoyS(), fGilde:(T.gen.f_est_entrega || '').slice(0, 10)});
   const e = estEntrega([yo, ...otras]); if (!e) return '<div class="motivo otsug">Pon las horas (01) y paños (02) en Mano de obra para sugerir la fecha de entrega.</div>';
-  return '<div class="motivo otsug"' + (e.tarde ? ' style="color:var(--rojo)"' : '') + '>Entrega sugerida: <b>' + fmt(e.f) + '</b> · un trabajo de ' + nfmt(e.t) + ' (horas + paños × 2) suele tardar ' + e.dias + ' días' + (e.re ? '; recalculada desde hoy según su etapa' : '') + (e.tarde ? '. <b>La F. Gilde es más corta de lo que suele tardar.</b>' : '.') + ' <button type="button" class="btn s" data-otsug="' + e.f + '">Usar esta fecha</button></div>';
+  // de dónde salen las horas y paños: esta orden y, si el carro tiene otras OT abiertas, también esas (el carro sale cuando termina todo)
+  const hp = (hh, pp) => [+hh ? nfmt(hh) + ' h' : '', +pp ? nfmt(pp) + (+pp === 1 ? ' paño' : ' paños') : ''].filter(Boolean).join(' y ') || 'sin horas ni paños';
+  const det = 'Esta orden: ' + hp(h, p) + (otras.length ? ' · otras OT abiertas del carro: ' + otras.map(o => (o.ot ? 'OT ' + esc(o.ot) : 'sin OT') + ' (' + hp(o.horas, o.panos) + ')').join(', ') : '');
+  return '<div class="motivo otsug"' + (e.tarde ? ' style="color:var(--rojo)"' : '') + '><span>Entrega sugerida: <b>' + fmt(e.f) + '</b> — los carros con ese trabajo suelen tardar ' + e.dias + ' días' + (e.re ? ' (recalculada desde hoy según su etapa)' : '') + (e.tarde ? '. <b>La F. Gilde es más corta de lo que suele tardar.</b>' : '.') +
+    '<br><small>' + det + '.</small></span> <button type="button" class="btn s" data-otsug="' + e.f + '">Usar esta fecha</button></div>';
 }
 function otEditor() {
   const T = S.ot, g = T.gen, ro = g.estado === 'CERRADA';
@@ -1760,8 +1766,9 @@ async function otBuscarAuto() {
   if (S.ot.vehPlaca && pn !== S.ot.vehPlaca) { ['marca','modelo','color','vin','motor','anio_fab','anio_mod','horometro'].forEach(k => g[k] = ''); g.km = 5000; S.ot.sunarp = null; S.ot.regSolo = null; S.ot.vehPlaca = pn; otEditor(); }
   S.ot.vehPlaca = pn;
   // orden nueva para una placa que ya llegó al taller sin OT: se usa ese mismo ingreso (no se duplica el carro)
-  if (!S.ot.id) { const ing = [...S.ord.values()].find(o => norm(o.placa) === pn && !String(o.ot || '').trim() && o.origen === 'Chofer' && !CERR.includes(o.estado));
-    if (ing) { S.ot.id = ing._id; toast('Este carro llegó al taller ' + (ing.fIngreso ? 'el ' + fmt(ing.fIngreso) + ' ' : '') + 'sin OT: la orden se abre sobre ese ingreso.'); } }
+  // también un registro del Excel con OT provisional y sin trabajo («SIN INFO»): la orden se abre sobre él y la provisional pasa a «OT anterior»
+  if (!S.ot.id) { const ing = [...S.ord.values()].find(o => norm(o.placa) === pn && !CERR.includes(o.estado) && ((!String(o.ot || '').trim() && o.origen === 'Chofer') || porAbrir([o])));
+    if (ing) { S.ot.id = ing._id; toast('Este carro ya estaba en el taller ' + (ing.fIngreso ? 'desde el ' + fmt(ing.fIngreso) + ' ' : '') + (ing.ot ? 'con OT provisional ' + ing.ot : 'sin OT') + ': la orden se abre sobre ese registro, sin duplicar el carro.'); } }
   // 1) lo que ya sabemos del carro en la app (su última orden): sede, seguro, asesor
   const L = [...S.ord.values()].filter(o => norm(o.placa) === pn).sort((a, b) => String(b.fIngreso || b.createdAt || '').localeCompare(String(a.fIngreso || a.createdAt || '')));
   if (L[0]) { const o = L[0]; ['marca','modelo','color','sede'].forEach(k => { if (!g[k] && o[k]) g[k] = o[k]; }); if (!g.seguro && o.cia) g.seguro = o.cia; if (!g.asesor_gm && o.asesorAgp) g.asesor_gm = o.asesorAgp; g.placa = o.placa; otEditor(); }
@@ -2125,7 +2132,7 @@ document.addEventListener('click', ev => {
   if (t.id === 'bMisRef') return loadMis();
   if (t.id === 'bRpdf') return rondaPDF();
   if (t.id === 'bRdia') return reportePDF();
-  if (t.id === 'bRxls') { const R = S.rondaVer || rondaData(); return xls('Ronda_Lenoir_' + R.dia + '.xlsx', ['PLACA','MODELO','COLOR','SEDE','ASESOR AGP','PLANCH','HORAS','PINTOR','PAÑOS','F. SALIDA','F. GILDE','ETAPA/AREA','ESTADO GENERAL','ALERTA','SUGERIDA'], R.rows.slice().sort((a, b) => rSec(a) - rSec(b)).map(r => r.slice(0, 15).filter((x, i) => i !== 1).concat([r[15] || '']))); }
+  if (t.id === 'bRxls') { const R = S.rondaVer || rondaData(); return xls('Ronda_Lenoir_' + R.dia + '.xlsx', ['PLACA','INGRESO','MODELO','COLOR','SEDE','ASESOR AGP','PLANCH','HORAS','PINTOR','PAÑOS','F. SALIDA','F. GILDE','ETAPA/AREA','ESTADO GENERAL','ALERTA','SUGERIDA'], R.rows.slice().sort((a, b) => rSec(a) - rSec(b) || String(a[18] || '9').localeCompare(String(b[18] || '9'))).map(r => { const f = r.slice(0, 15).filter((x, i) => i !== 1); f.splice(1, 0, r[18] || ''); return f.concat([r[15] || '']); })); }
   if (t.id === 'bMxls') return xls('Llegadas_salidas_Lenoir_' + hoyS() + '.xlsx', ['DIA','CARROS EN TALLER','OT ABIERTAS','LLEGARON','SALIERON','PLACAS QUE LLEGARON','PLACAS QUE SALIERON'], conteoVivo().slice().reverse().map(c => [c.dia, c.en_taller, c.ordenes_abiertas, c.llegaron, c.salieron, (c.placas_llegaron || []).join(', '), (c.placas_salieron || []).join(', ')]));
   if (t.id === 'bXls') { const L = S.tbList || []; return xls('Carros_en_taller_' + hoyS() + '.xlsx', ['PLACA','OT','OT PROVISIONAL','PC','PC PENDIENTE','MARCA','MODELO','COLOR','SEDE','ASESOR AGP','ASESOR LENOIR','CIA SEGURO','PLANCHADOR','HORAS','PINTOR','PAÑOS','TERCERO','MECANICA','F. INGRESO','LLEGADA (CHOFER)','F. PROM TRAB TERM','F. GILDE','F. SALIDA REAL','SALIDA (CHOFER)','ETAPA','ESTADO GENERAL','DIAS HABILES RESTANTES','ALERTA','MOTIVOS','ULTIMA ACTUALIZACION'], L.map(({o, e}) => [o.placa, o.ot, o.otProvisional ? 'SI' : '', o.pc, o.pcPendiente ? 'SI' : '', o.marca, o.modelo, o.color, o.sede, o.asesorAgp, o.asesorLenoir, o.cia, o.planchador, o.horas, o.pintor, o.panos, o.tercero, o.mecanica, o.fIngreso, fmtTs(o.llegadaTs), o.fTerm, o.fGilde, o.fSalida, fmtTs(o.salidaTs), o.etapa, o.estado, e.dias, NIV[e.nivel].t, e.mot.join(' | '), fmtTs(o.ultimaAct)])); }
   if (t.id === 'bCfgSave') return guardarCfg();

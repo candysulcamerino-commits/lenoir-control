@@ -52,6 +52,10 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 - Una fila por placa (el carro es una unidad): sin N° de OT, trabajadores juntos, horas y paños sumados, la fecha más lejana; situación = la peor de sus OT. Ordenada en secciones: ATRASADOS, SE ENTREGAN HOY, EN PROCESO y FALTA ABRIR OT (`rondaAgrupar`, `RSEC`, `rSec(fila)`; `porAbrir`: OT provisional o sin OT y sin horas ni paños, o etapa SIN INFO; muestra «FALTA ABRIR OT» y botón «Abrir orden de trabajo»). Imprimir ronda y Reporte del día abren la ventana de imprimir.
 - Columna SUGERIDA (`estEntrega`): f_ingreso + mediana de días según horas + paños×2 (`entrega_medianas()`, entregados del último año; `EST_DEF` de respaldo). Si ya pasó, se recalcula desde hoy según la etapa (60% / 35% / 15%). En rojo si es después de la F. Gilde. También en Orden de trabajo («Usar esta fecha»). No cambia la F. Gilde guardada.
 
+## Fecha de ingreso
+- Carros en taller y Ronda muestran la columna INGRESO (`fIngreso`; en la ronda, la más antigua de las OT del carro, `r[18]`) y ordenan del que entró primero al más nuevo (en la ronda, dentro de cada sección). También en el PDF y el Excel de la ronda.
+- «+ Nueva orden»: si la placa tiene un ingreso del chofer sin OT o un registro del Excel por abrir (`porAbrir`: OT provisional y sin trabajo / SIN INFO), la orden se abre sobre ese registro (no se duplica).
+
 ## Pendiente
 - Etapa 7 (Administración) y Etapa 8 (avisos con la app cerrada).
 - Decidir espacio de fotos (1 GB gratis en Supabase).
