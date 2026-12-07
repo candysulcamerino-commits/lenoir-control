@@ -31,9 +31,9 @@ const ROLES = {DEVELOPER:Object.assign({fecha:1,cfg:1,money:1,liq:1,dev:1,sis:1}
   ADMINISTRADOR:Object.assign({cfg:1,money:1,liq:1}, ED), ASESOR:Object.assign({fecha:1,money:1}, ED),
   'CONTROL DE CALIDAD':{ver:1,est:1,et:1,repro:1,fecha:1}, SUPERVISOR:{ver:1,et:1}, TRABAJADOR:{mis:1}, CHOFER:{chofer:1}};
 const ROL_LIST = ['PENDIENTE','DEVELOPER','JEFE','ADMINISTRADOR','ASESOR','CONTROL DE CALIDAD','SUPERVISOR','TRABAJADOR','CHOFER','INACTIVO'];
-const VIEWS_ED = ['tablero','atencion','mov','ronda','ot','repuestos','meta','asig','dashboard','historial','config'];
+const VIEWS_ED = ['tablero','atencion','mov','ronda','ot','pre','repuestos','meta','asig','dashboard','historial','config'];
 const viewsOf = r => viewsOf0(r).filter(v => v !== 'config' || !!(ROLES[r] || {}).sis);
-const viewsOf0 = r => r === 'SUPERVISOR' ? ['tablero','atencion','ronda'] : ROLES[r] && ROLES[r].ver ? VIEWS_ED.filter(v => v !== 'ot' || ROLES[r].erp).flatMap(v => v === 'dashboard' && ROLES[r].liq ? ['liq', v] : [v]) : r === 'TRABAJADOR' ? ['mis','buscar'] : r === 'CHOFER' ? ['chofer','buscar'] : [];
+const viewsOf0 = r => r === 'SUPERVISOR' ? ['tablero','atencion','ronda'] : ROLES[r] && ROLES[r].ver ? VIEWS_ED.filter(v => (v !== 'ot' && v !== 'pre') || ROLES[r].erp).flatMap(v => v === 'dashboard' && ROLES[r].liq ? ['liq', v] : [v]) : r === 'TRABAJADOR' ? ['mis','buscar'] : r === 'CHOFER' ? ['chofer','buscar'] : [];
 const TIPOS_T = ['ORIGINAL','AMPLIACION','INTERNO','RECLAMO','REPROCESO'];
 const RESP_T = ['PLANCHADOR','PINTOR','MECANICO','OTRO'];
 const DEF_ET = [
@@ -617,6 +617,189 @@ function reportePDF() {
   const n = doc.getNumberOfPages();
   for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(110); doc.text('Lenoir · Reporte del día ' + fmt(hoy) + ' · página ' + i + ' de ' + n, 8, 204); }
   saveFile('Reporte_del_dia_' + hoy + '.pdf', doc.output('blob'));
+}
+/* =========================================================
+   PRESUPUESTOS Y AMPLIACIONES (proformas)
+   ========================================================= */
+const PRE_EST = {EMITIDO:'var(--mute)', ENVIADO:'var(--cel)', APROBADO:'var(--verde)', RECHAZADO:'var(--rojo)', ANULADO:'#555'};
+const PRE_FIL = [['todos','Todos'], ['EMITIDO','Emitidos'], ['ENVIADO','Enviados'], ['APROBADO','Aprobados'], ['RECHAZADO','Rechazados'], ['amp','Ampliaciones']];
+const preTot = (lin, dg) => { let sub = 0, dsc = 0; lin.forEach(l => { const c = otLinea(l); sub += c.sub; dsc += c.dsc; }); const vv = sub * (1 - otNum(dg) / 100), igv = vv * IGV; return {sub, dsc, dg:sub - vv, vv, igv, tot:vv + igv}; };
+async function preCorrelativo() { const r = await soft(q(sb.from('pre_correlativo').select('*'))); const c = r.find(x => x.serie === 'CHORRILLOS') || r[0]; S.preSig = c ? String(c.siguiente) : ''; preCfgPanel(); }
+function preCfgPanel() {
+  const el = $('#preCfgBox'); if (!el) return;
+  if (!S.preCfgOpen) { el.innerHTML = S.preSig ? '' : '<div class="card motivo otaviso">Aún no está configurado el N° de presupuesto' + (can('cfg') ? ': toca <b>⚙ N° de presupuesto</b> y pon el siguiente número (después del último del ERP).' : '. Pídele a Candy o al jefe que lo configure.') + '</div>'; return; }
+  el.innerHTML = '<form class="card" id="fPreCorr"><h3>N° de presupuesto</h3><p class="motivo">El siguiente presupuesto que se guarde tomará este número, y así sucesivamente.</p>' +
+    '<div class="f3"><label>Serie<input name="serie" value="CHORRILLOS" readonly class="ro"></label><label>Siguiente N°<input name="n" type="number" min="1" required value="' + esc(S.preSig || '') + '"></label>' +
+    '<div class="fx" style="align-items:end"><button class="btn p">Guardar</button><button class="btn" type="button" id="preCfgX">Cerrar</button></div></div></form>';
+}
+async function guardarPreCorr(f) {
+  const n = parseInt(new FormData(f).get('n'), 10); if (!n) return toast('Pon el número.');
+  try { await q(sb.rpc('pre_config_correlativo', {p_serie:'CHORRILLOS', p_siguiente:n})); S.preCfgOpen = false; toast('El próximo presupuesto será el N° ' + n + '.'); preCorrelativo(); }
+  catch (e) { toast('No se pudo guardar: ' + (e.message || e)); }
+}
+async function preView() {
+  if (!can('erp')) return;
+  $('#preCfgBtn').classList.toggle('hide', !can('cfg'));
+  preCorrelativo();
+  if (S.pre) return preEditor();
+  $('#preSub').textContent = 'Presupuestos y ampliaciones para la aseguradora. Cuando lo aprueben, ábrele su orden de trabajo desde aquí.';
+  if (!S.preLista) { $('#preBox').innerHTML = '<div class="card motivo">Cargando presupuestos…</div>';
+    const L = await soft(q(sb.from('pre_proformas').select('id,serie,numero,tipo,estado,fecha,placa,marca,modelo,seguro,orden_id,ot_ref,creado_por,updated_at').order('id', {ascending:false}).limit(300)));
+    const ids = L.map(r => r.id), Ln = ids.length ? await soft(q(sb.from('pre_lineas').select('proforma_id,cantidad,precio,dscto').in('proforma_id', ids))) : [];
+    L.forEach(r => { r.total = preTot(Ln.filter(l => l.proforma_id === r.id), 0).tot; });
+    S.preLista = L; }
+  preLista();
+}
+function preLista() {
+  const qv = $('#preQ') ? $('#preQ').value : '', qn = norm(qv), fil = S.preFil || 'todos';
+  const pasa = k => r => k === 'todos' ? true : k === 'amp' ? r.tipo === 'AMPLIACION' : r.estado === k;
+  const base = (S.preLista || []).filter(r => !qn || norm(r.placa).includes(qn) || norm(r.numero).includes(qn) || norm(r.seguro).includes(qn) || norm(r.ot_ref).includes(qn));
+  const L = base.filter(pasa(fil));
+  let h = '<div class="filters"><input type="search" id="preQ" placeholder="Buscar placa, N° de presupuesto, aseguradora u OT" value="' + esc(qv) + '"></div>';
+  if ((S.preLista || []).length) h += '<div class="otfil" role="group" aria-label="Filtrar presupuestos">' + PRE_FIL.map(([k, t]) => { const n = base.filter(pasa(k)).length;
+    return '<button type="button" class="chipal' + (fil === k ? ' on' : '') + (n ? '' : ' zero') + '" data-prefil="' + k + '" aria-pressed="' + (fil === k) + '">' + t + ' <b>' + n + '</b></button>'; }).join('') + '</div>';
+  h += L.length ? '<div class="otrows">' + L.map(r => { const k = PRE_EST[r.estado] || 'var(--mute)';
+    return '<button type="button" class="otr" data-preabrir="' + r.id + '" style="--k:' + k + '"><b class="pl">' + esc(r.placa || '—') + '</b><span class="n">N° ' + esc(r.numero) + '</span>' +
+      '<span class="m">' + (r.tipo === 'AMPLIACION' ? '<b style="color:var(--para)">AMPLIACIÓN</b>' + (r.ot_ref ? ' · OT ' + esc(r.ot_ref) : '') : esc([r.marca, r.modelo].filter(Boolean).join(' ') || 'Presupuesto')) + '</span>' +
+      '<span class="rc">' + esc(r.seguro || '—') + ' · S/ ' + s2(r.total || 0) + '</span><span class="f">' + esc(fmt(r.fecha) || '') + '</span>' +
+      '<span class="pill" style="background:' + k + '">' + esc(r.estado) + (r.orden_id ? ' · OT' : '') + '</span></button>'; }).join('') + '</div>'
+    : '<div class="card motivo" style="text-align:center">' + ((S.preLista || []).length ? 'Ningún presupuesto en este filtro' + (qn ? ' con «' + esc(qv) + '»' : '') + '.' : 'Todavía no hay presupuestos. Toca «+ Nuevo presupuesto».') + '</div>';
+  $('#preBox').innerHTML = h;
+  const i = $('#preQ'); i.oninput = () => { const p = i.selectionStart; preLista(); const j = $('#preQ'); j.focus(); j.setSelectionRange(p, p); };
+}
+const preLinea = (cod, extra) => Object.assign({codigo:cod || '01', descripcion:'', cantidad:cod === '03' || cod === '05' ? 1 : 0, precio:0, dscto:0}, extra || {});
+async function preAbrir(id, base) {
+  let c = {}, lin = [];
+  if (id) { c = (await soft(q(sb.from('pre_proformas').select('*').eq('id', id))))[0] || {}; lin = await soft(q(sb.from('pre_lineas').select('*').eq('proforma_id', id).order('item'))); }
+  c = Object.assign({}, c, base || {});
+  S.pre = {id:id || null, numero:c.numero || '', orden_id:c.orden_id || '', dirty:!!base, vehPlaca:norm(c.placa || ''), sinCod:false, gen:{
+    serie:c.serie || 'CHORRILLOS', fecha:c.fecha || hoyS(), validez_dias:c.validez_dias ?? 7, tipo:c.tipo || 'PRESUPUESTO', estado:c.estado || 'EMITIDO',
+    placa:c.placa || '', marca:c.marca || '', modelo:c.modelo || '', color:c.color || '', vin:c.vin || '', motor:c.motor || '', anio:c.anio || '', km:c.km || '',
+    cliente_doc:c.cliente_doc || OT_CLIENTE.doc, cliente_nombre:c.cliente_nombre || OT_CLIENTE.nombre, telefono:c.telefono || OT_CLIENTE.tel, direccion:c.direccion || (c.cliente_doc && c.cliente_doc !== OT_CLIENTE.doc ? '' : OT_CLIENTE.dir),
+    seguro:c.seguro || '', ot_ref:c.ot_ref || '', observaciones:c.observaciones || '', moneda:c.moneda || 'SOLES', t_cambio:c.t_cambio ?? '', dscto_global:c.dscto_global ?? 0},
+    lin:lin.map(l => ({codigo:l.codigo || '01', descripcion:l.descripcion || '', cantidad:l.cantidad ?? 0, precio:l.precio ?? 0, dscto:l.dscto ?? 0}))};
+  if (S.view !== 'pre') location.hash = '#pre'; else preEditor();
+  if (!id && S.pre.gen.placa) preBuscarAuto(true);
+}
+function preLeer() { const f = $('#preGen'); if (!f) return; new FormData(f).forEach((v, k) => { S.pre.gen[k] = typeof v === 'string' ? v.trim() : v; }); if (S.pre.gen.placa) S.pre.gen.placa = S.pre.gen.placa.toUpperCase(); }
+const preVig = g => { const d = pd(g.fecha || hoyS()); d.setDate(d.getDate() + (parseInt(g.validez_dias, 10) || 0)); return ymd(d); };
+function preEditor() {
+  const T = S.pre, g = T.gen, t = preTot(T.lin, g.dscto_global), cerr = g.estado === 'ANULADO';
+  $('#preSub').textContent = T.id ? 'Editando el presupuesto. Los cambios se guardan al tocar «Guardar».' : 'Presupuesto nuevo. Llena los datos y toca «Guardar».';
+  const F = (lbl, name, type, extra, w) => '<label' + (w ? ' class="w"' : '') + '>' + lbl + (type === 'textarea' ? '<textarea name="' + name + '" rows="2">' + esc(g[name] ?? '') + '</textarea>'
+    : type === 'select' ? '<select name="' + name + '">' + extra + '</select>' : '<input name="' + name + '" type="' + (type || 'text') + '" value="' + esc(g[name] ?? '') + '"' + (extra || '') + '>') + '</label>';
+  const cias = [...new Set([...catL('CIA'), ...uniqOrd('cia'), 'PACIFICO', 'RIMAC', 'MAPFRE', 'QUALITAS', 'LA POSITIVA', 'PARTICULAR'])].filter(Boolean).sort();
+  const otBtn = T.orden_id ? '<button class="btn" type="button" data-otficha="' + esc(T.orden_id) + '">Ver orden de trabajo</button>'
+    : T.id && g.estado === 'APROBADO' ? '<button class="btn p" type="button" id="preAOT">Abrir orden de trabajo</button>' : '';
+  let h = '<div class="othead"><div class="otid"><b class="pl">' + esc(g.placa || 'PLACA') + '</b><span class="rec">' + (g.tipo === 'AMPLIACION' ? 'AMPLIACIÓN' : 'PRESUPUESTO') + ' N° ' + esc(T.numero || 'por asignar') + '</span><span class="veh">' + esc([g.marca, g.modelo, g.color].filter(Boolean).join(' ')) + '</span></div>' +
+    '<div class="fx"><button class="btn" type="button" id="preVolver">← Presupuestos</button>' + (T.id ? '<label class="ck" style="font-size:13px"><input type="checkbox" id="preSinCod"' + (T.sinCod ? ' checked' : '') + '> sin código</label><button class="btn" type="button" id="prePrint">🖨 Imprimir</button>' : '') + otBtn + '<button class="btn p" type="button" id="preGuardar">Guardar</button></div></div>';
+  if (T.orden_id) h += '<div class="card motivo otaviso" style="--k:var(--verde)">Aprobado: ya tiene su orden de trabajo abierta.</div>';
+  else if (T.id && g.estado === 'APROBADO') h += '<div class="card motivo otaviso">La aseguradora lo aprobó: toca <b>Abrir orden de trabajo</b> y se abre la orden con estos trabajos.</div>';
+  h += '<form class="otgen" id="preGen" autocomplete="off">' +
+    '<div class="card"><h3>Presupuesto</h3><div class="f2">' + F('Tipo', 'tipo', 'select', opts(['PRESUPUESTO','AMPLIACION'], g.tipo)) + F('Estado', 'estado', 'select', opts(Object.keys(PRE_EST), g.estado)) +
+      F('Fecha', 'fecha', 'date') + F('Validez (días)', 'validez_dias', 'number', ' min="0"') + '<label>Vigente hasta<input class="ro" readonly value="' + esc(fmt(preVig(g))) + '"></label>' +
+      F('Aseguradora', 'seguro', '', ' list="lPreCia"') + F('OT de referencia' + (g.tipo === 'AMPLIACION' ? ' (la orden que se amplía)' : ' (opcional)'), 'ot_ref') + F('Observaciones', 'observaciones', 'textarea', '', 1) + '</div></div>' +
+    '<div class="card"><h3>Vehículo</h3><div class="f2"><label>Placa<span class="inb"><input name="placa" value="' + esc(g.placa) + '" placeholder="ABC-123" style="text-transform:uppercase"><button class="btn s" type="button" id="preBusca">Buscar auto</button></span></label>' +
+      F('Marca', 'marca') + F('Modelo', 'modelo') + F('Color', 'color') + F('Serie (VIN)', 'vin') + F('N° motor', 'motor') + F('Año', 'anio') + F('Kilometraje', 'km') + '</div></div>' +
+    '<div class="card"><h3>Cliente</h3><div class="f2">' + F('RUC / DNI', 'cliente_doc') + F('Nombre', 'cliente_nombre') + F('Teléfono', 'telefono') + F('Dirección', 'direccion') +
+      F('Moneda', 'moneda', 'select', opts(['SOLES','DOLARES'], g.moneda)) + F('Tipo de cambio', 't_cambio', 'number', ' step="0.0001"') + '</div></div>' +
+    '<datalist id="lPreCia">' + cias.map(x => '<option value="' + esc(x) + '">').join('') + '</datalist></form>';
+  h += '<h3 class="otsep">Trabajos y repuestos <span class="mu">· precios sin IGV</span></h3><div class="otlin">' + (T.lin.length ? T.lin.map((l, i) => { const c = otLinea(l), k = OT_COD[l.codigo] || ['Otro', 'var(--mute)'];
+    return '<div class="otl" style="--k:' + k[1] + '" data-i="' + i + '"><div class="r"><span class="it">' + (i + 1) + '</span><select data-p="codigo" aria-label="Código">' + Object.entries(OT_COD).map(([cv, [n]]) => '<option value="' + cv + '"' + (cv === l.codigo ? ' selected' : '') + '>' + cv + ' · ' + n + '</option>').join('') + '</select>' +
+      '<button type="button" class="btn s predel" aria-label="Eliminar línea ' + (i + 1) + '">Eliminar</button></div>' +
+      '<label class="w">Descripción<textarea data-p="descripcion" rows="3" placeholder="Ej. REPUESTOS&#10;ESCARPIN DELT LH">' + esc(l.descripcion) + '</textarea></label>' +
+      '<div class="f3"><label>' + (l.codigo === '01' ? 'Horas' : l.codigo === '02' ? 'Paños' : 'Cantidad') + '<input data-p="cantidad" type="number" step="0.01" value="' + esc(l.cantidad) + '"></label>' +
+      '<label>Valor unitario (sin IGV)<input data-p="precio" type="number" step="0.01" value="' + esc(l.precio) + '"></label><label>% Dscto.<input data-p="dscto" type="number" step="0.01" value="' + esc(l.dscto) + '"></label></div>' +
+      '<div class="otsum"><span>Subtotal <b>' + s2(c.sub) + '</b></span><span>IGV <b>' + s2(c.igv) + '</b></span><span class="tt">Total <b>S/ ' + s2(c.tot) + '</b></span></div></div>'; }).join('')
+    : '<div class="card motivo" style="text-align:center">Agrega los trabajos y repuestos con los botones de abajo.</div>') + '</div>';
+  h += '<div class="otadd">' + Object.entries(OT_COD).map(([cv, [n, col]]) => '<button type="button" class="chipal" data-preadd="' + cv + '"><i style="background:' + col + '"></i>+ ' + n + '</button>').join('') + '</div>';
+  h += '<div class="card ottot" id="preTot">' + preTotHTML(t, g) + '</div>';
+  $('#preBox').innerHTML = h;
+}
+const preTotHTML = (t, g) => '<div><span>Subtotal</span><b>' + s2(t.sub) + '</b></div>' +
+  '<div><span>% Dscto. global</span><b><input id="preDg" type="number" step="0.01" min="0" max="100" value="' + esc(g.dscto_global) + '" style="width:80px;text-align:right"></b></div>' + (t.dg ? '<div><span>Monto dscto.</span><b>− ' + s2(t.dg) + '</b></div>' : '') +
+  '<div><span>Valor venta</span><b>' + s2(t.vv) + '</b></div><div><span>IGV 18%</span><b>' + s2(t.igv) + '</b></div><div class="tt"><span>Total venta</span><b>S/ ' + s2(t.tot) + '</b></div>';
+async function preBuscarAuto(silencio) {
+  preLeer(); const g = S.pre.gen, pn = norm(g.placa); if (pn.length < 5) return silencio ? null : toast('Escribe la placa primero.');
+  if (S.pre.vehPlaca && pn !== S.pre.vehPlaca) ['marca','modelo','color','vin','motor','anio'].forEach(k => g[k] = '');
+  S.pre.vehPlaca = pn;
+  const o = [...S.ord.values()].filter(x => norm(x.placa) === pn).sort((a, b) => String(b.fIngreso || '').localeCompare(String(a.fIngreso || '')))[0];
+  if (o) { ['marca','modelo','color'].forEach(k => { if (!g[k] && o[k]) g[k] = o[k]; }); if (!g.seguro && o.cia) g.seguro = o.cia; }
+  const d = await otGuardado(pn); if (!S.pre || norm(S.pre.gen.placa) !== pn) return;
+  const v = x => x && x !== 'NINGUNA' ? String(x).trim() : '';
+  if (d) { ['marca','modelo','color','motor'].forEach(k => { if (v(d[k])) g[k] = v(d[k]); }); if (v(d.vin || d.serie)) g.vin = v(d.vin || d.serie); if (d.anio_modelo) g.anio = String(d.anio_modelo); }
+  if (pn.length === 6) g.placa = pn.slice(0, 3) + '-' + pn.slice(3);
+  S.pre.dirty = true; preEditor();
+  if (!silencio) toast(d || o ? 'Datos del auto cargados (sin costo).' : 'Esa placa no está registrada: llena los datos del auto a mano.');
+}
+async function preGuardar() {
+  preLeer(); const T = S.pre, g = T.gen;
+  if (norm(g.placa).length < 5) return toast('Falta la placa.');
+  const b = $('#preGuardar'); if (b) { b.disabled = true; b.textContent = 'Guardando…'; }
+  try {
+    const r = await q(sb.rpc('guardar_proforma', {p:{id:T.id, gen:g, lineas:T.lin}}));
+    T.id = r.id; T.numero = r.numero; T.dirty = false; S.preLista = null; preCorrelativo();
+    toast('Presupuesto N° ' + r.numero + ' guardado.'); preEditor();
+  } catch (e) { toast('No se pudo guardar: ' + (e.message || e)); if (b) { b.disabled = false; b.textContent = 'Guardar'; } }
+}
+// aprobado: se abre la orden de trabajo con los datos y trabajos del presupuesto
+async function preAbrirOT() {
+  const T = S.pre, g = T.gen; if (!T.id || T.dirty) return toast('Primero toca «Guardar».');
+  S.ot = null; await otAbrir(null); const O = S.ot; if (!O) return;
+  Object.assign(O.gen, {placa:g.placa, marca:g.marca, modelo:g.modelo, color:g.color, vin:g.vin, motor:g.motor, anio_mod:g.anio, anio_fab:g.anio, km:g.km || O.gen.km,
+    cliente_doc:g.cliente_doc, cliente_nombre:g.cliente_nombre, telefono:g.telefono, seguro:g.seguro, observaciones:[g.tipo === 'AMPLIACION' ? 'AMPLIACIÓN' + (g.ot_ref ? ' DE LA OT ' + g.ot_ref : '') : '', 'PRESUPUESTO N° ' + T.numero, g.observaciones].filter(Boolean).join(' · ')});
+  O.lin = T.lin.map(l => otNueva(l.codigo, {descripcion:l.descripcion, cantidad:l.cantidad, precio:l.precio, dscto:l.dscto}));
+  O.vehPlaca = norm(g.placa); O.fromPre = T.id; O.dirty = true; S.pre = null;
+  if (S.view !== 'ot') location.hash = '#ot'; else otEditor();
+  toast('Revisa la orden y toca «Guardar»: el presupuesto quedará como APROBADO con su OT.');
+}
+// proforma impresa (con precios), formato del ERP mejorado
+function prePDF() {
+  const T = S.pre; if (!T) return; preLeer();
+  if (!T.id || T.dirty) return toast('Primero toca «Guardar» y luego imprime.');
+  if (!window.jspdf) return toast('No se pudo cargar el generador de PDF. Revisa tu conexión.');
+  let doc = null; for (const f of [10.5, 9.8, 9.2, 8.6, 8]) { doc = prePDFdoc(T, f); if (doc.getNumberOfPages() === 1) break; }
+  imprimirPDF(doc, 'Presupuesto_' + T.numero + '_' + norm(T.gen.placa) + '.pdf');
+}
+function prePDFdoc(T, F) {
+  const g = T.gen, W = 210, H = 297, M = 10, doc = new window.jspdf.jsPDF({orientation:'portrait', unit:'mm', format:'a4'}), GR = [120, 130, 140];
+  const v = x => String(x ?? '').trim(), t = preTot(T.lin, g.dscto_global), mon = g.moneda === 'DOLARES' ? 'US$' : 'S/';
+  doc.addImage(LOGO_PDF, 'PNG', M, 7, 44, 44 * 134 / 585);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(0); doc.text('LENOIR S.A.C.', M, 22); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...GR); doc.text('RUC 20605445781', M + 25, 22);
+  doc.setDrawColor(0); doc.setLineWidth(0.5); doc.roundedRect(W - M - 62, 6, 62, 17, 2, 2); doc.setLineWidth(0.2);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...GR); doc.text(g.tipo === 'AMPLIACION' ? 'AMPLIACIÓN · PROFORMA N°' : 'PROFORMA N°', W - M - 31, 11, {align:'center'});
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.setTextColor(0); doc.text(String(T.numero), W - M - 31, 19.5, {align:'center'});
+  doc.setDrawColor(41, 171, 226); doc.setLineWidth(0.7); doc.line(M, 26, W - M, 26); doc.setLineWidth(0.2);
+  const kv = (k, val, x, y, w) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...GR); doc.text(k, x, y);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(0); let s0 = v(val) || '—'; while (w && s0.length > 3 && doc.getTextWidth(s0) > w) s0 = s0.slice(0, -2) + '…'; doc.text(s0, x + 20, y); };
+  let y = 30; doc.setDrawColor(200, 205, 210); doc.roundedRect(M, y, W - 2 * M, 33, 2, 2);
+  [['CLIENTE', g.cliente_nombre], ['RUC / DNI', g.cliente_doc], ['DIRECCIÓN', g.direccion], ['TELÉFONO', g.telefono], ['CÍA. SEGURO', g.seguro]].forEach(([k, val], i) => kv(k, val, M + 4, y + 6 + i * 5.6, 72));
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...GR); doc.text('PLACA', 112, y + 7);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(0); doc.text(v(g.placa) || '—', 132, y + 7.5);
+  [['MARCA', g.marca], ['MODELO', g.modelo], ['COLOR', g.color], ['SERIE', g.vin], ['MOTOR', g.motor]].forEach(([k, val], i) => kv(k, val, 112, y + 13 + i * 4.4, 54));
+  kv('AÑO', g.anio, 166, y + 13, 14); kv('KM', g.km, 166, y + 17.4, 14);
+  y += 38;
+  kv('FECHA', fmt(g.fecha), M, y, 30); kv('VIGENCIA', fmt(preVig(g)), M + 55, y, 30); kv('O.T.', g.ot_ref || T.orden_id && (S.ord.get(T.orden_id) || {}).ot, M + 110, y, 30); kv('MONEDA', g.moneda + (v(g.t_cambio) ? ' · T.C. ' + v(g.t_cambio) : ''), M + 145, y, 25);
+  y += 5;
+  if (v(g.observaciones)) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...GR); doc.text('OBSERVACIONES', M, y + 1);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(0); const ob = doc.splitTextToSize(v(g.observaciones), W - 2 * M - 30); doc.text(ob, M + 30, y + 1); y += ob.length * 4.2 + 2; }
+  y += 2;
+  const sinC = T.sinCod, head = [['N°', 'CANT', 'CÓD', 'DESCRIPCIÓN', 'P. UNIT.', 'DSC %', 'SUBTOTAL', 'TOTAL']];
+  const body = T.lin.map((l, i) => { const c = otLinea(l); return [String(i + 1), nfmt(l.cantidad), l.codigo, v(l.descripcion) || '—', s2(otNum(l.precio)), s2(otNum(l.dscto)), s2(c.sub), s2(c.tot)]; });
+  const cs = {0:{cellWidth:8}, 1:{cellWidth:13, halign:'right'}, 2:{cellWidth:12, fontStyle:'bold'}, 4:{cellWidth:20, halign:'right'}, 5:{cellWidth:15, halign:'right'}, 6:{cellWidth:23, halign:'right'}, 7:{cellWidth:23, halign:'right', fontStyle:'bold'}};
+  if (sinC) { head[0].splice(2, 1); body.forEach(r => r.splice(2, 1)); delete cs[2]; for (let k = 3; k <= 7; k++) { cs[k - 1] = cs[k]; } delete cs[7]; }
+  doc.autoTable({startY:y, head, body:body.length ? body : [head[0].map((x, k) => k === (sinC ? 2 : 3) ? 'Sin líneas.' : '')], theme:'plain', margin:{left:M, right:M, bottom:14},
+    styles:{fontSize:F, cellPadding:{top:1.5, bottom:1.5, left:2, right:2}, textColor:[15, 20, 25], lineColor:[205, 210, 215], lineWidth:0.2, valign:'top', overflow:'linebreak'},
+    headStyles:{fillColor:[236, 240, 243], textColor:[0, 0, 0], fontStyle:'bold', fontSize:F - 2, overflow:'visible'}, columnStyles:cs,
+    didParseCell:d => { if (!sinC && d.section === 'body' && d.column.index === 2) { const k = OT_RGB[d.cell.raw]; if (k) d.cell.styles.textColor = k; } }});
+  y = doc.lastAutoTable.finalY + 5; if (y > H - 48) { doc.addPage(); y = 16; }
+  const tx = W - M - 80, fila = (k, val, b) => { doc.setFont('helvetica', b ? 'bold' : 'normal'); doc.setFontSize(b ? 12 : 10); doc.setTextColor(b ? 0 : 60); doc.text(k, tx + 3, y); doc.text(val, W - M - 3, y, {align:'right'}); y += b ? 7 : 5.5; };
+  doc.setFillColor(244, 248, 251); doc.roundedRect(tx, y - 4.5, 80, (t.dg ? 5 : 4) * 5.5 + 9, 2, 2, 'F');
+  fila('SUBTOTAL', mon + ' ' + s2(t.sub)); if (t.dg) fila('DSCTO. GLOBAL ' + nfmt(g.dscto_global) + '%', '− ' + mon + ' ' + s2(t.dg)); fila('VALOR VENTA', mon + ' ' + s2(t.vv)); fila('I.G.V. 18%', mon + ' ' + s2(t.igv));
+  doc.setDrawColor(41, 171, 226); doc.line(tx + 3, y - 3.5, W - M - 3, y - 3.5); y += 1.5; fila('TOTAL A PAGAR', mon + ' ' + s2(t.tot), 1);
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(130); doc.text('LENOIR S.A.C. · RUC 20605445781 · Proforma N° ' + T.numero + ' · ' + v(g.placa) + ' · válida hasta el ' + fmt(preVig(g)) + (n > 1 ? ' · página ' + i + ' de ' + n : ''), M, H - 6); }
+  return doc;
 }
 /* ---------- orden de trabajo impresa para el taller (sin montos) ---------- */
 const OT_RGB = {'01':[255,109,1], '02':[41,171,226], '03':[106,27,154], '04':[46,158,79], '05':[110,120,130]};
@@ -1485,6 +1668,7 @@ async function otGuardar() {
     S.ot.id = id; S.ot.dirty = false;
     const fr = await soft(q(sb.from('ordenes').select('*').eq('id', id))); if (fr[0]) { S.ord.set(id, fromRow(fr[0])); S.ot.gen.ot = fr[0].ot || ''; S.ot.vehPlaca = norm(fr[0].placa); }
     otCorrelativo();  // que se vea al instante en Carros en taller
+    if (S.ot.fromPre) { try { await q(sb.rpc('proforma_estado', {p_id:S.ot.fromPre, p_estado:'APROBADO', p_orden:id})); S.preLista = null; } catch (e) {} S.ot.fromPre = null; }
     toast('Orden guardada. Ya está en Carros en taller.'); otEditor();
   } catch (e) { toast('No se pudo guardar: ' + (e.message || e)); if (b) { b.disabled = false; b.textContent = 'Guardar'; } }
 }
@@ -1555,6 +1739,41 @@ async function otBuscarAuto() {
   finally { S.otBuscando = null; if (S.ot && S.ot.regSolo === pn) S.ot.regSolo = null; const b2 = $('#otBusca'); if (b2) { b2.disabled = false; b2.textContent = otBtnTxt(); } }
   toast(msg || 'Sin datos nuevos.');
 }
+$('#v-pre').addEventListener('click', ev => {
+  const t = ev.target;
+  if (t.closest('#preNueva')) { S.pre = null; preAbrir(null); return; }
+  if (t.closest('#preCfgBtn')) { S.preCfgOpen = !S.preCfgOpen; preCfgPanel(); return; }
+  if (t.closest('#preCfgX')) { S.preCfgOpen = false; preCfgPanel(); return; }
+  const fl = t.closest('[data-prefil]'); if (fl) { S.preFil = fl.dataset.prefil; preLista(); return; }
+  const ab = t.closest('[data-preabrir]'); if (ab) { preAbrir(+ab.dataset.preabrir); return; }
+  if (!S.pre) return;
+  if (t.closest('#preVolver')) { preLeer(); if (S.pre.dirty && !confirm('Hay cambios sin guardar. ¿Salir igual?')) return; S.pre = null; preView(); return; }
+  if (t.closest('#preGuardar')) { preGuardar(); return; }
+  if (t.closest('#prePrint')) { prePDF(); return; }
+  if (t.closest('#preAOT')) { preAbrirOT(); return; }
+  if (t.closest('#preBusca')) { preBuscarAuto(); return; }
+  const ad = t.closest('[data-preadd]'); if (ad) { preLeer(); S.pre.lin.push(preLinea(ad.dataset.preadd)); S.pre.dirty = true; preEditor(); const ls = document.querySelectorAll('#preBox .otl'); ls[ls.length - 1]?.querySelector('textarea')?.focus(); return; }
+  const dl = t.closest('.predel'); if (dl) { const i = +dl.closest('.otl').dataset.i; if (!confirm('¿Eliminar la línea ' + (i + 1) + '?')) return; preLeer(); S.pre.lin.splice(i, 1); S.pre.dirty = true; preEditor(); return; }
+});
+$('#v-pre').addEventListener('input', ev => {
+  if (!S.pre) return; const el = ev.target; S.pre.dirty = true;
+  if (el.id === 'preSinCod') return;
+  const card = el.closest('.otl');
+  if (el.id === 'preDg') S.pre.gen.dscto_global = el.value;
+  else if (card && el.dataset.p) { const l = S.pre.lin[+card.dataset.i]; l[el.dataset.p] = el.value;
+    if (el.dataset.p === 'codigo') { preLeer(); preEditor(); return; }
+    const c = otLinea(l), sm = card.querySelector('.otsum'); if (sm) sm.innerHTML = '<span>Subtotal <b>' + s2(c.sub) + '</b></span><span>IGV <b>' + s2(c.igv) + '</b></span><span class="tt">Total <b>S/ ' + s2(c.tot) + '</b></span>'; }
+  const tt = $('#preTot'); if (tt && el.id !== 'preDg') { tt.innerHTML = preTotHTML(preTot(S.pre.lin, S.pre.gen.dscto_global), S.pre.gen); }
+  else if (tt) { const t = preTot(S.pre.lin, S.pre.gen.dscto_global), keep = el.selectionStart; tt.innerHTML = preTotHTML(t, S.pre.gen); const d = $('#preDg'); d.focus(); try { d.setSelectionRange(keep, keep); } catch (e) {} }
+});
+$('#v-pre').addEventListener('change', ev => {
+  if (!S.pre) return; const el = ev.target;
+  if (el.id === 'preSinCod') { S.pre.sinCod = el.checked; return; }
+  if (!el.closest('#preGen')) return; preLeer();
+  if (el.name === 'placa') { const pn = norm(el.value); if (pn.length === 6 && pn !== S.pre.vehPlaca) preBuscarAuto(); return; }
+  if (['tipo','estado','fecha','validez_dias'].includes(el.name)) preEditor();
+});
+$('#v-pre').addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.name === 'placa' && ev.target.closest('#preGen')) { ev.preventDefault(); ev.target.blur(); } });
 $('#v-ot').addEventListener('click', ev => {
   const t = ev.target;
   if (t.closest('#otNueva')) { S.ot = null; otAbrir(null); return; }
@@ -1724,13 +1943,14 @@ function navRole() {
 function renderAll() {
   if (!S.loaded) return; navRole();
   if (isEd()) { fillFilters(); tablero(); atencion(); config();
-    if (S.view === 'mov') movView(); if (S.view === 'ronda') ronda(); if (S.view === 'meta') metaView(); if (S.view === 'asig') asigView(); if (S.view === 'liq') liqView(); if (S.view === 'config') catView(); if (S.view === 'repuestos') repuestos(); if (S.view === 'dashboard') dashboard(); if (S.view === 'historial') historial(); if (S.view === 'ot' && !S.ot) { if (!S.otLista) { if (!S.otCargando) otView(); } else if (document.activeElement?.id !== 'otQ') otLista(); }
+    if (S.view === 'mov') movView(); if (S.view === 'ronda') ronda(); if (S.view === 'meta') metaView(); if (S.view === 'asig') asigView(); if (S.view === 'liq') liqView(); if (S.view === 'config') catView(); if (S.view === 'repuestos') repuestos(); if (S.view === 'dashboard') dashboard(); if (S.view === 'historial') historial(); if (S.view === 'pre' && !S.pre && document.activeElement?.id !== 'preQ') preView();
+    if (S.view === 'ot' && !S.ot) { if (!S.otLista) { if (!S.otCargando) otView(); } else if (document.activeElement?.id !== 'otQ') otLista(); }
     if (S.ficha && !S.fDirty) ficha(S.ficha, true); }
   if (S.view === 'mis') misView(); if (S.view === 'chofer') choferView();
 }
 let rq = 0; const schedule = () => { if (rq) return; rq = requestAnimationFrame(() => { rq = 0; renderAll(); }); };
-function go(v) { closeF(); document.querySelectorAll('.modal.on').forEach(m => m.classList.remove('on')); S.view = v; renderAll(); if (v === 'ronda' && isEd()) loadRondas(); if (v === 'meta' && S.metaDia) delete S.metaDia[mesDe('#mtMes')]; if (v === 'buscar') { buscarPlaca(); $('#bqQ').focus(); } if (v === 'ot') otView(); window.scrollTo(0, 0); }
-const ALLV = ['tablero','atencion','mov','ronda','ot','repuestos','meta','asig','liq','dashboard','historial','config','chofer','mis','buscar'];
+function go(v) { closeF(); document.querySelectorAll('.modal.on').forEach(m => m.classList.remove('on')); S.view = v; renderAll(); if (v === 'ronda' && isEd()) loadRondas(); if (v === 'meta' && S.metaDia) delete S.metaDia[mesDe('#mtMes')]; if (v === 'buscar') { buscarPlaca(); $('#bqQ').focus(); } if (v === 'ot') otView(); if (v === 'pre') preView(); window.scrollTo(0, 0); }
+const ALLV = ['tablero','atencion','mov','ronda','ot','pre','repuestos','meta','asig','liq','dashboard','historial','config','chofer','mis','buscar'];
 document.addEventListener('click', ev => { if (ev.target.closest('#bDni')) buscarDni(); });
 document.addEventListener('input', ev => { const t = ev.target; if (t.name === 'dni' && t.closest('#fCat')) { const v = t.value.replace(/\D/g, '').slice(0, 8); if (v !== t.value) t.value = v; if (v.length === 8) buscarDni(); } });
 document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.name === 'dni' && ev.target.closest('#fCat')) { ev.preventDefault(); buscarDni(); } });
@@ -1881,7 +2101,7 @@ document.addEventListener('keydown', ev => {
 });
 document.addEventListener('submit', ev => { ev.preventDefault(); const f = ev.target;
   if (['fLogin','fSignup','fForgot','fNewPass'].includes(f.id)) return authSubmit(f);
-  ({fOtCorr:() => guardarCorrelativo(f), fUpd:() => guardarCambio(f, false), fAsig:() => guardarAsig(f), fFecha:() => guardarFecha(f), fNew:() => registrar(f), fOtpc:() => guardarOtpc(f), fTrab:() => guardarTrab(f), fRepro:() => guardarRepro(f), fMov:() => registrarMov(f), fMeta:() => guardarMeta(f), fAj:() => guardarAjuste(f), fTar:() => guardarTarifa(f), fCat:() => addCat(f), fErpMan:() => guardarErpMan(f)}[f.id] || (() => {}))(); });
+  ({fOtCorr:() => guardarCorrelativo(f), fPreCorr:() => guardarPreCorr(f), fUpd:() => guardarCambio(f, false), fAsig:() => guardarAsig(f), fFecha:() => guardarFecha(f), fNew:() => registrar(f), fOtpc:() => guardarOtpc(f), fTrab:() => guardarTrab(f), fRepro:() => guardarRepro(f), fMov:() => registrarMov(f), fMeta:() => guardarMeta(f), fAj:() => guardarAjuste(f), fTar:() => guardarTarifa(f), fCat:() => addCat(f), fErpMan:() => guardarErpMan(f)}[f.id] || (() => {}))(); });
 document.addEventListener('change', ev => { const t = ev.target; if (t.id === 'erpFile') return cargarErp(t.files[0]); if (t.name === 'codigo' && t.form && t.form.id === 'fErpMan') return erpManPrefill(t);
   if (t.dataset.rid) setPerf(t.dataset.rid, {rol:t.value}, 'Rol actualizado.');
   if (t.dataset.pid) setPerf(t.dataset.pid, {persona:t.value.trim().toUpperCase() || null}, 'Nombre en el taller guardado.');

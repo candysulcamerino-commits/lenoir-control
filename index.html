@@ -394,6 +394,7 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
   <symbol id="i-mis" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></symbol>
   <symbol id="i-buscar" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
   <symbol id="i-meta" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/></symbol>
+  <symbol id="i-pre" viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/><path d="M4 7v12"/></symbol>
   <symbol id="i-ot" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/></symbol>
   <symbol id="i-asig" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16.5 14.2c2.8.2 4.5 2.2 4.5 5"/></symbol>
   <symbol id="i-liq" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v.01M18 14.5v.01"/></symbol>
@@ -447,6 +448,7 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
     <a href="#ronda" data-v="ronda"><svg><use href="#i-ronda"/></svg><span class="l">Ronda</span></a>
     <div class="ngr" data-g="aseso">Asesor y control de calidad</div>
     <a href="#ot" data-v="ot"><svg><use href="#i-ot"/></svg><span class="l">Orden de trabajo</span></a>
+    <a href="#pre" data-v="pre"><svg><use href="#i-pre"/></svg><span class="l">Presupuestos</span></a>
     <a href="#repuestos" data-v="repuestos"><svg><use href="#i-repuestos"/></svg><span class="l">Repuestos</span></a>
     <a href="#meta" data-v="meta"><svg><use href="#i-meta"/></svg><span class="l">Metas</span></a>
     <a href="#asig" data-v="asig"><svg><use href="#i-asig"/></svg><span class="l">Asignación</span></a>
@@ -639,6 +641,13 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
       <div class="fx"><button class="btn hide" type="button" id="otCfgBtn">⚙ N° de orden</button><button class="btn p" type="button" id="otNueva">+ Nueva orden</button></div></div>
     <div id="otCfgBox"></div>
     <div id="otBox"></div>
+  </section>
+
+  <section id="v-pre" class="hide">
+    <div class="top"><div><h1>Presupuestos</h1><div class="sub" id="preSub"></div></div>
+      <div class="fx"><button class="btn hide" type="button" id="preCfgBtn">⚙ N° de presupuesto</button><button class="btn p" type="button" id="preNueva">+ Nuevo presupuesto</button></div></div>
+    <div id="preCfgBox"></div>
+    <div id="preBox"></div>
   </section>
 
   <section id="v-asig" class="hide">

@@ -42,6 +42,12 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 
 - Botón «🖨 Imprimir» (orden guardada): hoja para el taller sin montos, formato del ERP mejorado (`otPDF`/`otPDFdoc`): N° en recuadro, cliente/vehículo, trabajo a realizar, mano de obra (código con color) y trabajadores. 1 hoja si se puede, máximo 2 (achica la letra). Abre la ventana de imprimir (`imprimirPDF`); en celular abre el PDF en otra pestaña.
 
+## Módulo Presupuestos (proformas)
+- Vista `pre` (roles con erp). Tablas `pre_proformas` (cabecera: serie, numero, tipo PRESUPUESTO/AMPLIACION, estado EMITIDO/ENVIADO/APROBADO/RECHAZADO/ANULADO, fecha, validez_dias, placa y auto, cliente, seguro, ot_ref, orden_id, observaciones, moneda, t_cambio, dscto_global) y `pre_lineas` (codigo, descripcion, cantidad, precio sin IGV, dscto). Solo lectura por RLS (es_asesor); se escribe con `guardar_proforma(jsonb)` (toma el N° de `pre_correlativo`, registra el auto) y `proforma_estado(id, estado, orden)`.
+- N° automático: `pre_config_correlativo(serie, n)` (es_admin, botón «⚙ N° de presupuesto»).
+- Aprobado → «Abrir orden de trabajo»: abre una OT nueva con el auto y las líneas copiadas; al guardarla queda APROBADO y enlazado (`orden_id`).
+- Impresión con precios (formato proforma del ERP, LENOIR S.A.C. RUC 20605445781), opción «sin código».
+
 ## Pendiente
 - Etapa 7 (Administración) y Etapa 8 (avisos con la app cerrada).
 - Decidir espacio de fotos (1 GB gratis en Supabase).
