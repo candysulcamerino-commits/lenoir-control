@@ -271,8 +271,10 @@ function estEntrega(os, hoy) {
   return {f, dias:Math.round(dias), t:Math.round(t * 100) / 100, re, tarde:!!gil && f > gil};
 }
 // orden de la ronda: primero los atrasados, luego los que se entregan hoy y después el resto
-const RSEC = [['ATRASADOS', 'var(--rojo)', [204,0,0]], ['SE ENTREGAN HOY', 'var(--nara)', [255,109,1]], ['EN PROCESO', 'var(--cel)', [41,171,226]]];
-const rSec = sit => sit === 'ATRASADO' ? 0 : sit === 'HOY SE ENTREGA' ? 1 : 2;
+const RSEC = [['ATRASADOS', 'var(--rojo)', [204,0,0]], ['SE ENTREGAN HOY', 'var(--nara)', [255,109,1]], ['EN PROCESO', 'var(--cel)', [41,171,226]], ['FALTA ABRIR OT', 'var(--mute)', [110,120,130]]];
+const rSec = r => r[17] ? 3 : r[13] === 'ATRASADO' ? 0 : r[13] === 'HOY SE ENTREGA' ? 1 : 2;  // r = fila de la ronda
+// carro que llegó pero aún no tiene su orden: OT provisional o sin OT, y sin horas ni paños (en el Excel dice «SIN INFO»)
+const porAbrir = os => os.every(o => (o.otProvisional || !String(o.ot || '').trim()) && !(+o.horas) && !(+o.panos)) || os.every(o => norm(o.etapa) === 'SININFO');
 function rondaAgrupar(L, dia) {
   const G = new Map(); L.forEach(x => { const k = norm(x.o.placa); if (!G.has(k)) G.set(k, []); G.get(k).push(x); });
   const rows = [], niv = [], ids = [];
@@ -285,10 +287,10 @@ function rondaAgrupar(L, dia) {
     const ult = f => fmt(xs.map(x => f(x.o)).filter(Boolean).sort().pop() || '');
     const es = estEntrega(xs.map(x => x.o), dia);
     rows.push([o.placa, '', o.modelo || '', o.color || '', uno(x => x.sede), uno(x => x.asesorAgp), uno(x => x.planchador), suma(x => x.horas), uno(x => x.pintor), suma(x => x.panos),
-      ult(x => x.fTerm), ult(x => x.fGilde), uno(x => x.etapa), sitEntrega(o, w.e, dia), NIV[w.e.nivel].t, es ? fmt(es.f) : '', es && es.tarde ? 1 : 0]);
+      ult(x => x.fTerm), ult(x => x.fGilde), (porAbrir(xs.map(x => x.o)) ? 'FALTA ABRIR OT' : uno(x => x.etapa)), sitEntrega(o, w.e, dia), NIV[w.e.nivel].t, es ? fmt(es.f) : '', es && es.tarde ? 1 : 0, porAbrir(xs.map(x => x.o)) ? 1 : 0]);
     niv.push(w.e.nivel); ids.push(o._id);
   });
-  const ix = rows.map((r, i) => i).sort((a, b) => rSec(rows[a][13]) - rSec(rows[b][13]) || a - b);
+  const ix = rows.map((r, i) => i).sort((a, b) => rSec(rows[a]) - rSec(rows[b]) || a - b);
   return {rows:ix.map(i => rows[i]), niv:ix.map(i => niv[i]), ids:ix.map(i => ids[i])};
 }
 function rRow(r, niv, id) { // r = fila de 15 columnas, igual que el PDF
@@ -297,7 +299,7 @@ function rRow(r, niv, id) { // r = fila de 15 columnas, igual que el PDF
     '<td class="c-pl"><b>' + esc(r[0]) + '</b><div class="sm">' + esc([r[2], r[3]].filter(Boolean).join(' · ') || '—') + '</div></td>' +
     '<td class="c-x">' + esc(r[4]) + '<div class="sm">' + esc(r[5]) + '</div></td>' +
     '<td class="c-x">' + (r[6] ? esc(r[6]) + ' · ' + esc(r[7]) + ' h' : '<span class="motivo">—</span>') + '<div class="sm">' + (r[8] ? esc(r[8]) + ' · ' + esc(r[9]) + ' paños' : '') + '</div></td>' +
-    '<td class="c-et"><span>' + esc(r[12]) + '</span><div class="sm r-pp">' + esc([r[6], r[8]].filter(Boolean).join(' / ')) + '</div></td>' +
+    '<td class="c-et"><span>' + esc(r[12]) + '</span>' + (r[17] && id ? '<div style="margin-top:6px">' + abrirOtBtn(id, r[0]) + '</div>' : '<div class="sm r-pp">' + esc([r[6], r[8]].filter(Boolean).join(' / ')) + '</div>') + '</td>' +
     '<td class="c-x nw">' + esc(r[10]) + '</td><td class="nw c-fg">' + (esc(r[11]) || '<span class="motivo">sin fecha</span>') + '</td>' +
     '<td class="nw c-fg"' + (r[16] ? ' style="color:var(--rojo);font-weight:700" title="Según lo que suele tardar, no llega a la F. Gilde"' : '') + '>' + (r[15] ? esc(r[15]) : '<span class="motivo">—</span>') + '</td>' +
     '<td class="c-al"><span class="pill" style="background:' + (SIT_COL[sit] || ESTC[sit] || '#555') + '">' + esc(sit) + '</span></td></tr>';
@@ -319,7 +321,7 @@ function ronda() {
   const nf = (sd ? 1 : 0) + (ff ? 1 : 0); $('#rCnt').textContent = nf; $('#rCnt').classList.toggle('hide', !nf);
   $('#rSub').textContent = R ? 'Ronda guardada del ' + fmt(R.dia) : 'Ronda del ' + fmt($('#rDia').value || hoyS()) + ' · se arma sola con los datos de la app.';
   let sec = -1;
-  $('#rBody').innerHTML = rows.length ? rows.map((r, i) => { const k = rSec(r[13]), cab = k !== sec ? (sec = k, '<tr class="rsec" style="--k:' + RSEC[k][1] + '"><td colspan="9"><b>' + RSEC[k][0] + '</b><span>' + rows.filter(x => rSec(x[13]) === k).length + '</span></td></tr>') : '';
+  $('#rBody').innerHTML = rows.length ? rows.map((r, i) => { const k = rSec(r), cab = k !== sec ? (sec = k, '<tr class="rsec" style="--k:' + RSEC[k][1] + '"><td colspan="9"><b>' + RSEC[k][0] + '</b><span>' + rows.filter(x => rSec(x) === k).length + '</span></td></tr>') : '';
     return cab + rRow(r, niv[i], ids[i]); }).join('') : '<tr><td colspan="9"><div class="empty">No hay vehículos para esta ronda.</div></td></tr>';
 }
 
@@ -607,9 +609,9 @@ async function rondaPDF() {
   const R = S.rondaVer || rondaData(), dia = R.dia; if (!R.rows.length) return toast('No hay vehículos para la ronda.');
   if (!window.jspdf) return toast('No se pudo cargar el generador de PDF. Revisa tu conexión.');
   const doc = new window.jspdf.jsPDF({orientation:'landscape', unit:'mm', format:'a4'});
-  const ix = R.rows.map((r, i) => i).sort((a, b) => rSec(R.rows[a][13]) - rSec(R.rows[b][13]) || a - b), body = [], nvs = [], tds = [];
-  ix.forEach((i, n) => { const k = rSec(R.rows[i][13]);
-    if (!n || rSec(R.rows[ix[n - 1]][13]) !== k) { body.push([{content:RSEC[k][0] + '  (' + ix.filter(j => rSec(R.rows[j][13]) === k).length + ')', colSpan:15, styles:{fillColor:RSEC[k][2], textColor:[255,255,255], fontStyle:'bold', fontSize:9}}]); nvs.push(null); }
+  const ix = R.rows.map((r, i) => i).sort((a, b) => rSec(R.rows[a]) - rSec(R.rows[b]) || a - b), body = [], nvs = [], tds = [];
+  ix.forEach((i, n) => { const k = rSec(R.rows[i]);
+    if (!n || rSec(R.rows[ix[n - 1]]) !== k) { body.push([{content:RSEC[k][0] + '  (' + ix.filter(j => rSec(R.rows[j]) === k).length + ')', colSpan:15, styles:{fillColor:RSEC[k][2], textColor:[255,255,255], fontStyle:'bold', fontSize:9}}]); nvs.push(null); }
     const r = R.rows[i]; body.push(r.slice(0, 15).filter((x, c) => c !== 1).concat([r[15] || ''])); nvs.push(R.niv[i]); tds[body.length - 1] = !!r[16]; });
   pdfHead(doc, 297, 'RONDA DIARIA', 'Ronda del ' + fmt(dia) + ' · ' + R.rows.length + ' vehículos · generada ' + fmtTs(R.ts || new Date().toISOString()));
   doc.autoTable({startY:25, head:[['PLACA','MODELO','COLOR','SEDE','ASESOR AGP','PLANCH','HORAS','PINTOR','PAÑOS','F. SALIDA','F. GILDE','ETAPA/AREA','ESTADO GENERAL','ALERTA','SUGERIDA']], body,
@@ -2123,7 +2125,7 @@ document.addEventListener('click', ev => {
   if (t.id === 'bMisRef') return loadMis();
   if (t.id === 'bRpdf') return rondaPDF();
   if (t.id === 'bRdia') return reportePDF();
-  if (t.id === 'bRxls') { const R = S.rondaVer || rondaData(); return xls('Ronda_Lenoir_' + R.dia + '.xlsx', ['PLACA','MODELO','COLOR','SEDE','ASESOR AGP','PLANCH','HORAS','PINTOR','PAÑOS','F. SALIDA','F. GILDE','ETAPA/AREA','ESTADO GENERAL','ALERTA','SUGERIDA'], R.rows.slice().sort((a, b) => rSec(a[13]) - rSec(b[13])).map(r => r.slice(0, 15).filter((x, i) => i !== 1).concat([r[15] || '']))); }
+  if (t.id === 'bRxls') { const R = S.rondaVer || rondaData(); return xls('Ronda_Lenoir_' + R.dia + '.xlsx', ['PLACA','MODELO','COLOR','SEDE','ASESOR AGP','PLANCH','HORAS','PINTOR','PAÑOS','F. SALIDA','F. GILDE','ETAPA/AREA','ESTADO GENERAL','ALERTA','SUGERIDA'], R.rows.slice().sort((a, b) => rSec(a) - rSec(b)).map(r => r.slice(0, 15).filter((x, i) => i !== 1).concat([r[15] || '']))); }
   if (t.id === 'bMxls') return xls('Llegadas_salidas_Lenoir_' + hoyS() + '.xlsx', ['DIA','CARROS EN TALLER','OT ABIERTAS','LLEGARON','SALIERON','PLACAS QUE LLEGARON','PLACAS QUE SALIERON'], conteoVivo().slice().reverse().map(c => [c.dia, c.en_taller, c.ordenes_abiertas, c.llegaron, c.salieron, (c.placas_llegaron || []).join(', '), (c.placas_salieron || []).join(', ')]));
   if (t.id === 'bXls') { const L = S.tbList || []; return xls('Carros_en_taller_' + hoyS() + '.xlsx', ['PLACA','OT','OT PROVISIONAL','PC','PC PENDIENTE','MARCA','MODELO','COLOR','SEDE','ASESOR AGP','ASESOR LENOIR','CIA SEGURO','PLANCHADOR','HORAS','PINTOR','PAÑOS','TERCERO','MECANICA','F. INGRESO','LLEGADA (CHOFER)','F. PROM TRAB TERM','F. GILDE','F. SALIDA REAL','SALIDA (CHOFER)','ETAPA','ESTADO GENERAL','DIAS HABILES RESTANTES','ALERTA','MOTIVOS','ULTIMA ACTUALIZACION'], L.map(({o, e}) => [o.placa, o.ot, o.otProvisional ? 'SI' : '', o.pc, o.pcPendiente ? 'SI' : '', o.marca, o.modelo, o.color, o.sede, o.asesorAgp, o.asesorLenoir, o.cia, o.planchador, o.horas, o.pintor, o.panos, o.tercero, o.mecanica, o.fIngreso, fmtTs(o.llegadaTs), o.fTerm, o.fGilde, o.fSalida, fmtTs(o.salidaTs), o.etapa, o.estado, e.dias, NIV[e.nivel].t, e.mot.join(' | '), fmtTs(o.ultimaAct)])); }
   if (t.id === 'bCfgSave') return guardarCfg();

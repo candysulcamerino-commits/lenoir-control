@@ -49,7 +49,7 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 - Impresión con precios (formato proforma del ERP, LENOIR S.A.C. RUC 20605445781), opción «sin código».
 
 ## Ronda
-- Una fila por placa (el carro es una unidad): sin N° de OT, trabajadores juntos, horas y paños sumados, la fecha más lejana; situación = la peor de sus OT. Ordenada en secciones: ATRASADOS, SE ENTREGAN HOY, EN PROCESO (`rondaAgrupar`, `RSEC`). Imprimir ronda y Reporte del día abren la ventana de imprimir.
+- Una fila por placa (el carro es una unidad): sin N° de OT, trabajadores juntos, horas y paños sumados, la fecha más lejana; situación = la peor de sus OT. Ordenada en secciones: ATRASADOS, SE ENTREGAN HOY, EN PROCESO y FALTA ABRIR OT (`rondaAgrupar`, `RSEC`, `rSec(fila)`; `porAbrir`: OT provisional o sin OT y sin horas ni paños, o etapa SIN INFO; muestra «FALTA ABRIR OT» y botón «Abrir orden de trabajo»). Imprimir ronda y Reporte del día abren la ventana de imprimir.
 - Columna SUGERIDA (`estEntrega`): f_ingreso + mediana de días según horas + paños×2 (`entrega_medianas()`, entregados del último año; `EST_DEF` de respaldo). Si ya pasó, se recalcula desde hoy según la etapa (60% / 35% / 15%). En rojo si es después de la F. Gilde. También en Orden de trabajo («Usar esta fecha»). No cambia la F. Gilde guardada.
 
 ## Pendiente
