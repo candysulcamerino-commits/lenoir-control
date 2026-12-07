@@ -48,6 +48,10 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 - Aprobado → «Abrir orden de trabajo»: abre una OT nueva con el auto y las líneas copiadas; al guardarla queda APROBADO y enlazado (`orden_id`).
 - Impresión con precios (formato proforma del ERP, LENOIR S.A.C. RUC 20605445781), opción «sin código».
 
+## Ronda
+- Una fila por placa (el carro es una unidad): sin N° de OT, trabajadores juntos, horas y paños sumados, la fecha más lejana; situación = la peor de sus OT. Ordenada en secciones: ATRASADOS, SE ENTREGAN HOY, EN PROCESO (`rondaAgrupar`, `RSEC`). Imprimir ronda y Reporte del día abren la ventana de imprimir.
+- Columna SUGERIDA (`estEntrega`): f_ingreso + mediana de días según horas + paños×2 (`entrega_medianas()`, entregados del último año; `EST_DEF` de respaldo). Si ya pasó, se recalcula desde hoy según la etapa (60% / 35% / 15%). En rojo si es después de la F. Gilde. También en Orden de trabajo («Usar esta fecha»). No cambia la F. Gilde guardada.
+
 ## Pendiente
 - Etapa 7 (Administración) y Etapa 8 (avisos con la app cerrada).
 - Decidir espacio de fotos (1 GB gratis en Supabase).

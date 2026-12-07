@@ -84,6 +84,8 @@ td.n{text-align:right;white-space:nowrap}td.nw{white-space:nowrap}
 .al{display:inline-flex;align-items:center;gap:6px;font-weight:700;white-space:nowrap}.al i{width:12px;height:12px;border-radius:50%}
 .motivo{font-size:12.5px;color:var(--mute)}
 .empty{padding:30px;text-align:center;color:var(--mute);background:var(--panel);border-radius:12px}
+.rsec td{background:transparent;padding:14px 10px 6px!important;border:0!important}.rsec b{display:inline-block;background:var(--k);color:#fff;padding:4px 12px;border-radius:8px;font-size:13px;letter-spacing:.04em}.rsec span{margin-left:8px;font-weight:700;color:var(--k)}
+.otsug{grid-column:1/-1;margin-top:-4px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .note{background:var(--celS);border-left:4px solid var(--cel);padding:10px 12px;border-radius:8px;font-size:14px;margin:10px 0}
 .mvop{display:flex;align-items:center;gap:10px;margin-top:8px;padding:10px 12px;min-height:46px;border-radius:10px;background:var(--card,#fff);border:1px solid rgba(0,0,0,.08);cursor:pointer;font-size:15px}.mvop input{width:20px;height:20px;flex:none;accent-color:var(--cel)}
 .warn{background:light-dark(#fff4e5,#2a1b08);border-left-color:var(--nara)}
@@ -574,7 +576,7 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
 
   <section id="v-ronda" class="hide">
     <div class="top"><div><h1>Ronda diaria</h1><div class="sub" id="rSub">Se arma sola con los datos de la app.</div></div>
-      <div class="fx"><button class="btn" id="bRguard" type="button">Rondas guardadas</button><button class="btn" id="bRdia" type="button">Reporte del día</button><button class="btn" id="bRxls" type="button">Excel</button><button class="btn p" id="bRpdf" type="button">Descargar PDF</button></div></div>
+      <div class="fx"><button class="btn" id="bRguard" type="button">Rondas guardadas</button><button class="btn" id="bRdia" type="button">🖨 Reporte del día</button><button class="btn" id="bRxls" type="button">Excel</button><button class="btn p" id="bRpdf" type="button">🖨 Imprimir ronda</button></div></div>
     <div id="rVer"></div>
     <div class="hero" id="rHero"></div>
     <div class="tbbar">
@@ -582,7 +584,7 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
       <button class="btn" id="bRopt" type="button">Sede y fecha <span class="cnt blue hide" id="rCnt">0</span></button>
     </div>
     <div class="fchips" id="rChips"></div>
-    <div class="scroll tbwrap"><table class="tbl" id="rTable"><thead><tr><th class="bar"></th><th>PLACA</th><th>OT</th><th>SEDE Y ASESOR</th><th>PLANCHADO · PINTURA</th><th>ETAPA</th><th>FIN TRAB.</th><th>F. GILDE</th><th>SITUACIÓN</th></tr></thead><tbody id="rBody"></tbody></table></div>
+    <div class="scroll tbwrap"><table class="tbl" id="rTable"><thead><tr><th class="bar"></th><th>PLACA</th><th>SEDE Y ASESOR</th><th>PLANCHADO · PINTURA</th><th>ETAPA</th><th>FIN TRAB.</th><th>F. GILDE</th><th title="Cuándo suele salir un carro con esas horas y paños">SUGERIDA</th><th>SITUACIÓN</th></tr></thead><tbody id="rBody"></tbody></table></div>
     <p class="motivo">FIN TRAB. = F. PROM TRAB TERM (en el PDF sale como F. SALIDA) · F. GILDE = fecha de entrega (F. PROM SALIDA), igual que en la Hoja 787.</p>
 
     <div class="modal" id="mdRopt" role="dialog" aria-modal="true" aria-labelledby="mdRoptT"><div class="box">
