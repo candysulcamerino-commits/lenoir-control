@@ -1370,15 +1370,19 @@ async function otAbrir(id) {
     mon_franq:cab?.mon_franq || '', franquicia:cab?.franquicia ?? '', descuento:cab?.descuento ?? 0, observaciones:cab?.observaciones || o.obs || '', f_cierre:cab?.f_cierre || '', estado:cab?.estado || 'ABIERTA'},
     lin:lin.map(l => ({codigo:l.codigo, descripcion:l.descripcion || '', moneda:l.moneda || 'S', costo_total:l.costo_total ?? 0, cantidad:l.cantidad ?? 0, precio:l.precio ?? 0, dscto:l.dscto ?? 0,
       trabajador:l.trabajador || '', costo_hora:l.costo_hora ?? '', horas:l.horas ?? 0, minutos:l.minutos ?? 0}))};
+  const T = S.ot;  // esta apertura; si se abre otra orden (o la misma otra vez) mientras carga, no se mezclan las líneas
   if (!cab && id) { // orden que vino del Excel/ERP: mano de obra desde el detalle del ERP (o, si no hay, su planchador y pintor)
     const E = o.ot ? (await soft(q(sb.rpc('erp_detalle_de', {p_placas:[norm(o.placa)], p_ots:[String(o.ot)]})))).filter(e => String(e.ot) === String(o.ot)).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo)) || a.seq - b.seq) : [];
-    if (E.length) E.forEach(e => S.ot.lin.push(otNueva(e.codigo, {descripcion:e.descripcion || '', cantidad:e.cantidad ?? (e.codigo === '03' || e.codigo === '05' ? 1 : 0),
+    if (S.ot !== T) return;
+    T.lin = [];
+    if (E.length) E.forEach(e => T.lin.push(otNueva(e.codigo, {descripcion:e.descripcion || '', cantidad:e.cantidad ?? (e.codigo === '03' || e.codigo === '05' ? 1 : 0),
       trabajador:e.codigo === '01' ? o.planchador || '' : e.codigo === '02' ? o.pintor || '' : ''})));
     else {
-      if (o.horas || o.planchador) S.ot.lin.push(otNueva('01', {cantidad:o.horas || 0, trabajador:o.planchador || ''}));
-      if (o.panos || o.pintor) S.ot.lin.push(otNueva('02', {cantidad:o.panos || 0, trabajador:o.pintor || ''}));
+      if (o.horas || o.planchador) T.lin.push(otNueva('01', {cantidad:o.horas || 0, trabajador:o.planchador || ''}));
+      if (o.panos || o.pintor) T.lin.push(otNueva('02', {cantidad:o.panos || 0, trabajador:o.pintor || ''}));
     }
   }
+  if (S.ot !== T) return;
   if (S.view !== 'ot') location.hash = '#ot'; else otEditor();
   otRellenarGuardado();
 }
@@ -1444,7 +1448,6 @@ function otEditor() {
     h += per.length ? '<div class="otlin">' + per.map(({l, i}) => { const k = OT_COD[l.codigo] || ['Otro', 'var(--mute)'], lista = l.codigo === '01' ? 'lOtPl' : l.codigo === '02' ? 'lOtPt' : 'lOtTodos';
       const tc = otNum(l.costo_hora) * otNum(l.cantidad);
       return '<div class="otl" style="--k:' + k[1] + '" data-i="' + i + '"><div class="r"><span class="it">' + (i + 1) + '</span><b>' + l.codigo + ' · ' + k[0] + '</b><span class="mu">' + (l.codigo === '01' ? otNum(l.cantidad) + ' h' : l.codigo === '02' ? otNum(l.cantidad) + ' paños' : '') + '</span></div>' +
-        '<div class="ottrab">' + esc(l.descripcion || '—') + '</div>' +
         '<div class="f3"><label class="w2">Trabajador<input data-f="trabajador" list="' + lista + '" value="' + esc(l.trabajador) + '" placeholder="Nombre"' + (ro ? ' disabled' : '') + '></label>' +
         '<label>Costo x hora<input data-f="costo_hora" type="number" step="0.01" value="' + esc(l.costo_hora) + '"' + (ro ? ' disabled' : '') + '></label>' +
         '<label>Horas<input data-f="horas" type="number" min="0" value="' + esc(l.horas) + '"' + (ro ? ' disabled' : '') + '></label>' +
