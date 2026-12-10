@@ -190,11 +190,11 @@ details.sec>summary::before{content:"›";color:var(--cel);font-size:22px;transi
     /* tablero como tarjetas */
   .tbl thead{display:none}.tbwrap{border:0}
   .tbl,.tbl tbody{display:block}
-  .tbl tr.row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"pl di" "et fg" "al al";gap:4px 10px;padding:12px 12px 12px 18px;border:1px solid var(--line);border-radius:14px;margin-bottom:10px;position:relative;background:var(--bg)}
+  .tbl tr.row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"pl di" "pl fi" "et fg" "al al";gap:4px 10px;padding:12px 12px 12px 18px;border:1px solid var(--line);border-radius:14px;margin-bottom:10px;position:relative;background:var(--bg)}
   .tbl td:not(.bar){border:0;padding:0;background:none!important}
   .tbl td.bar{border:0;padding:0;position:absolute;left:0;top:0;bottom:0;width:7px;border-radius:14px 0 0 14px}
   .tbl .c-pl{grid-area:pl}.tbl .c-pl b{font-size:19px}.tbl .c-di{grid-area:di;font-weight:700;text-align:right}
-  .tbl .c-et{grid-area:et}.tbl .c-fg{grid-area:fg;text-align:right}.tbl .c-fg::before{content:"Entrega ";color:var(--mute);font-size:12px}
+  #rTable tr.row{grid-template-areas:"pl fi" "pl fg" "et sg" "al al"}.tbl .c-sg{grid-area:sg;text-align:right}.tbl .c-sg::before{content:"Sugerida ";color:var(--mute);font-size:12px;font-weight:400}.tbl .c-fi{grid-area:fi;text-align:right;font-size:14px}.tbl .c-fi::before{content:"Ingreso ";color:var(--mute);font-size:12px}.tbl .c-et{grid-area:et}.tbl .c-fg{grid-area:fg;text-align:right}.tbl .c-fg::before{content:"Entrega ";color:var(--mute);font-size:12px}
   .tbl .c-al{grid-area:al;border-top:1px dashed var(--line)!important;padding-top:6px}
   .tbl .c-ot,.tbl .c-x{display:none}
   .tbl tr:not(.row) td{display:block}
@@ -287,6 +287,8 @@ body{padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}
 .segm button b{font:800 18px "Barlow Condensed"}.segm button.on{background:var(--ink);color:var(--bg)}.segm button.on[data-mvt=LLEGADA]{background:var(--cel);color:#000}
 .chipal.info{cursor:default}
 #mvTable th:nth-child(5),#mvTable td.c-di{text-align:center}
+@media (min-width:760px){#rTable th,#rTable tr:not(.rsec) td{text-align:center!important;vertical-align:middle}#rTable td .tag{margin-left:4px}}
+@media (min-width:760px){#tbTable th,#tbTable td{text-align:center!important;vertical-align:middle}#tbTable td.c-al .sm{max-width:300px;margin:2px auto 0}#tbTable td .tag{margin-left:4px}}
 @media (min-width:760px){#tbTable th[data-s="dias"],#tbTable td.c-di,#atTable th:nth-child(6),#atTable td.c-di{text-align:center!important}}
 @media (min-width:760px){#rpTable th:nth-child(n+5):nth-child(-n+8),#rpTable td:nth-child(n+5):nth-child(-n+8){text-align:center!important}#rpTable td{vertical-align:middle}#lqTable th:nth-child(n+3):nth-child(-n+8),#lqTable td:nth-child(n+3):nth-child(-n+8){text-align:center!important}#lqTable td{vertical-align:middle}#rpTable td.c-al .tag{display:block;margin:4px auto 0;width:max-content}}
 .r-mob,.r-pp{display:none}
@@ -474,7 +476,7 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
   <!-- ===== TABLERO ===== -->
   <section id="v-tablero" class="hide">
     <div class="top"><div><h1>Carros en taller</h1><div class="sub" id="tbSub"></div></div>
-      <div class="fx"><button class="btn" id="bResumen" type="button">Resumen del día</button><button class="btn hide" id="bErp" type="button">Cargar ERP</button><button class="btn" id="bXls" type="button">Exportar</button><button class="btn p" id="bNuevo" type="button">+ Registrar vehículo</button></div></div>
+      <div class="fx"><button class="btn" id="bResumen" type="button">Resumen del día</button><button class="btn hide" id="bErp" type="button">Cargar ERP</button><button class="btn" id="bXls" type="button">Exportar</button></div></div>
     <div class="segm vtab" role="tablist" aria-label="Qué carros ver"><button type="button" role="tab" data-go="tablero" aria-selected="true" class="on">Todos los carros</button><button type="button" role="tab" data-go="atencion" aria-selected="false">Requieren atención <b class="atN">0</b></button></div>
     <div class="hero" id="tbHero"></div>
     <div class="modal" id="mdErp" role="dialog" aria-modal="true" aria-labelledby="mdErpT"><div class="box">
