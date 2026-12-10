@@ -714,7 +714,7 @@ function preLista() {
   $('#preBox').innerHTML = h;
   const i = $('#preQ'); i.oninput = () => { const p = i.selectionStart; preLista(); const j = $('#preQ'); j.focus(); j.setSelectionRange(p, p); };
 }
-const preLinea = (cod, extra) => Object.assign({codigo:cod || '01', descripcion:'', cantidad:cod === '03' || cod === '05' ? 1 : 0, precio:0, dscto:0}, extra || {});
+const preLinea = (cod, extra) => Object.assign({codigo:cod || '01', descripcion:otTit(cod || '01') + '\n', cantidad:cod === '03' || cod === '05' ? 1 : 0, precio:0, dscto:0}, extra || {});
 async function preAbrir(id, base) {
   let c = {}, lin = [];
   if (id) { c = (await soft(q(sb.from('pre_proformas').select('*').eq('id', id))))[0] || {}; lin = await soft(q(sb.from('pre_lineas').select('*').eq('proforma_id', id).order('item'))); }
@@ -854,19 +854,19 @@ function prePDFdoc(T, F) {
   doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...NAVY); doc.text('DETALLE DEL PRESUPUESTO', M, y); y += 2.5;
   const sinC = T.sinCod, NOM = {'01':'Planchado', '02':'Pintura', '03':'Repuestos', '04':'Mecánica', '05':'Terceros'};
   const head = [['#', 'DESCRIPCIÓN', 'CANT.', 'P. UNIT.', 'DSCTO.', 'IMPORTE']];
-  const body = T.lin.map((l, i) => { const c = otLinea(l), d = v(l.descripcion) || '—';
-    return [String(i + 1), (sinC ? '' : (NOM[l.codigo] || 'Otro').toUpperCase() + '\n') + d, nfmt(l.cantidad), s2(otNum(l.precio)), otNum(l.dscto) ? nfmt(l.dscto) + '%' : '—', s2(c.sub)]; });
+  const partes = l => { const ls = (v(l.descripcion) || '—').split(/\r?\n/); return esTit(ls[0]) ? {tit:ls[0].trim().toUpperCase(), resto:ls.slice(1).join('\n')} : {tit:(NOM[l.codigo] || 'Otro').toUpperCase(), resto:ls.join('\n')}; };
+  const body = T.lin.map((l, i) => { const c = otLinea(l), p0 = partes(l);
+    return [String(i + 1), p0.tit + '\n' + p0.resto, nfmt(l.cantidad), s2(otNum(l.precio)), otNum(l.dscto) ? nfmt(l.dscto) + '%' : '—', s2(c.sub)]; });
   doc.autoTable({startY:y, head, body:body.length ? body : [['', 'Sin líneas.', '', '', '', '']], theme:'plain', margin:{left:M, right:M, bottom:18},
     styles:{fontSize:F, cellPadding:{top:2, bottom:2, left:2.5, right:2.5}, textColor:[20, 24, 30], valign:'middle', overflow:'linebreak'},
     headStyles:{fillColor:NAVY, textColor:[255, 255, 255], fontStyle:'bold', fontSize:F - 1.4},
     alternateRowStyles:{fillColor:SUAVE},
     columnStyles:{0:{cellWidth:9, halign:'center', textColor:GR}, 2:{cellWidth:16, halign:'right'}, 3:{cellWidth:24, halign:'right'}, 4:{cellWidth:18, halign:'right'}, 5:{cellWidth:27, halign:'right', fontStyle:'bold'}},
     didParseCell:d => { if (d.section === 'head' && d.column.index >= 2) d.cell.styles.halign = 'right'; if (d.section === 'head' && d.column.index === 0) d.cell.styles.halign = 'center'; },
-    willDrawCell:d => { if (!sinC && d.section === 'body' && d.column.index === 1) { d.cell.text = []; } },
-    didDrawCell:d => { if (sinC || d.section !== 'body' || d.column.index !== 1) return; const l = T.lin[d.row.index]; if (!l) return;
-      const k = OT_RGB[l.codigo] || GR, x = d.cell.x + 2.5; let yy = d.cell.y + 2 + F * 0.3;
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(F - 2.2); doc.setTextColor(...k); doc.text((NOM[l.codigo] || 'Otro').toUpperCase(), x, yy);
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(F); doc.setTextColor(20, 24, 30); doc.text(doc.splitTextToSize(v(l.descripcion) || '—', d.cell.width - 5), x, yy + F * 0.42); }});
+    willDrawCell:d => { if (d.section === 'body' && d.column.index === 1 && T.lin[d.row.index]) { d.cell._t1 = d.cell.text[0]; d.cell.text = [''].concat(d.cell.text.slice(1)); } },
+    didDrawCell:d => { if (d.section !== 'body' || d.column.index !== 1 || d.cell._t1 == null) return; const l = T.lin[d.row.index];
+      const k = sinC ? [0, 0, 0] : (OT_RGB[l.codigo] || GR); doc.setFont('helvetica', 'bold'); doc.setFontSize(F); doc.setTextColor(...k);
+      doc.text(d.cell._t1, d.cell.x + d.cell.padding('left'), d.cell.y + d.cell.padding('top') + F / doc.internal.scaleFactor * 0.85); }});
   y = doc.lastAutoTable.finalY; doc.setDrawColor(...LN); doc.setLineWidth(0.3); doc.line(M, y, W - M, y); y += 6;
   if (y > H - 62) { doc.addPage(); y = 18; }
   // totales
@@ -893,6 +893,10 @@ function prePDFdoc(T, F) {
   return doc;
 }
 /* ---------- orden de trabajo impresa para el taller (sin montos) ---------- */
+const esTit = x => /^(PLANCHADO|PINTURA|TERCEROS?|MEC[AÁ]NICA|REPUESTOS?|PRESUPUESTOS?|OTROS?)\b/i.test(String(x || '').trim()) && String(x).trim().length <= 30;
+// dibuja en negrita la primera línea de la celda (título del trabajo)
+const titNegrita = doc => ({willDrawCell:d => { if (d.section === 'body' && d.column.index === 1 && d.cell.text && esTit(d.cell.text[0])) { d.cell._tit = d.cell.text[0]; d.cell.text = [''].concat(d.cell.text.slice(1)); } },
+  didDrawCell:d => { if (!d.cell._tit) return; const fs = d.cell.styles.fontSize; doc.setFont('helvetica', 'bold'); doc.setFontSize(fs); doc.setTextColor(0, 0, 0); doc.text(d.cell._tit, d.cell.x + d.cell.padding('left'), d.cell.y + d.cell.padding('top') + fs / doc.internal.scaleFactor * 0.85); }});
 const OT_RGB = {'01':[255,109,1], '02':[41,171,226], '03':[106,27,154], '04':[46,158,79], '05':[110,120,130]};
 function otPDF() {
   const T = S.ot; if (!T) return;
@@ -957,7 +961,8 @@ function otPDFdoc(T, F) {
     head:[['CÓD.', 'DESCRIPCIÓN', 'HRS']], body:lin.length ? lin.map(l => [l.codigo, v(l.descripcion) || '—', hrs(l)]) : [['', 'Sin mano de obra registrada.', '']],
     columnStyles:{0:{cellWidth:17, fontStyle:'bold'}, 2:{cellWidth:15, halign:'right', fontStyle:'bold'}},
     didParseCell:d => { if (d.section === 'body' && d.column.index === 0) { const c = OT_RGB[d.cell.raw]; if (c) d.cell.styles.textColor = c; } },
-    didDrawCell:d => { if (d.section === 'body' && d.column.index === 0) { const c = OT_RGB[d.cell.raw]; if (c) { doc.setFillColor(...c); doc.rect(d.cell.x, d.cell.y, 1.4, d.cell.height, 'F'); } } }}));
+    willDrawCell:titNegrita(doc).willDrawCell,
+    didDrawCell:d => { titNegrita(doc).didDrawCell(d); if (d.section === 'body' && d.column.index === 0) { const c = OT_RGB[d.cell.raw]; if (c) { doc.setFillColor(...c); doc.rect(d.cell.x, d.cell.y, 1.4, d.cell.height, 'F'); } } }}));
   const pagMO = doc.getNumberOfPages(), finMO = doc.lastAutoTable.finalY;
   const trab = []; lin.forEach(l => { const n = v(l.trabajador); if (!n) return; const t = trab.find(x => x[0] === n); if (t) t[1] += otNum(l.cantidad); else trab.push([n, otNum(l.cantidad)]); });
   doc.setPage(1);
@@ -1552,6 +1557,9 @@ function choferView() {
 }
 
 /* ---------- ORDEN DE TRABAJO (abrir órdenes en la app: datos generales, mano de obra, personal asignado) ---------- */
+const otTit = c => ((OT_COD[c] || ['Otro'])[0]).toUpperCase();
+// al cambiar el código: si la descripción está vacía o solo tiene el título, se cambia el título
+const otCambiaTit = l => { const ls = String(l.descripcion || '').split(/\r?\n/); if (!String(l.descripcion || '').trim() || esTit(ls[0])) { ls[0] = otTit(l.codigo); l.descripcion = ls.length > 1 ? ls.join('\n') : ls[0] + '\n'; } };
 const OT_COD = {'01':['Planchado','var(--nara)'], '02':['Pintura','var(--cel)'], '03':['Terceros','var(--para)'], '04':['Mecánica','var(--verde)'], '05':['Repuestos','var(--mute)']};
 const OT_TIPOS = ['PLANCHADO Y PINTURA','PLANCHADO','PINTURA','MECANICA','PLANCHADO, PINTURA Y MECANICA','REPUESTOS','TERCEROS'];
 const IGV = 0.18;
@@ -1666,7 +1674,7 @@ function otTarifa(cod) {
   const t = (S.tarifas || []).filter(x => x.tipo === tipo && x.grupo === grupo).sort((a, b) => String(b.vigenteDesde || '').localeCompare(String(a.vigenteDesde || '')))[0];
   return t ? t.base : '';
 }
-const otNueva = (cod, extra) => Object.assign({codigo:cod || '01', descripcion:'', moneda:'S', costo_total:0, cantidad:cod === '03' || cod === '05' ? 1 : 0, precio:0, dscto:0, trabajador:'', costo_hora:otTarifa(cod || '01'), horas:0, minutos:0}, extra || {});
+const otNueva = (cod, extra) => Object.assign({codigo:cod || '01', descripcion:otTit(cod || '01') + '\n', moneda:'S', costo_total:0, cantidad:cod === '03' || cod === '05' ? 1 : 0, precio:0, dscto:0, trabajador:'', costo_hora:otTarifa(cod || '01'), horas:0, minutos:0}, extra || {});
 // entrega sugerida para la orden abierta (todas las OT abiertas del carro, más esta)
 function otSugHTML() {
   const T = S.ot; if (!T) return ''; if (!S.estTab) { estCargar().then(() => { if (S.ot === T && T.tab === 'gen' && $('#otGen')) { otLeerGen(); otEditor(); } }); return ''; }
@@ -1858,7 +1866,7 @@ $('#v-pre').addEventListener('click', ev => {
   if (t.closest('#prePdf')) { prePDF(true); return; }
   if (t.closest('#preAOT')) { preAbrirOT(); return; }
   if (t.closest('#preBusca')) { preBuscarAuto(); return; }
-  const ad = t.closest('[data-preadd]'); if (ad) { preLeer(); S.pre.lin.push(preLinea(ad.dataset.preadd)); S.pre.dirty = true; preEditor(); const ls = document.querySelectorAll('#preBox .otl'); ls[ls.length - 1]?.querySelector('textarea')?.focus(); return; }
+  const ad = t.closest('[data-preadd]'); if (ad) { preLeer(); S.pre.lin.push(preLinea(ad.dataset.preadd)); S.pre.dirty = true; preEditor(); const ls = document.querySelectorAll('#preBox .otl'); { const ta = ls[ls.length - 1]?.querySelector('textarea'); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } } return; }
   const dl = t.closest('.predel'); if (dl) { const i = +dl.closest('.otl').dataset.i; if (!confirm('¿Eliminar la línea ' + (i + 1) + '?')) return; preLeer(); S.pre.lin.splice(i, 1); S.pre.dirty = true; preEditor(); return; }
 });
 $('#v-pre').addEventListener('input', ev => {
@@ -1867,7 +1875,7 @@ $('#v-pre').addEventListener('input', ev => {
   const card = el.closest('.otl');
   if (el.id === 'preDg') S.pre.gen.dscto_global = el.value;
   else if (card && el.dataset.p) { const l = S.pre.lin[+card.dataset.i]; l[el.dataset.p] = el.value;
-    if (el.dataset.p === 'codigo') { preLeer(); preEditor(); return; }
+    if (el.dataset.p === 'codigo') { otCambiaTit(l); preLeer(); preEditor(); return; }
     const c = otLinea(l), sm = card.querySelector('.otsum'); if (sm) sm.innerHTML = '<span>Subtotal <b>' + s2(c.sub) + '</b></span><span>IGV <b>' + s2(c.igv) + '</b></span><span class="tt">Total <b>S/ ' + s2(c.tot) + '</b></span>'; }
   const tt = $('#preTot'); if (tt && el.id !== 'preDg') { tt.innerHTML = preTotHTML(preTot(S.pre.lin, S.pre.gen.dscto_global), S.pre.gen); }
   else if (tt) { const t = preTot(S.pre.lin, S.pre.gen.dscto_global), keep = el.selectionStart; tt.innerHTML = preTotHTML(t, S.pre.gen); const d = $('#preDg'); d.focus(); try { d.setSelectionRange(keep, keep); } catch (e) {} }
@@ -1895,7 +1903,7 @@ $('#v-ot').addEventListener('click', ev => {
   if (t.closest('#otBusca')) return otBuscarAuto();
   const es = t.closest('#otEstado'); if (es) { otLeerGen(); S.ot.gen.estado = es.dataset.e; if (es.dataset.e === 'CERRADA' && !S.ot.gen.f_cierre) S.ot.gen.f_cierre = hoyS(); if (es.dataset.e === 'ABIERTA') S.ot.gen.f_cierre = ''; return otGuardar(); }
   const tb = t.closest('[data-ottab]'); if (tb) { otLeerGen(); S.ot.tab = tb.dataset.ottab; otEditor(); return; }
-  const ad = t.closest('[data-otadd]'); if (ad) { S.ot.lin.push(otNueva(ad.dataset.otadd)); S.ot.dirty = true; otEditor(); const ls = document.querySelectorAll('.otl'); ls[ls.length - 1]?.querySelector('textarea')?.focus(); return; }
+  const ad = t.closest('[data-otadd]'); if (ad) { S.ot.lin.push(otNueva(ad.dataset.otadd)); S.ot.dirty = true; otEditor(); const ls = document.querySelectorAll('.otl'); { const ta = ls[ls.length - 1]?.querySelector('textarea'); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } } return; }
   const dl = t.closest('.otdel'); if (dl) { const i = +dl.closest('.otl').dataset.i; if (S.ot.lin[i].descripcion && !confirm('¿Eliminar la línea ' + (i + 1) + '?')) return; S.ot.lin.splice(i, 1); S.ot.dirty = true; otEditor(); }
 });
 $('#v-ot').addEventListener('input', ev => {
@@ -1903,7 +1911,7 @@ $('#v-ot').addEventListener('input', ev => {
   const el = ev.target, card = el.closest('.otl');
   if (el.name === 'anio_mod' || el.name === 'anio_fab') { const o = $('#otGen [name=' + (el.name === 'anio_mod' ? 'anio_fab' : 'anio_mod') + ']'); if (o) o.value = el.value; }  // los dos años siempre iguales
   if (card && el.dataset.f) { const l = S.ot.lin[+card.dataset.i]; l[el.dataset.f] = el.value;
-    if (el.dataset.f === 'codigo') { if (!otNum(l.costo_hora)) l.costo_hora = otTarifa(l.codigo); otEditor(); return; }
+    if (el.dataset.f === 'codigo') { otCambiaTit(l); if (!otNum(l.costo_hora)) l.costo_hora = otTarifa(l.codigo); otEditor(); return; }
     // actualiza los montos de la tarjeta sin perder el foco
     const c = otLinea(l), sm = card.querySelector('.otsum');
     if (sm && S.ot.tab === 'mo') sm.innerHTML = '<span>Precio con IGV <b>' + s2(otNum(l.precio) * (1 + IGV)) + '</b></span><span>Subtotal <b>' + s2(c.sub) + '</b></span><span>IGV <b>' + s2(c.igv) + '</b></span><span class="tt">Total <b>S/ ' + s2(c.tot) + '</b></span>';
