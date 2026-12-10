@@ -1014,8 +1014,9 @@ function otPDFdoc(T, F) {
   const tr = [[g.sede, g.pc ? 'PC ' + v(g.pc) : ''].map(v).filter(Boolean).join('  ·  '), v(g.asesor_gm), v(g.seguro)].filter(Boolean);
   tr.forEach((t, i) => doc.text(t, M, y + 5.5 + i * 5)); y += 5.5 + Math.max(1, tr.length) * 5 + 2;
   // mano de obra (izquierda) y trabajadores (derecha)
-  const lin = T.lin.filter(l => v(l.descripcion) || otNum(l.cantidad)).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo)));
-  const hrs = l => otNum(l.cantidad) ? otNum(l.cantidad).toFixed(2) : '';
+  const lin = T.lin.filter(l => v(l.descripcion) || otNum(l.cantidad) || otPago(l)).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo)));
+  // hoja del taller: horas y paños que se PAGAN (no lo que se cobra)
+  const cnt = l => ['01','02','04'].includes(l.codigo) ? otPago(l) : otNum(l.cantidad), hrs = l => cnt(l) ? cnt(l).toFixed(2) : '';
   const est = {theme:'plain', styles:{fontSize:F, cellPadding:{top:1.4, bottom:1.4, left:2, right:2}, textColor:[15, 20, 25], lineColor:[205, 210, 215], lineWidth:0.2, valign:'top', overflow:'linebreak'},
     headStyles:{fillColor:[236, 240, 243], textColor:[0, 0, 0], fontStyle:'bold', fontSize:F - 0.5, lineWidth:0.2, lineColor:[205, 210, 215]}};
   const wMO = 122, xT = M + wMO + 5, wT = W - M - xT;
@@ -1027,7 +1028,7 @@ function otPDFdoc(T, F) {
     willDrawCell:titNegrita(doc).willDrawCell,
     didDrawCell:d => { titNegrita(doc).didDrawCell(d); if (d.section === 'body' && d.column.index === 0) { const c = OT_RGB[d.cell.raw]; if (c) { doc.setFillColor(...c); doc.rect(d.cell.x, d.cell.y, 1.4, d.cell.height, 'F'); } } }}));
   const pagMO = doc.getNumberOfPages(), finMO = doc.lastAutoTable.finalY;
-  const trab = []; lin.forEach(l => { const n = v(l.trabajador); if (!n) return; const t = trab.find(x => x[0] === n); if (t) t[1] += otNum(l.cantidad); else trab.push([n, otNum(l.cantidad)]); });
+  const trab = []; lin.forEach(l => { const n = v(l.trabajador); if (!n) return; const t = trab.find(x => x[0] === n); if (t) t[1] += cnt(l); else trab.push([n, cnt(l)]); });
   doc.setPage(1);
   doc.autoTable(Object.assign({}, est, {startY:y + 2, margin:{left:xT, right:M, top:10, bottom:12}, tableWidth:wT,
     head:[['NOMBRE', 'HRS']], body:trab.length ? trab.map(([n, h]) => [nomCompleto(n), h ? h.toFixed(2) : '']) : [['Sin asignar', '']],
@@ -1748,7 +1749,7 @@ async function otAbrir(id) {
     t_cambio:cab?.t_cambio ?? '', f_salida:cab?.f_salida || '', seguro:cab?.seguro || o.cia || '', siniestro:cab?.siniestro || '', poliza:cab?.poliza || '',
     mon_franq:cab?.mon_franq || '', franquicia:cab?.franquicia ?? '', descuento:cab?.descuento ?? 0, observaciones:cab?.observaciones || o.obs || '', f_cierre:cab?.f_cierre || '', estado:cab?.estado || 'ABIERTA'},
     lin:lin.map(l => ({codigo:l.codigo, descripcion:l.descripcion || '', moneda:l.moneda || 'S', costo_total:l.costo_total ?? 0, cantidad:l.cantidad ?? 0, precio:l.precio ?? 0, dscto:l.dscto ?? 0,
-      trabajador:l.trabajador || '', costo_hora:l.costo_hora ?? '', horas:l.horas ?? 0, minutos:l.minutos ?? 0}))};
+      trabajador:l.trabajador || '', costo_hora:l.costo_hora ?? '', horas:l.horas ?? 0, minutos:l.minutos ?? 0, pago:l.pago ?? ''}))};
   const T = S.ot;  // esta apertura; si se abre otra orden (o la misma otra vez) mientras carga, no se mezclan las líneas
   if (!cab && id) { // orden que vino del Excel/ERP: mano de obra desde el detalle del ERP (o, si no hay, su planchador y pintor)
     const E = o.ot ? (await soft(q(sb.rpc('erp_detalle_de', {p_placas:[norm(o.placa)], p_ots:[String(o.ot)]})))).filter(e => String(e.ot) === String(o.ot)).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo)) || a.seq - b.seq) : [];
@@ -1771,7 +1772,7 @@ function otTarifa(cod) {
   const t = (S.tarifas || []).filter(x => x.tipo === tipo && x.grupo === grupo).sort((a, b) => String(b.vigenteDesde || '').localeCompare(String(a.vigenteDesde || '')))[0];
   return t ? t.base : '';
 }
-const otNueva = (cod, extra) => Object.assign({codigo:cod || '01', descripcion:otTit(cod || '01') + '\n', moneda:'S', costo_total:0, cantidad:cod === '03' || cod === '05' ? 1 : 0, precio:0, dscto:0, trabajador:'', costo_hora:otTarifa(cod || '01'), horas:0, minutos:0}, extra || {});
+const otNueva = (cod, extra) => Object.assign({codigo:cod || '01', descripcion:otTit(cod || '01') + '\n', moneda:'S', costo_total:0, cantidad:cod === '03' || cod === '05' ? 1 : 0, precio:0, dscto:0, trabajador:'', pago:'', costo_hora:otTarifa(cod || '01'), horas:0, minutos:0}, extra || {});
 // entrega sugerida para la orden abierta (todas las OT abiertas del carro, más esta)
 function otSugHTML() {
   const T = S.ot; if (!T) return ''; if (!S.estTab) { estCargar().then(() => { if (S.ot === T && T.tab === 'gen' && $('#otGen')) { otLeerGen(); otEditor(); } }); return ''; }
@@ -1827,7 +1828,7 @@ function otEditor() {
         (ro ? '' : '<button type="button" class="btn s otdel" aria-label="Eliminar línea ' + (i + 1) + '">Eliminar</button>') + '</div>' +
         '<label class="w">Descripción<textarea data-f="descripcion" rows="3" placeholder="Ej. PLANCHADO DM FUNDA DELT + ACC Y CUADRAR…"' + (ro ? ' disabled' : '') + '>' + esc(l.descripcion) + '</textarea></label>' +
         '<div class="f3"><label>Moneda<select data-f="moneda"' + (ro ? ' disabled' : '') + '>' + opts(['S','D'], l.moneda) + '</select></label>' +
-        '<label>' + (l.codigo === '01' ? 'Horas' : l.codigo === '02' ? 'Paños' : 'Cantidad') + '<input data-f="cantidad" type="number" step="0.01" value="' + esc(l.cantidad) + '"' + (ro ? ' disabled' : '') + '></label>' +
+        '<label>' + (l.codigo === '01' ? 'Horas que se cobran' : l.codigo === '02' ? 'Paños que se cobran' : 'Cantidad') + '<input data-f="cantidad" type="number" step="0.01" value="' + esc(l.cantidad) + '"' + (ro ? ' disabled' : '') + '>' + (['01','02','04'].includes(l.codigo) && l.pago !== '' && l.pago != null ? '<small class="otpgn"' + (otNum(l.pago) === otNum(l.cantidad) ? ' hidden' : '') + '>Al trabajador se le paga ' + nfmt(otPago(l)) + (l.codigo === '02' ? ' paños' : ' h') + ' (se cambia en Personal)</small>' : '') + '</label>' +
         '<label>Precio unit. (sin IGV)<input data-f="precio" type="number" step="0.01" value="' + esc(l.precio) + '"' + (ro ? ' disabled' : '') + '></label>' +
         '<label>% Dscto.<input data-f="dscto" type="number" step="0.01" value="' + esc(l.dscto) + '"' + (ro ? ' disabled' : '') + '></label>' +
         '<label>Costo total<input data-f="costo_total" type="number" step="0.01" value="' + esc(l.costo_total) + '"' + (ro ? ' disabled' : '') + '></label></div>' +
@@ -1838,9 +1839,10 @@ function otEditor() {
   } else {
     const per = T.lin.map((l, i) => ({l, i})).filter(x => ['01','02','04'].includes(x.l.codigo) && (x.l.descripcion || x.l.cantidad));  // como el ERP: personal solo en planchado, pintura y mecánica
     h += per.length ? '<div class="otlin">' + per.map(({l, i}) => { const k = OT_COD[l.codigo] || ['Otro', 'var(--mute)'], lista = l.codigo === '01' ? 'lOtPl' : l.codigo === '02' ? 'lOtPt' : 'lOtTodos';
-      const tc = otNum(l.costo_hora) * otNum(l.cantidad);
-      return '<div class="otl" style="--k:' + k[1] + '" data-i="' + i + '"><div class="r"><span class="it">' + (i + 1) + '</span><b>' + l.codigo + ' · ' + k[0] + '</b><span class="mu">' + (l.codigo === '01' ? otNum(l.cantidad) + ' h' : l.codigo === '02' ? otNum(l.cantidad) + ' paños' : '') + '</span></div>' +
+      const tc = otNum(l.costo_hora) * otPago(l), un = l.codigo === '01' ? 'h' : l.codigo === '02' ? 'paños' : 'h', difiere = l.pago !== '' && l.pago != null && otNum(l.pago) !== otNum(l.cantidad);
+      return '<div class="otl" style="--k:' + k[1] + '" data-i="' + i + '"><div class="r"><span class="it">' + (i + 1) + '</span><b>' + l.codigo + ' · ' + k[0] + '</b><span class="mu">se cobra ' + nfmt(otNum(l.cantidad)) + ' ' + un + (difiere ? ' · <b class="otpg">se paga ' + nfmt(otPago(l)) + ' ' + un + '</b>' : '') + '</span></div>' +
         '<div class="f3"><label class="w2">Trabajador<input data-f="trabajador" list="' + lista + '" value="' + esc(l.trabajador) + '" placeholder="Nombre"' + (ro ? ' disabled' : '') + '></label>' +
+        '<label>' + (l.codigo === '02' ? 'Paños' : 'Horas') + ' que se pagan<input data-f="pago" type="number" step="0.01" min="0" value="' + esc(l.pago ?? '') + '" placeholder="' + esc(nfmt(otNum(l.cantidad))) + '"' + (ro ? ' disabled' : '') + '></label>' +
         '<label>Costo x hora<input data-f="costo_hora" type="number" step="0.01" value="' + esc(l.costo_hora) + '"' + (ro ? ' disabled' : '') + '></label>' +
         '<label>Horas<input data-f="horas" type="number" min="0" value="' + esc(l.horas) + '"' + (ro ? ' disabled' : '') + '></label>' +
         '<label>Minutos<input data-f="minutos" type="number" min="0" max="59" value="' + esc(l.minutos) + '"' + (ro ? ' disabled' : '') + '></label></div>' +
@@ -1858,7 +1860,9 @@ function otTotMO() {
   return '<div><span>Descuento de líneas</span><b>' + s2(dsc) + '</b></div><div><span>Subtotal</span><b>' + s2(sub) + '</b></div>' + (dg ? '<div><span>Descuento de la orden ' + dg + '%</span><b>− ' + s2(sub - subD) + '</b></div>' : '') +
     '<div><span>IGV 18%</span><b>' + s2(igvD) + '</b></div><div class="tt"><span>Total</span><b>S/ ' + s2(subD + igvD) + '</b></div>';
 }
-const otTotPer = () => '<div class="tt"><span>Costo total del personal</span><b>S/ ' + s2(S.ot.lin.filter(l => ['01','02','04'].includes(l.codigo)).reduce((s, l) => s + otNum(l.costo_hora) * otNum(l.cantidad), 0)) + '</b></div>';
+// lo que se paga al trabajador (puede ser distinto de lo que se cobra); si está vacío, es igual a la cantidad
+const otPago = l => (l.pago === '' || l.pago == null) ? otNum(l.cantidad) : otNum(l.pago);
+const otTotPer = () => '<div class="tt"><span>Costo total del personal</span><b>S/ ' + s2(S.ot.lin.filter(l => ['01','02','04'].includes(l.codigo)).reduce((s, l) => s + otNum(l.costo_hora) * otPago(l), 0)) + '</b></div>';
 function otHead() { // actualiza la cabecera sin redibujar el formulario
   const g = S.ot.gen, hd = $('.othead'); if (!hd) return;
   hd.querySelector('.pl').textContent = g.placa || 'PLACA'; hd.querySelector('.rec').textContent = g.recepcionista || ''; hd.querySelector('.veh').textContent = [g.marca, g.modelo, g.color].filter(Boolean).join(' ');
@@ -1873,6 +1877,8 @@ async function otGuardar() {
   const b = $('#otGuardar'); if (b) { b.disabled = true; b.textContent = 'Guardando…'; }
   try {
     const gen = Object.assign({}, g, {f_est_entrega:g.f_est_entrega ? new Date(g.f_est_entrega).toISOString() : ''});
+    // la primera vez que se guarda, lo que se paga queda igual a la cantidad; después ya no cambia si cambias lo que se cobra
+    S.ot.lin.forEach(l => { if (['01','02','04'].includes(l.codigo) && (l.pago === '' || l.pago == null)) l.pago = otNum(l.cantidad); });
     const id = await q(sb.rpc('guardar_ot', {p:{orden_id:S.ot.id, gen, lineas:S.ot.lin.map((l, i) => Object.assign({}, l, {item:i + 1}))}}));
     S.ot.id = id; S.ot.dirty = false;
     const fr = await soft(q(sb.from('ordenes').select('*').eq('id', id))); if (fr[0]) { S.ord.set(id, fromRow(fr[0])); S.ot.gen.ot = fr[0].ot || ''; S.ot.vehPlaca = norm(fr[0].placa); }
@@ -2010,9 +2016,10 @@ $('#v-ot').addEventListener('input', ev => {
   if (card && el.dataset.f) { const l = S.ot.lin[+card.dataset.i]; l[el.dataset.f] = el.value;
     if (el.dataset.f === 'codigo') { otCambiaTit(l); if (!otNum(l.costo_hora)) l.costo_hora = otTarifa(l.codigo); otEditor(); return; }
     // actualiza los montos de la tarjeta sin perder el foco
+    if (el.dataset.f === 'cantidad') { const nt = card.querySelector('.otpgn'); if (nt) nt.hidden = otNum(l.pago) === otNum(l.cantidad); }
     const c = otLinea(l), sm = card.querySelector('.otsum');
     if (sm && S.ot.tab === 'mo') sm.innerHTML = '<span>Precio con IGV <b>' + s2(otNum(l.precio) * (1 + IGV)) + '</b></span><span>Subtotal <b>' + s2(c.sub) + '</b></span><span>IGV <b>' + s2(c.igv) + '</b></span><span class="tt">Total <b>S/ ' + s2(c.tot) + '</b></span>';
-    if (sm && S.ot.tab === 'per') sm.innerHTML = '<span class="tt">Total costo <b>S/ ' + s2(otNum(l.costo_hora) * otNum(l.cantidad)) + '</b></span>';
+    if (sm && S.ot.tab === 'per') sm.innerHTML = '<span class="tt">Total costo <b>S/ ' + s2(otNum(l.costo_hora) * otPago(l)) + '</b></span>';
     const tt = $('.ottot'); if (tt) tt.innerHTML = S.ot.tab === 'mo' ? otTotMO() : otTotPer();
   }
 });
