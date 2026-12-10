@@ -739,7 +739,7 @@ function preEditor() {
   const otBtn = T.orden_id ? '<button class="btn" type="button" data-otficha="' + esc(T.orden_id) + '">Ver orden de trabajo</button>'
     : T.id && g.estado === 'APROBADO' ? '<button class="btn p" type="button" id="preAOT">Abrir orden de trabajo</button>' : '';
   let h = '<div class="othead"><div class="otid"><b class="pl">' + esc(g.placa || 'PLACA') + '</b><span class="rec">' + (g.tipo === 'AMPLIACION' ? 'AMPLIACIÓN' : 'PRESUPUESTO') + ' N° ' + esc(T.numero || 'por asignar') + '</span><span class="veh">' + esc([g.marca, g.modelo, g.color].filter(Boolean).join(' ')) + '</span></div>' +
-    '<div class="fx"><button class="btn" type="button" id="preVolver">← Presupuestos</button>' + (T.id ? '<label class="ck" style="font-size:13px"><input type="checkbox" id="preSinCod"' + (T.sinCod ? ' checked' : '') + '> sin código</label><button class="btn" type="button" id="prePrint">🖨 Imprimir</button>' : '') + otBtn + '<button class="btn p" type="button" id="preGuardar">Guardar</button></div></div>';
+    '<div class="fx"><button class="btn" type="button" id="preVolver">← Presupuestos</button>' + '<label class="ck" style="font-size:13px"><input type="checkbox" id="preSinCod"' + (T.sinCod ? ' checked' : '') + '> sin código</label><button class="btn" type="button" id="prePrint">🖨 Imprimir</button><button class="btn" type="button" id="prePdf" title="Descarga el PDF y abre un correo para enviarlo">✉ Enviar</button>' + otBtn + '<button class="btn p" type="button" id="preGuardar">Guardar</button></div></div>';
   if (T.orden_id) h += '<div class="card motivo otaviso" style="--k:var(--verde)">Aprobado: ya tiene su orden de trabajo abierta.</div>';
   else if (T.id && g.estado === 'APROBADO') h += '<div class="card motivo otaviso">La aseguradora lo aprobó: toca <b>Abrir orden de trabajo</b> y se abre la orden con estos trabajos.</div>';
   h += '<form class="otgen" id="preGen" autocomplete="off">' +
@@ -801,51 +801,95 @@ async function preAbrirOT() {
   toast('Revisa la orden y toca «Guardar»: el presupuesto quedará como APROBADO con su OT.');
 }
 // proforma impresa (con precios), formato del ERP mejorado
-function prePDF() {
+async function prePDF(enviar) {
   const T = S.pre; if (!T) return; preLeer();
-  if (!T.id || T.dirty) return toast('Primero toca «Guardar» y luego imprime.');
   if (!window.jspdf) return toast('No se pudo cargar el generador de PDF. Revisa tu conexión.');
-  let doc = null; for (const f of [10.5, 9.8, 9.2, 8.6, 8]) { doc = prePDFdoc(T, f); if (doc.getNumberOfPages() === 1) break; }
-  imprimirPDF(doc, 'Presupuesto_' + T.numero + '_' + norm(T.gen.placa) + '.pdf');
+  if (!T.id || T.dirty) { await preGuardar(); if (!S.pre || !S.pre.id || S.pre.dirty) return; }
+  const P = S.pre; let doc = null;
+  for (const f of [9.6, 9, 8.4, 7.8]) { doc = prePDFdoc(P, f); if (doc.getNumberOfPages() === 1) break; }
+  const name = (P.gen.tipo === 'AMPLIACION' ? 'Ampliacion_' : 'Presupuesto_') + P.numero + '_' + norm(P.gen.placa) + '.pdf';
+  if (!enviar) return imprimirPDF(doc, name);
+  const blob = doc.output('blob'), file = typeof File === 'function' ? new File([blob], name, {type:'application/pdf'}) : null;
+  if (file && navigator.canShare && navigator.canShare({files:[file]}) && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+    try { await navigator.share({files:[file], title:name.replace('.pdf', ''), text:(P.gen.tipo === 'AMPLIACION' ? 'Ampliación' : 'Presupuesto') + ' N° ' + P.numero + ' · ' + P.gen.placa}); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  saveFile(name, blob);
+  // en la computadora: abre un correo listo (el PDF descargado se adjunta a mano)
+  const g = P.gen, t = preTot(P.lin, g.dscto_global), tit = (g.tipo === 'AMPLIACION' ? 'Ampliación de presupuesto' : 'Presupuesto') + ' N° ' + P.numero + ' · ' + g.placa;
+  const cuerpo = 'Buen día,\n\nSe envía el ' + (g.tipo === 'AMPLIACION' ? 'presupuesto de ampliación' : 'presupuesto') + ' N° ' + P.numero + ' de la placa ' + g.placa + ([g.marca, g.modelo].filter(Boolean).length ? ' (' + [g.marca, g.modelo].filter(Boolean).join(' ') + ')' : '') + ' para su aprobación.\n' +
+    'Total: ' + (g.moneda === 'DOLARES' ? 'US$ ' : 'S/ ') + s2(t.tot) + ' incluido IGV. Válido hasta el ' + fmt(preVig(g)) + '.\n\nAdjunto el PDF.\n\nSaludos,\nLENOIR S.A.C.';
+  setTimeout(() => { location.href = 'mailto:?subject=' + encodeURIComponent(tit) + '&body=' + encodeURIComponent(cuerpo); toast('Se descargó el PDF y se abrió el correo: adjunta el archivo ' + name + '.'); }, 400);
 }
+// presupuesto formal para enviar (con precios)
 function prePDFdoc(T, F) {
-  const g = T.gen, W = 210, H = 297, M = 10, doc = new window.jspdf.jsPDF({orientation:'portrait', unit:'mm', format:'a4'}), GR = [120, 130, 140];
-  const v = x => String(x ?? '').trim(), t = preTot(T.lin, g.dscto_global), mon = g.moneda === 'DOLARES' ? 'US$' : 'S/';
-  doc.addImage(LOGO_PDF, 'PNG', M, 7, 44, 44 * 134 / 585);
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(0); doc.text('LENOIR S.A.C.', M, 22); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...GR); doc.text('RUC 20605445781', M + 25, 22);
-  doc.setDrawColor(0); doc.setLineWidth(0.5); doc.roundedRect(W - M - 62, 6, 62, 17, 2, 2); doc.setLineWidth(0.2);
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...GR); doc.text(g.tipo === 'AMPLIACION' ? 'AMPLIACIÓN · PROFORMA N°' : 'PROFORMA N°', W - M - 31, 11, {align:'center'});
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.setTextColor(0); doc.text(String(T.numero), W - M - 31, 19.5, {align:'center'});
-  doc.setDrawColor(41, 171, 226); doc.setLineWidth(0.7); doc.line(M, 26, W - M, 26); doc.setLineWidth(0.2);
-  const kv = (k, val, x, y, w) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...GR); doc.text(k, x, y);
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(0); let s0 = v(val) || '—'; while (w && s0.length > 3 && doc.getTextWidth(s0) > w) s0 = s0.slice(0, -2) + '…'; doc.text(s0, x + 20, y); };
-  let y = 30; doc.setDrawColor(200, 205, 210); doc.roundedRect(M, y, W - 2 * M, 33, 2, 2);
-  [['CLIENTE', g.cliente_nombre], ['RUC / DNI', g.cliente_doc], ['DIRECCIÓN', g.direccion], ['TELÉFONO', g.telefono], ['CÍA. SEGURO', g.seguro]].forEach(([k, val], i) => kv(k, val, M + 4, y + 6 + i * 5.6, 72));
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...GR); doc.text('PLACA', 112, y + 7);
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(0); doc.text(v(g.placa) || '—', 132, y + 7.5);
-  [['MARCA', g.marca], ['MODELO', g.modelo], ['COLOR', g.color], ['SERIE', g.vin], ['MOTOR', g.motor]].forEach(([k, val], i) => kv(k, val, 112, y + 13 + i * 4.4, 54));
-  kv('AÑO', g.anio, 166, y + 13, 14); kv('KM', g.km, 166, y + 17.4, 14);
-  y += 38;
-  kv('FECHA', fmt(g.fecha), M, y, 30); kv('VIGENCIA', fmt(preVig(g)), M + 55, y, 30); kv('O.T.', g.ot_ref || T.orden_id && (S.ord.get(T.orden_id) || {}).ot, M + 110, y, 30); kv('MONEDA', g.moneda + (v(g.t_cambio) ? ' · T.C. ' + v(g.t_cambio) : ''), M + 145, y, 25);
-  y += 5;
-  if (v(g.observaciones)) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...GR); doc.text('OBSERVACIONES', M, y + 1);
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(0); const ob = doc.splitTextToSize(v(g.observaciones), W - 2 * M - 30); doc.text(ob, M + 30, y + 1); y += ob.length * 4.2 + 2; }
-  y += 2;
-  const sinC = T.sinCod, head = [['N°', 'CANT', 'CÓD', 'DESCRIPCIÓN', 'P. UNIT.', 'DSC %', 'SUBTOTAL', 'TOTAL']];
-  const body = T.lin.map((l, i) => { const c = otLinea(l); return [String(i + 1), nfmt(l.cantidad), l.codigo, v(l.descripcion) || '—', s2(otNum(l.precio)), s2(otNum(l.dscto)), s2(c.sub), s2(c.tot)]; });
-  const cs = {0:{cellWidth:8}, 1:{cellWidth:13, halign:'right'}, 2:{cellWidth:12, fontStyle:'bold'}, 4:{cellWidth:20, halign:'right'}, 5:{cellWidth:15, halign:'right'}, 6:{cellWidth:23, halign:'right'}, 7:{cellWidth:23, halign:'right', fontStyle:'bold'}};
-  if (sinC) { head[0].splice(2, 1); body.forEach(r => r.splice(2, 1)); delete cs[2]; for (let k = 3; k <= 7; k++) { cs[k - 1] = cs[k]; } delete cs[7]; }
-  doc.autoTable({startY:y, head, body:body.length ? body : [head[0].map((x, k) => k === (sinC ? 2 : 3) ? 'Sin líneas.' : '')], theme:'plain', margin:{left:M, right:M, bottom:14},
-    styles:{fontSize:F, cellPadding:{top:1.5, bottom:1.5, left:2, right:2}, textColor:[15, 20, 25], lineColor:[205, 210, 215], lineWidth:0.2, valign:'top', overflow:'linebreak'},
-    headStyles:{fillColor:[236, 240, 243], textColor:[0, 0, 0], fontStyle:'bold', fontSize:F - 2, overflow:'visible'}, columnStyles:cs,
-    didParseCell:d => { if (!sinC && d.section === 'body' && d.column.index === 2) { const k = OT_RGB[d.cell.raw]; if (k) d.cell.styles.textColor = k; } }});
-  y = doc.lastAutoTable.finalY + 5; if (y > H - 48) { doc.addPage(); y = 16; }
-  const tx = W - M - 80, fila = (k, val, b) => { doc.setFont('helvetica', b ? 'bold' : 'normal'); doc.setFontSize(b ? 12 : 10); doc.setTextColor(b ? 0 : 60); doc.text(k, tx + 3, y); doc.text(val, W - M - 3, y, {align:'right'}); y += b ? 7 : 5.5; };
-  doc.setFillColor(244, 248, 251); doc.roundedRect(tx, y - 4.5, 80, (t.dg ? 5 : 4) * 5.5 + 9, 2, 2, 'F');
-  fila('SUBTOTAL', mon + ' ' + s2(t.sub)); if (t.dg) fila('DSCTO. GLOBAL ' + nfmt(g.dscto_global) + '%', '− ' + mon + ' ' + s2(t.dg)); fila('VALOR VENTA', mon + ' ' + s2(t.vv)); fila('I.G.V. 18%', mon + ' ' + s2(t.igv));
-  doc.setDrawColor(41, 171, 226); doc.line(tx + 3, y - 3.5, W - M - 3, y - 3.5); y += 1.5; fila('TOTAL A PAGAR', mon + ' ' + s2(t.tot), 1);
+  const g = T.gen, W = 210, H = 297, M = 12, doc = new window.jspdf.jsPDF({orientation:'portrait', unit:'mm', format:'a4'});
+  const NAVY = [18, 33, 56], AZ = [41, 171, 226], GR = [110, 120, 132], LN = [214, 220, 226], SUAVE = [244, 247, 250];
+  const v = x => String(x ?? '').trim(), t = preTot(T.lin, g.dscto_global), mon = g.moneda === 'DOLARES' ? 'US$' : 'S/', amp = g.tipo === 'AMPLIACION';
+  const corta = (s0, w) => { s0 = v(s0) || '—'; while (s0.length > 3 && doc.getTextWidth(s0) > w) s0 = s0.slice(0, -2) + '…'; return s0; };
+  // franja superior
+  doc.setFillColor(...NAVY); doc.rect(0, 0, W, 4, 'F'); doc.setFillColor(...AZ); doc.rect(0, 4, W, 1.2, 'F');
+  doc.addImage(LOGO_PDF, 'PNG', M, 11, 50, 50 * 134 / 585);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...NAVY); doc.text('LENOIR S.A.C.', M, 28);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...GR); doc.text('RUC 20605445781 · Carrocería y pintura automotriz', M, 32.5);
+  // título y número
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(amp ? 17 : 22); doc.setTextColor(...NAVY); doc.text(amp ? 'AMPLIACIÓN DE PRESUPUESTO' : 'PRESUPUESTO', W - M, 17, {align:'right'});
+  doc.setFontSize(11); doc.setTextColor(...AZ); doc.text('N° ' + String(T.numero), W - M, 24, {align:'right'});
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...GR);
+  doc.text('Fecha: ' + (fmt(g.fecha) || '—') + '     Válido hasta: ' + (fmt(preVig(g)) || '—'), W - M, 30, {align:'right'});
+  const otr = g.ot_ref || (T.orden_id && (S.ord.get(T.orden_id) || {}).ot); if (otr) doc.text((amp ? 'Amplía la O.T. ' : 'O.T. ') + otr, W - M, 34.5, {align:'right'});
+  let y = 41;
+  // tarjetas cliente / vehículo
+  const cw = (W - 2 * M - 6) / 2, card = (x, tit, filas) => {
+    doc.setDrawColor(...LN); doc.setLineWidth(0.25); doc.roundedRect(x, y, cw, 36, 2, 2);
+    doc.setFillColor(...SUAVE); doc.roundedRect(x, y, cw, 7, 2, 2, 'F'); doc.rect(x, y + 4, cw, 3, 'F');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...NAVY); doc.text(tit, x + 4, y + 4.8);
+    filas.forEach(([k, val, big], i) => { const yy = y + 12.5 + i * 5;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(7.8); doc.setTextColor(...GR); doc.text(k, x + 4, yy);
+      doc.setFont('helvetica', 'bold'); let fs = big ? 10.5 : 8.8; doc.setFontSize(fs); while (!big && fs > 7 && doc.getTextWidth(v(val)) > cw - 28) doc.setFontSize(fs -= 0.3); doc.setTextColor(20, 24, 30); doc.text(corta(val, cw - 28), x + 24, yy); });
+  };
+  card(M, 'CLIENTE', [['Nombre', g.cliente_nombre], ['RUC / DNI', g.cliente_doc], ['Teléfono', g.telefono], ['Dirección', g.direccion], ['Aseguradora', g.seguro]]);
+  card(M + cw + 6, 'VEHÍCULO', [['Placa', g.placa, 1], ['Modelo', [g.marca, g.modelo].filter(Boolean).join(' ')], ['Color · año', [g.color, g.anio].filter(Boolean).join(' · ')], ['Serie (VIN)', g.vin], ['Motor · km', [g.motor, v(g.km) ? v(g.km) + ' km' : ''].filter(Boolean).join(' · ')]]);
+  y += 42;
+  // detalle
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...NAVY); doc.text('DETALLE DEL PRESUPUESTO', M, y); y += 2.5;
+  const sinC = T.sinCod, NOM = {'01':'Planchado', '02':'Pintura', '03':'Repuestos', '04':'Mecánica', '05':'Terceros'};
+  const head = [['#', 'DESCRIPCIÓN', 'CANT.', 'P. UNIT.', 'DSCTO.', 'IMPORTE']];
+  const body = T.lin.map((l, i) => { const c = otLinea(l), d = v(l.descripcion) || '—';
+    return [String(i + 1), (sinC ? '' : (NOM[l.codigo] || 'Otro').toUpperCase() + '\n') + d, nfmt(l.cantidad), s2(otNum(l.precio)), otNum(l.dscto) ? nfmt(l.dscto) + '%' : '—', s2(c.sub)]; });
+  doc.autoTable({startY:y, head, body:body.length ? body : [['', 'Sin líneas.', '', '', '', '']], theme:'plain', margin:{left:M, right:M, bottom:18},
+    styles:{fontSize:F, cellPadding:{top:2, bottom:2, left:2.5, right:2.5}, textColor:[20, 24, 30], valign:'middle', overflow:'linebreak'},
+    headStyles:{fillColor:NAVY, textColor:[255, 255, 255], fontStyle:'bold', fontSize:F - 1.4},
+    alternateRowStyles:{fillColor:SUAVE},
+    columnStyles:{0:{cellWidth:9, halign:'center', textColor:GR}, 2:{cellWidth:16, halign:'right'}, 3:{cellWidth:24, halign:'right'}, 4:{cellWidth:18, halign:'right'}, 5:{cellWidth:27, halign:'right', fontStyle:'bold'}},
+    didParseCell:d => { if (d.section === 'head' && d.column.index >= 2) d.cell.styles.halign = 'right'; if (d.section === 'head' && d.column.index === 0) d.cell.styles.halign = 'center'; },
+    willDrawCell:d => { if (!sinC && d.section === 'body' && d.column.index === 1) { d.cell.text = []; } },
+    didDrawCell:d => { if (sinC || d.section !== 'body' || d.column.index !== 1) return; const l = T.lin[d.row.index]; if (!l) return;
+      const k = OT_RGB[l.codigo] || GR, x = d.cell.x + 2.5; let yy = d.cell.y + 2 + F * 0.3;
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(F - 2.2); doc.setTextColor(...k); doc.text((NOM[l.codigo] || 'Otro').toUpperCase(), x, yy);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(F); doc.setTextColor(20, 24, 30); doc.text(doc.splitTextToSize(v(l.descripcion) || '—', d.cell.width - 5), x, yy + F * 0.42); }});
+  y = doc.lastAutoTable.finalY; doc.setDrawColor(...LN); doc.setLineWidth(0.3); doc.line(M, y, W - M, y); y += 6;
+  if (y > H - 62) { doc.addPage(); y = 18; }
+  // totales
+  const tw = 78, tx = W - M - tw, y0 = y; let ty = y + 5;
+  const fila = (k, val) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...GR); doc.text(k, tx + 4, ty); doc.setTextColor(20, 24, 30); doc.text(val, W - M - 4, ty, {align:'right'}); ty += 5.6; };
+  const nF = t.dg ? 4 : 2; doc.setFillColor(...SUAVE); doc.roundedRect(tx, y0, tw, nF * 5.6 + 4, 2, 2, 'F');
+  fila('Subtotal (sin IGV)', mon + ' ' + s2(t.sub)); if (t.dg) { fila('Descuento ' + nfmt(g.dscto_global) + '%', '− ' + mon + ' ' + s2(t.dg)); fila('Valor de venta', mon + ' ' + s2(t.vv)); } fila('IGV (18%)', mon + ' ' + s2(t.igv));
+  ty = y0 + nF * 5.6 + 6; doc.setFillColor(...NAVY); doc.roundedRect(tx, ty, tw, 11, 2, 2, 'F');
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(255); doc.text('TOTAL', tx + 4, ty + 7.2); doc.setFontSize(13); doc.text(mon + ' ' + s2(t.tot), W - M - 4, ty + 7.4, {align:'right'});
+  // observaciones y condiciones (a la izquierda de los totales)
+  const lw = W - 2 * M - tw - 8; let ly = y0 + 3;
+  if (v(g.observaciones)) { doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...NAVY); doc.text('OBSERVACIONES', M, ly); ly += 4.2;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.6); doc.setTextColor(20, 24, 30); const ob = doc.splitTextToSize(v(g.observaciones), lw); doc.text(ob, M, ly); ly += ob.length * 3.8 + 3; }
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...NAVY); doc.text('CONDICIONES', M, ly); ly += 4.2;
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.2); doc.setTextColor(...GR);
+  const cond = ['Precios en ' + (g.moneda === 'DOLARES' ? 'dólares americanos' : 'soles') + (v(g.t_cambio) ? ' (T.C. ' + v(g.t_cambio) + ')' : '') + '. El total incluye IGV 18%.', 'Presupuesto válido hasta el ' + (fmt(preVig(g)) || '—') + '.'];
+  if (amp) cond.push('Trabajos adicionales a la orden ' + (otr ? 'O.T. ' + otr : 'original') + '.');
+  cond.forEach(c => { const tl = doc.splitTextToSize('•  ' + c, lw); doc.text(tl, M, ly); ly += tl.length * 3.7 + 0.8; });
+  // pie
   const n = doc.getNumberOfPages();
-  for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(130); doc.text('LENOIR S.A.C. · RUC 20605445781 · Proforma N° ' + T.numero + ' · ' + v(g.placa) + ' · válida hasta el ' + fmt(preVig(g)) + (n > 1 ? ' · página ' + i + ' de ' + n : ''), M, H - 6); }
+  for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setDrawColor(...AZ); doc.setLineWidth(0.5); doc.line(M, H - 12, W - M, H - 12);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7.8); doc.setTextColor(...GR);
+    doc.text('LENOIR S.A.C. · RUC 20605445781', M, H - 7.5); doc.text((amp ? 'Ampliación' : 'Presupuesto') + ' N° ' + T.numero + ' · ' + v(g.placa) + (n > 1 ? ' · página ' + i + ' de ' + n : ''), W - M, H - 7.5, {align:'right'}); }
   return doc;
 }
 /* ---------- orden de trabajo impresa para el taller (sin montos) ---------- */
@@ -1811,6 +1855,7 @@ $('#v-pre').addEventListener('click', ev => {
   if (t.closest('#preVolver')) { preLeer(); if (S.pre.dirty && !confirm('Hay cambios sin guardar. ¿Salir igual?')) return; S.pre = null; preView(); return; }
   if (t.closest('#preGuardar')) { preGuardar(); return; }
   if (t.closest('#prePrint')) { prePDF(); return; }
+  if (t.closest('#prePdf')) { prePDF(true); return; }
   if (t.closest('#preAOT')) { preAbrirOT(); return; }
   if (t.closest('#preBusca')) { preBuscarAuto(); return; }
   const ad = t.closest('[data-preadd]'); if (ad) { preLeer(); S.pre.lin.push(preLinea(ad.dataset.preadd)); S.pre.dirty = true; preEditor(); const ls = document.querySelectorAll('#preBox .otl'); ls[ls.length - 1]?.querySelector('textarea')?.focus(); return; }
