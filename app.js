@@ -29,11 +29,12 @@ const CERR = ['ENTREGADO','RECHAZADO','PERDIDA','DEVOLUCION','FUERA DE TALLER'];
 const ED = {ver:1,est:1,et:1,asig:1,reg:1,rep:1,mov:1,trab:1,repro:1,otpc:1,erp:1};
 const ROLES = {DEVELOPER:Object.assign({fecha:1,cfg:1,money:1,liq:1,dev:1,sis:1}, ED), JEFE:Object.assign({fecha:1,cfg:1,money:1,liq:1,sis:1}, ED),
   ADMINISTRADOR:Object.assign({cfg:1,money:1,liq:1}, ED), ASESOR:Object.assign({fecha:1,money:1}, ED),
-  'CONTROL DE CALIDAD':{ver:1,est:1,et:1,repro:1,fecha:1}, SUPERVISOR:{ver:1,et:1}, TRABAJADOR:{mis:1}, CHOFER:{chofer:1}};
-const ROL_LIST = ['PENDIENTE','DEVELOPER','JEFE','ADMINISTRADOR','ASESOR','CONTROL DE CALIDAD','SUPERVISOR','TRABAJADOR','CHOFER','INACTIVO'];
+  'CONTROL DE CALIDAD':{ver:1,est:1,et:1,repro:1,fecha:1}, SUPERVISOR:{ver:1,et:1}, TRABAJADOR:{mis:1}, CHOFER:{chofer:1}, ALMACEN:{ver:1,rep:1}};
+delete ROLES.ASESOR.rep;  // los repuestos los agrega y recibe almacén (y jefe, administrador, developer)
+const ROL_LIST = ['PENDIENTE','DEVELOPER','JEFE','ADMINISTRADOR','ASESOR','CONTROL DE CALIDAD','SUPERVISOR','ALMACEN','TRABAJADOR','CHOFER','INACTIVO'];
 const VIEWS_ED = ['tablero','atencion','mov','ronda','prod','ot','pre','repuestos','meta','asig','dashboard','historial','config'];
 const viewsOf = r => viewsOf0(r).filter(v => v !== 'config' || !!(ROLES[r] || {}).sis);
-const viewsOf0 = r => r === 'SUPERVISOR' ? ['tablero','atencion','ronda','prod'] : ROLES[r] && ROLES[r].ver ? VIEWS_ED.filter(v => (v !== 'ot' && v !== 'pre') || ROLES[r].erp).flatMap(v => v === 'dashboard' && ROLES[r].liq ? ['liq', v] : [v]) : r === 'TRABAJADOR' ? ['mis','buscar'] : r === 'CHOFER' ? ['chofer','buscar'] : [];
+const viewsOf0 = r => r === 'SUPERVISOR' ? ['tablero','atencion','ronda','prod'] : r === 'ALMACEN' ? ['repuestos'] : ROLES[r] && ROLES[r].ver ? VIEWS_ED.filter(v => (v !== 'ot' && v !== 'pre') || ROLES[r].erp).flatMap(v => v === 'dashboard' && ROLES[r].liq ? ['liq', v] : [v]) : r === 'TRABAJADOR' ? ['mis','buscar'] : r === 'CHOFER' ? ['chofer','buscar'] : [];
 const TIPOS_T = ['ORIGINAL','AMPLIACION','INTERNO','RECLAMO','REPROCESO'];
 const RESP_T = ['PLANCHADOR','PINTOR','MECANICO','OTRO'];
 const DEF_ET = [
@@ -401,21 +402,83 @@ function repuestos() {
   const ff = cf ? CH.find(c => c[0] === cf)[2] : null;
   let L = A.filter(x => (fe === '' || (fe === 'pend' ? !isRec(x) : isRec(x))) && (!ff || ff(x)) && (!qq || x.k.includes(qn) || norm(x.it.codigo).includes(qn) || (x.it.descr || '').toUpperCase().includes(qq)));
   const ord = {'ATRASADO':0, 'HOY SE RECIBE':1, 'EN FECHA':2, '':3, 'RECIBIDO':4};
-  L.sort((a, b) => (ord[a.s] ?? 3) - (ord[b.s] ?? 3) || String(a.it.fEsperada || '9').localeCompare(String(b.it.fEsperada || '9')));
-  const MAX = 300;
-  $('#rpBody').innerHTML = L.length ? L.slice(0, MAX).map(x => { const o = x.os[0], d = x.it.fEsperada ? hab(hoy, x.it.fEsperada) : null, rec = isRec(x);
-    return '<tr class="row" data-id="' + esc(o._id) + '"><td class="bar" style="background:' + (SEMC[x.s] || 'var(--rev)') + '"></td>' +
+  // una fila por placa (el carro es una unidad), del que ingresó primero al más reciente
+  const G = new Map(); L.forEach(x => { if (!G.has(x.k)) G.set(x.k, []); G.get(x.k).push(x); });
+  const fiDe = os => os.map(o => o.fIngreso).filter(Boolean).sort()[0] || '';
+  const P = [...G.values()].map(xs => { xs.sort((a, b) => isRec(a) - isRec(b) || (ord[a.s] ?? 3) - (ord[b.s] ?? 3) || String(a.it.fEsperada || '9').localeCompare(String(b.it.fEsperada || '9')));
+    return {xs, os:xs[0].os, fi:fiDe(xs[0].os), peor:xs.reduce((m, x) => Math.min(m, ord[x.s] ?? 3), 9)}; })
+    .sort((a, b) => String(a.fi || '9').localeCompare(String(b.fi || '9')) || norm(a.os[0].placa).localeCompare(norm(b.os[0].placa)));
+  const PEOR = ['ATRASADO', 'HOY SE RECIBE', 'EN FECHA', '', 'RECIBIDO'], MAX = 150;
+  const item = x => { const d = x.it.fEsperada ? hab(hoy, x.it.fEsperada) : null, rec = isRec(x);
+    return '<div class="rpit' + (rec ? ' ok' : '') + '" style="--k:' + (SEMC[x.s] || 'var(--rev)') + '"><div class="rpd"><b>' + esc(x.it.descr || '—') + (x.it.cant && +x.it.cant !== 1 ? ' <span class="rpc">× ' + esc(x.it.cant) + '</span>' : '') + '</b>' +
+      '<span>' + esc([x.it.codigo, x.it.tipo ? 'tipo ' + x.it.tipo : '', x.it.estado].filter(Boolean).join(' · ')) + '</span></div>' +
+      '<div class="rpf">' + (x.it.fEsperada ? '<b>' + fmt(x.it.fEsperada) + '</b><span>' + (rec ? 'recibido' : d < 0 ? (-d) + ' día(s) de atraso' : d === 0 ? 'llega hoy' : 'en ' + d + ' día(s)') + '</span>' : (rec ? '' : '<span>sin fecha</span>')) + '</div>' +
+      '<div class="rps">' + (x.s ? '<span class="pill" style="background:' + SEMC[x.s] + '">' + x.s + '</span>' : '') + (x.tarde ? '<span class="tag w">Tarde para la entrega</span>' : '') + '</div>' +
+      '<div class="rpb">' + (can('rep') ? '<button class="btn s lnkb" type="button" data-rpedit="' + esc(x.it._id) + '">Editar</button>' : '') + (can('rep') && !rec ? '<button class="btn s" type="button" data-recib="' + esc(x.it._id) + '">Recibido</button>' : '') + '</div></div>'; };
+  const SEMN = {'ATRASADO':'atrasado', 'HOY SE RECIBE':'llega hoy', 'EN FECHA':'en fecha', '':'sin fecha'};
+  $('#rpBody').innerHTML = P.length ? P.slice(0, MAX).map(g => { const o = g.os[0], pe = g.xs.filter(x => !isRec(x)), cnt = {};
+    pe.forEach(x => { cnt[x.s || ''] = (cnt[x.s || ''] || 0) + 1; });
+    const prox = pe.map(x => x.it.fEsperada).filter(f => f && f >= hoy).sort()[0], peor = PEOR[g.peor];
+    return '<tr class="row rprow" data-rppl="' + esc(g.xs[0].k) + '" tabindex="0" role="button" aria-label="Ver repuestos de ' + esc(o.placa) + '"><td class="bar" style="background:' + (SEMC[peor] || 'var(--rev)') + '"></td>' +
       '<td class="c-pl"><b>' + esc(o.placa) + '</b><div class="sm">' + esc([o.modelo, o.color].filter(Boolean).join(' · ') || '—') + '</div></td>' +
-      '<td class="c-ot nw">' + x.os.map(otTxt).join('<br>') + '</td>' +
-      '<td class="c-et"><span>' + esc(x.it.descr || '—') + '</span><div class="sm">' + esc([x.it.codigo, x.it.tipo ? 'tipo ' + x.it.tipo : '', x.it.estado].filter(Boolean).join(' · ')) + '</div></td>' +
-      '<td class="c-x n">' + esc(x.it.cant ?? '') + '</td><td class="nw c-fg" data-lbl="Llega ">' + (fmt(x.it.fEsperada) || '<span class="motivo">sin fecha</span>') + '</td>' +
-      '<td class="n c-di">' + (rec ? '' : d == null ? '—' : d < 0 ? (-d) + ' atraso' : d === 0 ? 'hoy' : d + ' d') + '</td>' +
-      '<td class="c-al">' + (x.s ? '<span class="pill" style="background:' + SEMC[x.s] + '">' + x.s + '</span>' : '<span class="motivo">sin fecha</span>') + (x.tarde ? ' <span class="tag w">Tarde para la entrega</span>' : '') + '</td>' +
-      '<td class="c-ac">' + (can('rep') && !rec ? '<button class="btn s" data-recib="' + esc(x.it._id) + '">Recibido</button>' : '') + '</td></tr>'; }).join('')
-    : '<tr><td colspan="9"><div class="empty">Sin repuestos en esta lista.</div></td></tr>';
-  $('#rpMore').textContent = L.length > MAX ? 'Se muestran ' + MAX + ' de ' + L.length + '. Usa la búsqueda para encontrar el resto.' : '';
+      '<td class="nw c-fi">' + (fmt(g.fi) || '—') + '</td><td class="c-ot nw">' + g.os.map(otTxt).join('<br>') + '</td>' +
+      '<td class="c-et"><b>' + (pe.length ? pe.length + ' pendiente' + (pe.length > 1 ? 's' : '') : 'Todo recibido') + '</b><span class="sm"> de ' + g.xs.length + ' repuesto' + (g.xs.length > 1 ? 's' : '') + '</span>' +
+        '<div class="sm">' + ['ATRASADO', 'HOY SE RECIBE', 'EN FECHA', ''].filter(k => cnt[k]).map(k => cnt[k] + ' ' + SEMN[k]).join(' · ') + (prox ? (pe.length ? ' · ' : '') + 'próximo llega ' + fmt(prox) : '') + '</div></td>' +
+      '<td class="c-al">' + (peor ? '<span class="pill" style="background:' + SEMC[peor] + '">' + peor + '</span>' : '') + '<span class="rpver">Ver repuestos ›</span></td></tr>'; }).join('')
+    : '<tr><td colspan="6"><div class="empty">Sin repuestos en esta lista.</div></td></tr>';
+  // cuadro con los repuestos de una sola placa
+  $('#rpNuevo').classList.toggle('hide', !can('rep'));
+  const enForm = document.activeElement && document.activeElement.closest && document.activeElement.closest('#mdRepB form');
+  if (S.rpModal === '?') {
+    if (!enForm) { const pls = [...new Set(activos().map(o => o.placa).filter(Boolean))].sort();
+      $('#mdRepT').innerHTML = 'Agregar repuesto <span class="rpsub">Primero escribe la placa del carro (debe estar en el taller).</span>';
+      $('#mdRepB').innerHTML = '<form class="f" id="fRpPlaca"><label class="w">Placa<input name="placa" list="lRpPl" required placeholder="ABC-123" style="text-transform:uppercase" autocomplete="off"></label><datalist id="lRpPl">' + pls.map(p => '<option value="' + esc(p) + '">').join('') + '</datalist><div class="w"><button class="btn p" type="submit">Continuar</button></div></form>'; } }
+  else if (S.rpModal && !enForm) { const xs = A.filter(x => x.k === S.rpModal), osP = activos().filter(o => norm(o.placa) === S.rpModal);
+    if (!xs.length && !osP.length) { $('#mdRep').classList.remove('on'); S.rpModal = null; }
+    else { const o = (xs[0] ? xs[0].os : osP)[0], pe = xs.filter(x => !isRec(x)).sort((a, b) => (ord[a.s] ?? 3) - (ord[b.s] ?? 3) || String(a.it.fEsperada || '9').localeCompare(String(b.it.fEsperada || '9'))), rr = xs.filter(isRec);
+      const osL = xs[0] ? xs[0].os : osP;
+      $('#mdRepT').innerHTML = esc(o.placa) + ' <span class="rpsub">' + esc([o.modelo, o.color].filter(Boolean).join(' · ')) + ' · ' + osL.map(x => x.ot ? 'OT ' + x.ot : 'sin OT').join(', ') + (fiDe(osL) ? ' · ingresó ' + fmt(fiDe(osL)) : '') + '</span>';
+      $('#mdRepB').innerHTML = '<h3 class="rph">Pendientes (' + pe.length + ')</h3><div class="rplist">' + (pe.length ? pe.map(item).join('') : '<div class="motivo">No hay repuestos pendientes.</div>') + '</div>' +
+        (rr.length ? '<details class="rprec"><summary>Recibidos (' + rr.length + ')</summary><div class="rplist">' + rr.map(item).join('') + '</div></details>' : '') + rpFormHTML(); } }
+  $('#rpMore').textContent = P.length > MAX ? 'Se muestran ' + MAX + ' de ' + P.length + ' carros. Usa la búsqueda para encontrar el resto.' : '';
 }
 
+
+// formulario para agregar o editar un repuesto (almacén)
+const RP_EST = ['PENDIENTE','IMPORT','INST. CONCESION','ESPERA CONFR','ALMACEN'];
+function rpFormHTML(it) {
+  if (!can('rep')) return '';
+  const e = it || {}, ed = !!it;
+  return '<details class="rpadd"' + (ed ? ' open' : '') + ' id="rpAdd"><summary>' + (ed ? 'Editar repuesto' : '+ Agregar repuesto') + '</summary><form class="f" id="fRepNew">' + (ed ? '<input type="hidden" name="rid" value="' + esc(e._id) + '">' : '') +
+    '<label class="w">Descripción<input name="descr" required maxlength="200" value="' + esc(e.descr || '') + '" placeholder="Ej. FARO DELANTERO LH" style="text-transform:uppercase"></label>' +
+    '<label>Código<input name="codigo" maxlength="40" value="' + esc(e.codigo || '') + '" style="text-transform:uppercase"></label>' +
+    '<label>Cantidad<input name="cant" type="number" min="0" step="1" value="' + esc(e.cant ?? 1) + '"></label>' +
+    '<label>Estado<select name="estado">' + opts([...new Set([...(e.estado ? [e.estado] : []), ...RP_EST])], e.estado || 'PENDIENTE') + '</select></label>' +
+    '<label>Fecha que llega<input name="f_esperada" type="date" value="' + esc(e.fEsperada || '') + '"></label>' +
+    '<label class="w">Observación<input name="obs" maxlength="200" value="' + esc(e.obs || '') + '"></label>' +
+    '<div class="w fx">' + (ed ? '<button class="btn" type="button" id="rpEditNo">Cancelar</button>' : '') + '<button class="btn p" type="submit">' + (ed ? 'Guardar cambios' : 'Agregar repuesto') + '</button></div></form></details>';
+}
+async function guardarRepNuevo(f) {
+  const fd = new FormData(f), id = fd.get('rid'), descr = String(fd.get('descr') || '').trim().toUpperCase();
+  if (!descr) return toast('Falta la descripción.');
+  const xs = S.rep.get(S.rpModal) || [], os = activos().filter(o => norm(o.placa) === S.rpModal), o = os[0];
+  const row = {descr, codigo:String(fd.get('codigo') || '').trim().toUpperCase() || null, cant:fd.get('cant') === '' ? null : +fd.get('cant'), estado:fd.get('estado') || 'PENDIENTE',
+    f_esperada:fd.get('f_esperada') || null, obs:String(fd.get('obs') || '').trim() || null, updated_at:new Date().toISOString()};
+  if (row.estado === 'ALMACEN') { row.f_llegada = hoyS(); row.recibido_por = S.myName; }
+  await guard(async () => {
+    let r;
+    if (id) { const prev = S.repRows.get(String(id)); r = (await q(sb.from('repuestos').update(row).eq('id', id).select()))[0];
+      if (o && prev && prev.estado !== row.estado) await addHist(o, 'repuesto', prev.estado, row.estado, descr); }
+    else { if (!o && !xs[0]) return toast('No encontré el carro de esta placa.');
+      const b = o || {}, x0 = xs[0] || {};
+      Object.assign(row, {placa:b.placa || x0.placa, placa_n:S.rpModal, modelo:b.modelo || x0.modelo || null, sede:b.sede || x0.sede || null, orden_id:b._id || x0.ordenId || null, f_inicio:hoyS()});
+      r = (await q(sb.from('repuestos').insert(row).select()))[0];
+      if (o) await addHist(o, 'repuesto', '', row.estado, 'Nuevo repuesto: ' + descr); }
+    if (r) { S.repRows.set(String(r.id), fromRow(r)); groupReps(); }
+    if (document.activeElement) document.activeElement.blur();
+    saved(id ? 'Repuesto actualizado.' : 'Repuesto agregado.');
+  });
+}
 /* ---------- dashboard ---------- */
 function dashboard() {
   const hoy = hoyS(), all = [...S.ord.values()], act = activos().map(o => ({o, e:evalO(o, hoy)}));
@@ -1285,7 +1348,14 @@ function ficha(id, keep) {
     (can('mov') ? '<button class="btn" type="button" data-movp="' + esc(o.placa) + '">Registrar llegada o salida</button>' : ''));
 
   if (can('fecha')) h += sec('fecha', 'Cambiar fecha programada', '<div class="motivo">' + (S.role === 'DEVELOPER' ? 'La fecha programada nunca cambia sola. Solo el asesor, control de calidad y el jefe la reprograman, siempre con su motivo.' : 'Pon la nueva fecha y el motivo.') + '</div><form class="f" id="fFecha"><label>Fecha<select name="campo"><option value="f_gilde">F. GILDE (entrega)</option><option value="f_term">Fin de trabajos</option></select></label><label>Nueva fecha<input type="date" name="nuevo" required></label><label class="w">Motivo (obligatorio)<input name="motivo" required></label><div class="w"><button class="btn p">' + (can('fecha') ? 'Cambiar fecha' : 'Solicitar cambio') + '</button></div></form>');
-  h += sec('rep', 'Repuestos (' + pend.length + ' pendientes)', reps.length ? '<div class="scroll"><table class="stack"><thead><tr><th>ESTADO</th><th>DESCRIPCIÓN</th><th>CÓDIGO</th><th>F. ESPERADA</th><th>SEMÁFORO</th><th></th></tr></thead><tbody>' + reps.slice().sort((a, b) => REC.includes(a.estado) - REC.includes(b.estado)).slice(0, 60).map(i => '<tr><td>' + esc(i.estado) + '</td><td>' + esc(i.descr) + '</td><td>' + esc(i.codigo) + '</td><td class="nw">' + fmt(i.fEsperada) + '</td><td>' + esc(semRep(i, hoy)) + '</td><td>' + (can('rep') && !REC.includes(i.estado) ? '<button class="btn s" data-recib="' + esc(i._id) + '">Recibido</button>' : '') + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="motivo">Sin repuestos pendientes para esta placa.</div>');
+  { const it = i => { const sm = semRep(i, hoy), rec = REC.includes(i.estado), d = i.fEsperada ? hab(hoy, i.fEsperada) : null;
+      return '<div class="rpit' + (rec ? ' ok' : '') + '" style="--k:' + (SEMC[sm] || 'var(--rev)') + '"><div class="rpd"><b>' + esc(i.descr || '—') + (i.cant && +i.cant !== 1 ? ' <span class="rpc">× ' + esc(i.cant) + '</span>' : '') + '</b><span>' + esc([i.codigo, i.estado].filter(Boolean).join(' · ')) + '</span></div>' +
+        '<div class="rpf">' + (i.fEsperada ? '<b>' + fmt(i.fEsperada) + '</b><span>' + (rec ? 'recibido' : d < 0 ? (-d) + ' día(s) de atraso' : d === 0 ? 'llega hoy' : 'en ' + d + ' día(s)') + '</span>' : (rec ? '' : '<span>sin fecha</span>')) + '</div>' +
+        '<div class="rps">' + (sm ? '<span class="pill" style="background:' + SEMC[sm] + '">' + sm + '</span>' : '') + '</div>' +
+        '<div class="rpb">' + (can('rep') && !rec ? '<button class="btn s" type="button" data-recib="' + esc(i._id) + '">Recibido</button>' : '') + '</div></div>'; };
+    const rp0 = reps.filter(i => !REC.includes(i.estado)), rr = reps.filter(i => REC.includes(i.estado));
+    h += sec('rep', 'Repuestos (' + pend.length + ' pendientes)', reps.length ? '<div class="rplist">' + (rp0.length ? rp0.map(it).join('') : '<div class="motivo">No hay repuestos pendientes.</div>') + '</div>' +
+      (rr.length ? '<details class="rprec"><summary>Recibidos (' + rr.length + ')</summary><div class="rplist">' + rr.slice(0, 80).map(it).join('') + '</div></details>' : '') : '<div class="motivo">Sin repuestos para esta placa.</div>'); }
   h += sec('hist', 'Historial', '<div id="fHist">' + histTL() + '</div>');
   const erpR = erpCards(o.placa, o.ot, null, 'Orden del ERP'), erpOk = S.erp && S.erp.has(norm(o.placa));
   const erpMan = can('erp') ? '<details class="sec" style="margin-top:12px"' + (erpR ? '' : ' open') + '><summary>' + (erpR ? 'Corregir o agregar a mano' : 'Agregar a mano (copiar y pegar del ERP)') + '</summary><div class="motivo">Copia el texto de la mano de obra en el ERP y pégalo aquí, un área a la vez. Si luego cargas el Excel del ERP con esta OT, se reemplaza por lo del ERP. Para borrar un área, guárdala vacía.</div>' +
@@ -2313,6 +2383,10 @@ document.addEventListener('click', ev => {
   if (b.dataset.at) { S.atTab = b.dataset.at; atencion(); return; }
   if (b.dataset.apr) return resolverSol(b.dataset.apr, true); if (b.dataset.rec) return resolverSol(b.dataset.rec, false);
   if (b.dataset.recib) return marcarRecibido(b.dataset.recib);
+  { const rp = t.closest('[data-rppl]'); if (rp && !t.closest('button')) { S.rpModal = rp.dataset.rppl; repuestos(); $('#mdRep').classList.add('on'); return; } }
+  { const ed = t.closest('[data-rpedit]'); if (ed) { const it = S.repRows.get(String(ed.dataset.rpedit)); const box = $('#rpAdd'); if (it && box) { box.outerHTML = rpFormHTML(it); $('#rpAdd').scrollIntoView({block:'nearest', behavior:'smooth'}); $('#fRepNew [name=descr]').focus(); } return; } }
+  if (t.id === 'rpEditNo') { $('#rpAdd').outerHTML = rpFormHTML(); return; }
+  if (t.id === 'rpNuevo') { S.rpModal = '?'; repuestos(); $('#mdRep').classList.add('on'); setTimeout(() => { const i = $('#fRpPlaca [name=placa]'); if (i) i.focus(); }, 50); return; }
   if (t.id === 'fAv') { guardarCambio($('#fUpd'), true); return; }
   if (t.id === 'bTnew') { resetTrab(); return; }
   if (t.id === 'bNuevo') return nuevoForm();
@@ -2351,7 +2425,7 @@ document.addEventListener('keydown', ev => {
 });
 document.addEventListener('submit', ev => { ev.preventDefault(); const f = ev.target;
   if (['fLogin','fSignup','fForgot','fNewPass'].includes(f.id)) return authSubmit(f);
-  ({fOtCorr:() => guardarCorrelativo(f), fPreCorr:() => guardarPreCorr(f), fUpd:() => guardarCambio(f, false), fAsig:() => guardarAsig(f), fFecha:() => guardarFecha(f), fNew:() => registrar(f), fOtpc:() => guardarOtpc(f), fTrab:() => guardarTrab(f), fRepro:() => guardarRepro(f), fMov:() => registrarMov(f), fMeta:() => guardarMeta(f), fAj:() => guardarAjuste(f), fTar:() => guardarTarifa(f), fCat:() => addCat(f), fErpMan:() => guardarErpMan(f), fProd:() => guardarProd(f), fProdPer:() => guardarProdPer(f)}[f.id] || (() => {}))(); });
+  ({fOtCorr:() => guardarCorrelativo(f), fPreCorr:() => guardarPreCorr(f), fUpd:() => guardarCambio(f, false), fAsig:() => guardarAsig(f), fFecha:() => guardarFecha(f), fNew:() => registrar(f), fOtpc:() => guardarOtpc(f), fTrab:() => guardarTrab(f), fRepro:() => guardarRepro(f), fMov:() => registrarMov(f), fMeta:() => guardarMeta(f), fAj:() => guardarAjuste(f), fTar:() => guardarTarifa(f), fCat:() => addCat(f), fErpMan:() => guardarErpMan(f), fProd:() => guardarProd(f), fProdPer:() => guardarProdPer(f), fRepNew:() => guardarRepNuevo(f), fRpPlaca:() => { const k = norm(new FormData(f).get('placa')); if (!activos().some(o => norm(o.placa) === k)) return toast('Esa placa no está en el taller. Revisa que esté bien escrita.'); S.rpModal = k; if (document.activeElement) document.activeElement.blur(); repuestos(); const d = $('#rpAdd'); if (d) { d.open = true; $('#fRepNew [name=descr]').focus(); } }}[f.id] || (() => {}))(); });
 document.addEventListener('change', ev => { const t = ev.target; if (t.id === 'erpFile') return cargarErp(t.files[0]); if (t.name === 'codigo' && t.form && t.form.id === 'fErpMan') return erpManPrefill(t);
   if (t.dataset.rid) setPerf(t.dataset.rid, {rol:t.value}, 'Rol actualizado.');
   if (t.dataset.pid) setPerf(t.dataset.pid, {persona:t.value.trim().toUpperCase() || null}, 'Nombre en el taller guardado.');

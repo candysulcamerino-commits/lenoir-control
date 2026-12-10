@@ -275,6 +275,13 @@ body{padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}
 .prnew{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-top:14px}.prnew label{min-width:200px}
 #mdProdB .f{display:flex;flex-direction:column;gap:12px}#mdProdB .f label{width:100%}#mdProdB .fx{justify-content:flex-end}#mdProdB .chk{flex-direction:row;display:flex;align-items:center;gap:8px;font-weight:600}#mdProdB .chk input{width:auto}
 @media(max-width:760px){.prgrid{grid-template-columns:1fr}.prreg{grid-template-columns:1fr auto;text-align:left;gap:2px 10px}.prreg .prpl{grid-column:1}.prreg button{grid-column:2;grid-row:1/span 3}}
+.rplist{display:flex;flex-direction:column;gap:6px}
+.rpit{display:grid;grid-template-columns:minmax(0,1fr) 140px 150px 96px;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line);border-left:4px solid var(--k);border-radius:10px;background:var(--card)}
+.rpit.ok{opacity:.7}.rpd b{display:block;font-weight:700}.rpd span,.rpf span{display:block;font-size:12.5px;color:var(--mute)}.rpd .rpc{display:inline;color:var(--mute);font-weight:600;font-size:inherit}
+.rpf{text-align:center}.rps{text-align:center;display:flex;flex-direction:column;align-items:center;gap:4px}.rpb{text-align:right}
+.rpadd{margin-top:16px;border:1px dashed var(--cel);border-radius:12px;padding:10px 14px}.rpadd summary{cursor:pointer;font-weight:700;color:var(--cel)}.rpadd .f{margin-top:10px}.rpb{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}.lnkb{border-color:var(--line)!important;font-weight:600}.rprec{margin-top:12px}.rprec summary{cursor:pointer;font-weight:700;padding:6px 0}.rprec .rplist{margin-top:8px}
+#rpTable tr.row{grid-template-areas:"pl fi" "et et" "al al"}.rprow{cursor:pointer}.rprow:hover td{background:var(--hover,rgba(41,171,226,.07))}.rpver{display:block;margin-top:6px;font-size:12.5px;font-weight:700;color:var(--cel)}#mdRepT{font-size:24px}#mdRepT .rpsub{display:block;font-size:14px!important;font-weight:500!important;letter-spacing:0;color:var(--mute);margin-top:4px;line-height:1.35}.rph{margin:14px 0 8px;font-size:15px}@media(min-width:761px){#mdRep .rpit{grid-template-columns:minmax(0,1fr) 120px 140px 90px}}
+@media(max-width:760px){.rpit{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"d s" "f b"}.rpd{grid-area:d}.rps{grid-area:s;align-items:flex-end}.rpf{grid-area:f;text-align:left}.rpb{grid-area:b}}
 .hero{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;background:var(--panel);border-radius:16px;padding:14px 18px;margin-bottom:14px}
 .hero .tot{display:flex;align-items:baseline;gap:8px;margin-right:8px}.hero .tot b{font:800 40px/1 "Barlow Condensed"}.hero .tot span{color:var(--mute);font-weight:600}
 .hero .chipsal{display:flex;flex-wrap:wrap;gap:8px}
@@ -304,7 +311,7 @@ body{padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}
 @media (min-width:760px){#rTable th,#rTable tr:not(.rsec) td{text-align:center!important;vertical-align:middle}#rTable td .tag{margin-left:4px}}
 @media (min-width:760px){#tbTable th,#tbTable td{text-align:center!important;vertical-align:middle}#tbTable td.c-al .sm{max-width:300px;margin:2px auto 0}#tbTable td .tag{margin-left:4px}}
 @media (min-width:760px){#tbTable th[data-s="dias"],#tbTable td.c-di,#atTable th:nth-child(6),#atTable td.c-di{text-align:center!important}}
-@media (min-width:760px){#rpTable th:nth-child(n+5):nth-child(-n+8),#rpTable td:nth-child(n+5):nth-child(-n+8){text-align:center!important}#rpTable td{vertical-align:middle}#lqTable th:nth-child(n+3):nth-child(-n+8),#lqTable td:nth-child(n+3):nth-child(-n+8){text-align:center!important}#lqTable td{vertical-align:middle}#rpTable td.c-al .tag{display:block;margin:4px auto 0;width:max-content}}
+@media (min-width:760px){#rpTable th:nth-child(n+2),#rpTable td:nth-child(n+2){text-align:center!important;vertical-align:middle}#rpTable td.c-pl{width:170px}#rpTable td.c-fi{width:90px}#rpTable td.c-ot{width:110px}#lqTable th:nth-child(n+3):nth-child(-n+8),#lqTable td:nth-child(n+3):nth-child(-n+8){text-align:center!important}#lqTable td{vertical-align:middle}#rpTable td.c-al .tag{display:block;margin:4px auto 0;width:max-content}}
 .r-mob,.r-pp{display:none}
 @media (max-width:759px){.tbl [data-lbl]::before{content:attr(data-lbl);color:var(--mute);font-size:12px}.r-mob,.r-pp{display:block}}
 .urow{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line)}.urow:last-child{border-bottom:0}
@@ -620,7 +627,7 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
 
   <section id="v-repuestos" class="hide">
     <div class="top"><div><h1>Repuestos</h1><div class="sub" id="rpSub">Repuestos de los carros que están en el taller, enlazados por placa.</div></div>
-      <div class="fx"><button class="btn" id="bRpInfo" type="button">¿Cómo se calcula?</button></div></div>
+      <div class="fx"><button class="btn" id="bRpInfo" type="button">¿Cómo se calcula?</button><button class="btn p hide" id="rpNuevo" type="button">+ Agregar repuesto</button></div></div>
     <div class="hero" id="rpHero"></div>
     <div class="tbbar">
       <input type="search" id="rpQ" placeholder="Buscar placa, código o descripción" aria-label="Buscar repuesto">
@@ -628,8 +635,12 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
       <select id="rpEst" class="hide"><option value="pend">Pendientes</option><option value="">Todos</option><option value="rec">Recibidos</option></select>
     </div>
     <div class="fchips" id="rpChips"></div>
-    <div class="scroll tbwrap"><table class="tbl" id="rpTable"><thead><tr><th class="bar"></th><th>PLACA</th><th>OT</th><th>REPUESTO</th><th>CANT.</th><th>LLEGA</th><th>DÍAS</th><th>SEMÁFORO</th><th></th></tr></thead><tbody id="rpBody"></tbody></table></div>
+    <div class="scroll tbwrap"><table class="tbl" id="rpTable"><thead><tr><th class="bar"></th><th>PLACA</th><th>INGRESO</th><th>OT</th><th>PENDIENTES</th><th>SEMÁFORO</th></tr></thead><tbody id="rpBody"></tbody></table></div>
     <div class="motivo" id="rpMore" style="margin-top:8px"></div>
+    <div class="modal" id="mdRep" role="dialog" aria-modal="true" aria-labelledby="mdRepT"><div class="box wide">
+      <div class="mhead"><h2 id="mdRepT">Repuestos</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
+      <div id="mdRepB"></div>
+    </div></div>
     <div class="modal" id="mdRpInfo" role="dialog" aria-modal="true" aria-labelledby="mdRpInfoT"><div class="box">
       <div class="mhead"><h2 id="mdRpInfoT">¿Cómo se calcula?</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
       <div class="leg2">

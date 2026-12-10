@@ -15,7 +15,7 @@ La desarrolla Candy (rol DEVELOPER). Responder siempre en **español**, simple y
 - Nunca poner la llave secreta (`sb_secret_…`) en el código.
 - No tocar el Excel ni el Google Sheets originales de la jefa.
 - Lo que se registra en la app (llegadas, fotos, historial, cambios hechos en la app) nunca se pisa con datos del Excel.
-- Roles: DEVELOPER (Candy, ve Configuración), ADMINISTRADOR (ve Liquidaciones), SUPERVISOR, CONTROL DE CALIDAD, TRABAJADOR (Mis trabajos + Buscar placa, sin montos), CHOFER (Registrar llegada/salida + Buscar placa).
+- Roles: DEVELOPER (Candy, ve Configuración), ADMINISTRADOR (ve Liquidaciones), SUPERVISOR, CONTROL DE CALIDAD, TRABAJADOR (Mis trabajos + Buscar placa, sin montos), CHOFER (Registrar llegada/salida + Buscar placa), ALMACEN (solo Repuestos: agrega, edita y marca Recibido).
 
 ## Carga del Excel de la ronda
 Se pasa el Excel a CSV, se sube a `stg_ordenes`, `stg_trabajos` y `stg_repuestos`, y se ejecuta `select * from lenoir_importar();`.
@@ -47,6 +47,11 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 - N° automático: `pre_config_correlativo(serie, n)` (es_admin, botón «⚙ N° de presupuesto»).
 - Aprobado → «Abrir orden de trabajo»: abre una OT nueva con el auto y las líneas copiadas; al guardarla queda APROBADO y enlazado (`orden_id`).
 - Botones «🖨 Imprimir» y «✉ Enviar» siempre visibles (si falta guardar, guarda primero). Hoja formal propia (`prePDFdoc`): franja azul, título PRESUPUESTO / AMPLIACIÓN DE PRESUPUESTO, tarjetas Cliente y Vehículo, detalle con tipo de trabajo en color, totales y condiciones; opción «sin código». «✉ Enviar»: en celular abre Compartir con el PDF; en computadora descarga el PDF y abre un correo con asunto y mensaje «para su aprobación» (el PDF se adjunta a mano).
+
+## Repuestos
+- Lista por placa: una fila por carro (placa, INGRESO, OT, cuántos pendientes y de qué semáforo, el peor semáforo), ordenada por INGRESO del más antiguo al más reciente. Al tocar la fila se abre el cuadro `#mdRep` solo con los repuestos de esa placa (`S.rpModal`): pendientes como tarjetas `.rpit` y «Recibidos (n)» plegado. No abre la ficha del carro. En el cuadro del carro, pestaña Repuestos, mismo diseño.
+- Rol ALMACEN (migración `rol_almacen`): `es_almacen()` = DEVELOPER/JEFE/ADMINISTRADOR/ALMACEN; ve `ordenes` y ve/crea/edita `repuestos`. En la app solo ve Repuestos. `can('rep')` (agregar, editar, Recibido) = DEVELOPER, JEFE, ADMINISTRADOR, ALMACEN; el ASESOR solo mira.
+- «+ Agregar repuesto» (arriba: pide la placa de un carro en taller) y en el cuadro de la placa; «Editar» en cada repuesto (`rpFormHTML`, `guardarRepNuevo`). Los repuestos creados en la app tienen `fila` nula: la carga del Excel no los borra.
 
 ## Ronda
 - Una fila por placa (el carro es una unidad): sin N° de OT, trabajadores juntos, horas y paños sumados, la fecha más lejana; situación = la peor de sus OT. Ordenada en secciones: ATRASADOS, SE ENTREGAN HOY, EN PROCESO y FALTA ABRIR OT (`rondaAgrupar`, `RSEC`, `rSec(fila)`; `porAbrir`: OT provisional o sin OT y sin horas ni paños, o etapa SIN INFO; muestra «FALTA ABRIR OT» y botón «Abrir orden de trabajo»). Imprimir ronda y Reporte del día abren la ventana de imprimir.
