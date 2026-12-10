@@ -1,6 +1,6 @@
 // Service worker de LENOIR: guarda la "cáscara" de la app para que abra rápido
 // e instalable. Los datos siempre vienen en vivo de Supabase (nunca se guardan aquí).
-const CACHE = 'lenoir-v68';
+const CACHE = 'lenoir-v69';
 const SHELL = ['./', './index.html', './config.js', './app.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/favicon-32.png'];
 

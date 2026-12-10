@@ -1244,6 +1244,10 @@ async function guardarDesc() { const v = Math.max(0, Math.min(100, +$('#lDesc').
 /* ---------- catálogos editables ---------- */
 // Listas: trabajadores (nombre en el taller + nombre completo de RENIEC) y otras listas
 const CAT_PERS = [['PLANCHADOR', 'Planchadores'], ['PINTOR', 'Pintores'], ['CHOFER', 'Choferes']];
+// nombre del taller (EDGAR) a partir del nombre completo (EDGARD SAYO ANAYA) o de un nombre viejo
+const nomCorto = n => { const k = String(n || '').trim().toUpperCase(); if (!k) return ''; const P = ['PLANCHADOR', 'PINTOR', 'CHOFER'], R = S.catRows || [];
+  if (R.some(x => P.includes(x.lista) && x.activo !== false && String(x.valor).toUpperCase() === k)) return k;
+  const r = R.find(x => P.includes(x.lista) && x.activo !== false && String(x.nombreCompleto || '').toUpperCase() === k); return r ? String(r.valor).toUpperCase() : k; };
 const nomCompleto = n => { const k = String(n || '').trim().toUpperCase(); if (!k) return ''; const r = (S.catRows || []).find(x => ['PLANCHADOR', 'PINTOR', 'CHOFER'].includes(x.lista) && String(x.valor).toUpperCase() === k && x.nombreCompleto);
   return r ? r.nombreCompleto : k; };
 function catView() {
@@ -1880,6 +1884,7 @@ async function otGuardar() {
     const gen = Object.assign({}, g, {f_est_entrega:g.f_est_entrega ? new Date(g.f_est_entrega).toISOString() : ''});
     // la primera vez que se guarda, lo que se paga queda igual a la cantidad; después ya no cambia si cambias lo que se cobra
     S.ot.lin.forEach(l => { if (['01','02','04'].includes(l.codigo) && (l.pago === '' || l.pago == null)) l.pago = otNum(l.cantidad); });
+    S.ot.lin.forEach(l => { if (l.trabajador) l.trabajador = nomCorto(l.trabajador); });  // si escriben el nombre completo, se guarda el del taller
     const id = await q(sb.rpc('guardar_ot', {p:{orden_id:S.ot.id, gen, lineas:S.ot.lin.map((l, i) => Object.assign({}, l, {item:i + 1}))}}));
     S.ot.id = id; S.ot.dirty = false;
     const fr = await soft(q(sb.from('ordenes').select('*').eq('id', id))); if (fr[0]) { S.ord.set(id, fromRow(fr[0])); S.ot.gen.ot = fr[0].ot || ''; S.ot.vehPlaca = norm(fr[0].placa); }
