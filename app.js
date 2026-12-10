@@ -31,9 +31,9 @@ const ROLES = {DEVELOPER:Object.assign({fecha:1,cfg:1,money:1,liq:1,dev:1,sis:1}
   ADMINISTRADOR:Object.assign({cfg:1,money:1,liq:1}, ED), ASESOR:Object.assign({fecha:1,money:1}, ED),
   'CONTROL DE CALIDAD':{ver:1,est:1,et:1,repro:1,fecha:1}, SUPERVISOR:{ver:1,et:1}, TRABAJADOR:{mis:1}, CHOFER:{chofer:1}};
 const ROL_LIST = ['PENDIENTE','DEVELOPER','JEFE','ADMINISTRADOR','ASESOR','CONTROL DE CALIDAD','SUPERVISOR','TRABAJADOR','CHOFER','INACTIVO'];
-const VIEWS_ED = ['tablero','atencion','mov','ronda','ot','pre','repuestos','meta','asig','dashboard','historial','config'];
+const VIEWS_ED = ['tablero','atencion','mov','ronda','prod','ot','pre','repuestos','meta','asig','dashboard','historial','config'];
 const viewsOf = r => viewsOf0(r).filter(v => v !== 'config' || !!(ROLES[r] || {}).sis);
-const viewsOf0 = r => r === 'SUPERVISOR' ? ['tablero','atencion','ronda'] : ROLES[r] && ROLES[r].ver ? VIEWS_ED.filter(v => (v !== 'ot' && v !== 'pre') || ROLES[r].erp).flatMap(v => v === 'dashboard' && ROLES[r].liq ? ['liq', v] : [v]) : r === 'TRABAJADOR' ? ['mis','buscar'] : r === 'CHOFER' ? ['chofer','buscar'] : [];
+const viewsOf0 = r => r === 'SUPERVISOR' ? ['tablero','atencion','ronda','prod'] : ROLES[r] && ROLES[r].ver ? VIEWS_ED.filter(v => (v !== 'ot' && v !== 'pre') || ROLES[r].erp).flatMap(v => v === 'dashboard' && ROLES[r].liq ? ['liq', v] : [v]) : r === 'TRABAJADOR' ? ['mis','buscar'] : r === 'CHOFER' ? ['chofer','buscar'] : [];
 const TIPOS_T = ['ORIGINAL','AMPLIACION','INTERNO','RECLAMO','REPROCESO'];
 const RESP_T = ['PLANCHADOR','PINTOR','MECANICO','OTRO'];
 const DEF_ET = [
@@ -2002,17 +2002,152 @@ function navRole() {
   document.querySelectorAll('main>section').forEach(s => s.classList.toggle('hide', s.id !== 'v-' + S.view));
   document.querySelectorAll('#navl a[data-v]').forEach(a => { const on = a.dataset.v === S.view || (S.view === 'atencion' && a.dataset.v === 'tablero'); a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
 }
+// ===== Producción y pintura (preparación → pintura → pulido, con meta diaria) =====
+const PR_ET = [['PREPARACION','Preparación',['ESPERA PREPARACION','PREPARACION'],'ESPERA PINTURA'],['PINTURA','Pintura',['ESPERA PINTURA','PINTURA'],'ESPERA PULIDO'],['PULIDO','Pulido',['ESPERA PULIDO','PULIDO'],'CONTROL DE CALIDAD']];
+const prNom = e => (PR_ET.find(x => x[0] === e) || [e, e])[1];
+const prMetaEd = () => can('cfg') || S.role === 'SUPERVISOR';
+async function prodLoad(force) {
+  const dia = $('#prDia').value || hoyS(), mes = dia.slice(0, 7);
+  if (!force && S.prod && S.prod.mes === mes) return;
+  const desde = mes + '-01', h = pd(desde); h.setMonth(h.getMonth() + 1);
+  const [metas, per, av] = await Promise.all([soft(q(sb.from('prod_metas').select('*'))), soft(q(sb.from('prod_personal').select('*').order('nombre'))),
+    soft(q(sb.from('prod_avance').select('*').gte('fecha', desde).lt('fecha', ymd(h)).order('ts', {ascending:false}).limit(5000)))]);
+  S.prod = {mes, metas:Object.fromEntries(metas.map(m => [m.etapa, m])), per, av};
+}
+async function prodView(force) {
+  if (!$('#prDia').value) $('#prDia').value = hoyS();
+  $('#prCfgBtn').classList.toggle('hide', !isEd());
+  if (!S.prod || force) { if (!S.prod) $('#prBox').innerHTML = '<div class="card motivo">Cargando producción…</div>'; await prodLoad(force); }
+  else await prodLoad(false);
+  prodRender();
+}
+function prBar(v, m) {
+  const meta = +m.meta || 1, min = +m.minimo || 0, pct = Math.min(100, Math.round(v / meta * 100));
+  const k = v >= meta ? 'var(--verde)' : v >= min ? 'var(--nara)' : 'var(--rojo)';
+  return {k, html:'<div class="prbar"><i style="width:' + pct + '%;background:' + k + '"></i><b style="left:' + Math.min(100, min / meta * 100) + '%"></b></div>'};
+}
+function prodRender() {
+  const P = S.prod, dia = $('#prDia').value || hoyS(), esHoy = dia === hoyS();
+  $('#prSub').textContent = 'Preparación → pintura → pulido. El jefe de pintura marca «Terminó» y el carro pasa solo a la siguiente etapa. Meta en paños por persona al día.';
+  const avDia = P.av.filter(a => a.fecha === dia && +a.panos > 0), abiertos = enTaller(hoyS());
+  let h = '';
+  // Avance del día por persona
+  h += '<div class="prsec"><h2>Avance del ' + (esHoy ? 'día (hoy)' : fmt(dia)) + '</h2><div class="prgrid">';
+  for (const [e, n] of PR_ET) {
+    const m = P.metas[e] || {meta:12, minimo:8}, gente = [...new Set([...P.per.filter(p => p.etapa === e && p.activo).map(p => p.nombre), ...avDia.filter(a => a.etapa === e).map(a => a.persona)])];
+    const tot = avDia.filter(a => a.etapa === e).reduce((s, a) => s + +a.panos, 0);
+    h += '<div class="card prcol"><div class="prh"><b>' + n + '</b><span class="motivo">meta ' + num(m.meta) + ' · mínimo ' + num(m.minimo) + ' paños</span></div>';
+    if (!gente.length) h += '<div class="motivo">Sin trabajadores. Agrégalos en «⚙ Personal y metas».</div>';
+    for (const g of gente) {
+      const v = avDia.filter(a => a.etapa === e && a.persona === g).reduce((s, a) => s + +a.panos, 0), b = prBar(v, m);
+      h += '<div class="prper"><div class="prn"><span>' + esc(g) + '</span><b style="color:' + b.k + '">' + num(v) + ' / ' + num(m.meta) + '</b></div>' + b.html + '</div>';
+    }
+    h += '<div class="prtot">Total del área: <b>' + num(tot) + ' paños</b></div></div>';
+  }
+  h += '</div></div>';
+  // Carros por etapa
+  h += '<div class="prsec"><h2>Carros por etapa</h2><div class="prgrid">';
+  for (const [e, n, grupo] of PR_ET) {
+    const G = new Map(); abiertos.filter(o => grupo.includes(o.etapa)).forEach(o => { const k = norm(o.placa) || o._id; (G.get(k) || G.set(k, []).get(k)).push(o); });
+    const L = [...G.values()].map(os => ({os, o:os[0], panos:os.reduce((s, x) => s + (+x.panos || 0), 0), desde:os.map(x => x.etapaDesde).filter(Boolean).sort()[0], fg:os.map(x => x.fGilde).filter(Boolean).sort()[0]}))
+      .sort((a, b) => String(a.desde || '9').localeCompare(String(b.desde || '9')));
+    h += '<div class="card prcol"><div class="prh"><b>' + n + '</b><span class="pill" style="background:var(--cel)">' + L.length + '</span></div>';
+    if (!L.length) h += '<div class="motivo">No hay carros en esta etapa.</div>';
+    for (const c of L) {
+      const o = c.o, de = c.desde ? hab(dOf(c.desde), hoyS()) : null, tarde = c.fg && c.fg < hoyS();
+      h += '<div class="prcar"><div><div class="prpl">' + esc(o.placa) + '</div><div class="motivo">' + esc([o.modelo, o.color].filter(Boolean).join(' · ')) + '</div>' +
+        '<div class="motivo">' + (c.panos ? '<b>' + num(c.panos) + ' paños</b> · ' : '') + (de != null ? (de === 0 ? 'entró hoy' : de + ' día(s) aquí') : '') + (c.fg ? ' · <span style="color:' + (tarde ? 'var(--rojo)' : 'inherit') + '">entrega ' + fmt(c.fg) + '</span>' : '') + '</div></div>' +
+        '<button class="btn s p prfin" type="button" data-prfin="' + esc(c.os.map(x => x._id).join(',')) + '" data-pret="' + e + '">Terminó ✓</button></div>';
+    }
+    h += '</div>';
+  }
+  h += '</div></div>';
+  // Registrado el día
+  h += '<div class="prsec"><h2>Registrado ' + (esHoy ? 'hoy' : 'el ' + fmt(dia)) + ' (' + avDia.length + ')</h2><div class="card">';
+  h += avDia.length ? avDia.map(a => '<div class="prreg"><span class="prpl">' + esc(a.placa) + '</span><span>' + prNom(a.etapa) + '</span><span>' + esc(a.persona) + '</span><b>' + num(a.panos) + ' paños</b><span class="motivo">' + (a.ts ? fmtTs(a.ts).slice(-5) : '') + (a.usuario ? ' · ' + esc(a.usuario) : '') + '</span>' +
+    '<button class="btn s" type="button" data-prdel="' + a.id + '" title="Borrar este registro">Borrar</button></div>').join('') : '<div class="motivo">Todavía no hay avances registrados este día.</div>';
+  h += '</div></div>';
+  // Resumen del mes
+  const dias = [...new Set(P.av.map(a => a.fecha))].length;
+  h += '<div class="prsec"><h2>Resumen del mes · ' + mesTxt(P.mes) + '</h2><div class="prgrid">';
+  for (const [e, n] of PR_ET) {
+    const m = P.metas[e] || {meta:12, minimo:8}, A = P.av.filter(a => a.etapa === e && +a.panos > 0), gente = [...new Set(A.map(a => a.persona))].sort();
+    h += '<div class="card prcol"><div class="prh"><b>' + n + '</b><span class="motivo">' + num(A.reduce((s, a) => s + +a.panos, 0)) + ' paños</span></div>';
+    if (!gente.length) h += '<div class="motivo">Sin avances este mes.</div>';
+    for (const g of gente) {
+      const X = A.filter(a => a.persona === g), t = X.reduce((s, a) => s + +a.panos, 0), d = new Set(X.map(a => a.fecha)).size, pr = d ? t / d : 0, b = prBar(pr, m);
+      h += '<div class="prper"><div class="prn"><span>' + esc(g) + '</span><b style="color:' + b.k + '">' + num(pr) + ' / día</b></div>' + b.html + '<div class="motivo">' + num(t) + ' paños en ' + d + ' día(s)</div></div>';
+    }
+    h += '</div>';
+  }
+  h += '</div><p class="motivo">Promedio = paños del mes ÷ días que trabajó. Verde: llegó a la meta · amarillo: pasó el mínimo · rojo: debajo del mínimo.' + (dias ? '' : '') + '</p></div>';
+  $('#prBox').innerHTML = h;
+}
+function prodCfg() {
+  const P = S.prod, box = $('#prCfgBox');
+  if (box.innerHTML) { box.innerHTML = ''; return; }
+  let h = '<div class="card prcfg"><div class="mhead"><h2>Personal y metas</h2><button class="btn s" type="button" id="prCfgCerrar">Cerrar</button></div>';
+  h += '<h3>Meta diaria por persona (paños)</h3><div class="prgrid">' + PR_ET.map(([e, n]) => { const m = P.metas[e] || {meta:12, minimo:8};
+    return '<form class="f prmeta" data-prmeta="' + e + '"><b>' + n + '</b><label>Meta<input name="meta" type="number" step="0.5" min="1" value="' + num(m.meta) + '"' + (prMetaEd() ? '' : ' disabled') + '></label><label>Mínimo<input name="minimo" type="number" step="0.5" min="0" value="' + num(m.minimo) + '"' + (prMetaEd() ? '' : ' disabled') + '></label>' + (prMetaEd() ? '<button class="btn s" type="submit">Guardar</button>' : '') + '</form>'; }).join('') + '</div>';
+  h += '<h3>Trabajadores</h3><div class="prgrid">' + PR_ET.map(([e, n]) => '<div><b>' + n + '</b>' + (P.per.filter(p => p.etapa === e).map(p => '<div class="prwk' + (p.activo ? '' : ' off') + '"><span>' + esc(p.nombre) + '</span><button class="btn s" type="button" data-prper="' + p.id + '">' + (p.activo ? 'Quitar' : 'Volver a activar') + '</button></div>').join('') || '<div class="motivo">Nadie todavía.</div>') + '</div>').join('') + '</div>';
+  h += '<form class="f prnew" id="fProdPer"><label>Nombre<input name="nombre" required placeholder="Nombre y apellido" list="lPers2"></label><label>Etapa<select name="etapa">' + PR_ET.map(([e, n]) => '<option value="' + e + '">' + n + '</option>').join('') + '</select></label><button class="btn p" type="submit">+ Agregar trabajador</button></form></div>';
+  box.innerHTML = h;
+}
+function prodFin(ids, e) {
+  const os = ids.split(',').map(i => S.ord.get(i)).filter(Boolean), o = os[0]; if (!o) return; const id = ids, tp = os.reduce((s, x) => s + (+x.panos || 0), 0);
+  const per = S.prod.per.filter(p => p.etapa === e && p.activo).map(p => p.nombre);
+  $('#mdProdT').textContent = prNom(e) + ' terminada · ' + o.placa;
+  $('#mdProdB').innerHTML = '<form class="f" id="fProd"><input type="hidden" name="orden" value="' + esc(id) + '"><input type="hidden" name="etapa" value="' + e + '">' +
+    '<p class="motivo" style="margin-top:0">' + esc([o.modelo, o.color].filter(Boolean).join(' · ')) + (os.some(x => x.ot) ? ' · OT ' + os.map(x => x.ot).filter(Boolean).map(esc).join(', ') : '') + ' · etapa actual: <b>' + esc(o.etapa) + '</b></p>' +
+    '<label>Quién lo hizo<select name="persona" required><option value="">Elige…</option>' + per.map(p => '<option>' + esc(p) + '</option>').join('') + '</select></label>' +
+    (per.length ? '' : '<p class="motivo">No hay trabajadores de ' + prNom(e).toLowerCase() + '. Agrégalos en «⚙ Personal y metas».</p>') +
+    '<label>Paños<input name="panos" type="number" step="0.5" min="0" max="60" required value="' + (tp ? num(tp) : '') + '"></label>' +
+    '<label>Observación (opcional)<input name="obs" maxlength="200"></label>' +
+    '<label class="chk"><input type="checkbox" name="avanzar" checked> Pasar el carro a <b>' + (PR_ET.find(x => x[0] === e) || [])[3] + '</b></label>' +
+    '<div class="fx"><button class="btn" type="button" data-close>Cancelar</button><button class="btn p" type="submit">Guardar</button></div></form>';
+  $('#mdProd').classList.add('on');
+}
+async function guardarProd(f) {
+  const fd = new FormData(f), dia = $('#prDia').value || hoyS();
+  if (!fd.get('persona')) return toast('Elige quién lo hizo.');
+  await guard(async () => {
+    const ids = String(fd.get('orden')).split(','), av = !!fd.get('avanzar'); let r = null;
+    for (let i = 0; i < ids.length; i++) { // el primero lleva los paños; las otras OT del mismo carro solo avanzan de etapa
+      if (i > 0 && !av) break;
+      const ri = await q(sb.rpc('prod_registrar', {p_orden:ids[i], p_etapa:fd.get('etapa'), p_persona:fd.get('persona'), p_panos:i ? 0 : +fd.get('panos'), p_obs:fd.get('obs') || null, p_fecha:dia, p_avanzar:av}));
+      if (!i) r = ri; const o = S.ord.get(ids[i]); if (o && ri && ri.etapa && ri.etapa !== o.etapa) S.ord.set(o._id, Object.assign({}, o, {etapa:ri.etapa, etapaDesde:hoyS()})); }
+    $('#mdProd').classList.remove('on'); await prodLoad(true); prodRender(); toast('Guardado.' + (r && r.etapa ? ' El carro ahora está en ' + r.etapa + '.' : ''));
+  });
+}
+async function guardarProdPer(f) {
+  const fd = new FormData(f);
+  await guard(async () => { await q(sb.rpc('prod_guardar_personal', {p_id:null, p_nombre:fd.get('nombre'), p_etapa:fd.get('etapa'), p_activo:true})); await prodLoad(true); $('#prCfgBox').innerHTML = ''; prodCfg(); prodRender(); toast('Trabajador agregado.'); });
+}
+$('#v-prod').addEventListener('click', async ev => {
+  const t = ev.target;
+  if (t.closest('#prCfgBtn')) return prodCfg();
+  if (t.closest('#prCfgCerrar')) { $('#prCfgBox').innerHTML = ''; return; }
+  if (t.closest('#prHoy')) { $('#prDia').value = hoyS(); return prodView(); }
+  const fin = t.closest('[data-prfin]'); if (fin) return prodFin(fin.dataset.prfin, fin.dataset.pret);
+  const del = t.closest('[data-prdel]'); if (del) { if (!confirm('¿Borrar este registro? El carro no regresa de etapa; si hace falta, cámbiala en su cuadro.')) return;
+    return guard(async () => { await q(sb.rpc('prod_borrar', {p_id:+del.dataset.prdel})); await prodLoad(true); prodRender(); toast('Registro borrado.'); }); }
+  const pp = t.closest('[data-prper]'); if (pp) { const p = S.prod.per.find(x => String(x.id) === pp.dataset.prper); if (!p) return;
+    return guard(async () => { await q(sb.rpc('prod_guardar_personal', {p_id:p.id, p_nombre:p.nombre, p_etapa:p.etapa, p_activo:!p.activo})); await prodLoad(true); $('#prCfgBox').innerHTML = ''; prodCfg(); prodRender(); }); }
+});
+$('#v-prod').addEventListener('submit', ev => { const f = ev.target.closest('[data-prmeta]'); if (!f) return; ev.preventDefault(); ev.stopPropagation(); const fd = new FormData(f);
+  guard(async () => { await q(sb.rpc('prod_guardar_meta', {p_etapa:f.dataset.prmeta, p_meta:+fd.get('meta'), p_minimo:+fd.get('minimo')})); await prodLoad(true); prodRender(); toast('Meta guardada.'); }); });
+$('#prDia').addEventListener('change', () => prodView());
 function renderAll() {
   if (!S.loaded) return; navRole();
   if (isEd()) { fillFilters(); tablero(); atencion(); config();
-    if (S.view === 'mov') movView(); if (S.view === 'ronda') ronda(); if (S.view === 'meta') metaView(); if (S.view === 'asig') asigView(); if (S.view === 'liq') liqView(); if (S.view === 'config') catView(); if (S.view === 'repuestos') repuestos(); if (S.view === 'dashboard') dashboard(); if (S.view === 'historial') historial(); if (S.view === 'pre' && !S.pre && document.activeElement?.id !== 'preQ') preView();
+    if (S.view === 'mov') movView(); if (S.view === 'ronda') ronda(); if (S.view === 'meta') metaView(); if (S.view === 'asig') asigView(); if (S.view === 'liq') liqView(); if (S.view === 'config') catView(); if (S.view === 'repuestos') repuestos(); if (S.view === 'dashboard') dashboard(); if (S.view === 'historial') historial(); if (S.view === 'prod') { if (!S.prod) { if (!S.prodCargando) { S.prodCargando = true; prodView().finally(() => { S.prodCargando = false; }); } } else if (!document.querySelector('#mdProd.on')) prodRender(); } if (S.view === 'pre' && !S.pre && document.activeElement?.id !== 'preQ') preView();
     if (S.view === 'ot' && !S.ot) { if (!S.otLista) { if (!S.otCargando) otView(); } else if (document.activeElement?.id !== 'otQ') otLista(); }
     if (S.ficha && !S.fDirty) ficha(S.ficha, true); }
   if (S.view === 'mis') misView(); if (S.view === 'chofer') choferView();
 }
 let rq = 0; const schedule = () => { if (rq) return; rq = requestAnimationFrame(() => { rq = 0; renderAll(); }); };
-function go(v) { closeF(); document.querySelectorAll('.modal.on').forEach(m => m.classList.remove('on')); S.view = v; renderAll(); if (v === 'ronda' && isEd()) loadRondas(); if (v === 'meta' && S.metaDia) delete S.metaDia[mesDe('#mtMes')]; if (v === 'buscar') { buscarPlaca(); $('#bqQ').focus(); } if (v === 'ot') otView(); if (v === 'pre') preView(); window.scrollTo(0, 0); }
-const ALLV = ['tablero','atencion','mov','ronda','ot','pre','repuestos','meta','asig','liq','dashboard','historial','config','chofer','mis','buscar'];
+function go(v) { closeF(); document.querySelectorAll('.modal.on').forEach(m => m.classList.remove('on')); S.view = v; renderAll(); if (v === 'ronda' && isEd()) loadRondas(); if (v === 'meta' && S.metaDia) delete S.metaDia[mesDe('#mtMes')]; if (v === 'buscar') { buscarPlaca(); $('#bqQ').focus(); } if (v === 'ot') otView(); if (v === 'pre') preView(); if (v === 'prod') prodView(true); window.scrollTo(0, 0); }
+const ALLV = ['tablero','atencion','mov','ronda','prod','ot','pre','repuestos','meta','asig','liq','dashboard','historial','config','chofer','mis','buscar'];
 document.addEventListener('click', ev => { if (ev.target.closest('#bDni')) buscarDni(); });
 document.addEventListener('input', ev => { const t = ev.target; if (t.name === 'dni' && t.closest('#fCat')) { const v = t.value.replace(/\D/g, '').slice(0, 8); if (v !== t.value) t.value = v; if (v.length === 8) buscarDni(); } });
 document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.name === 'dni' && ev.target.closest('#fCat')) { ev.preventDefault(); buscarDni(); } });
@@ -2163,7 +2298,7 @@ document.addEventListener('keydown', ev => {
 });
 document.addEventListener('submit', ev => { ev.preventDefault(); const f = ev.target;
   if (['fLogin','fSignup','fForgot','fNewPass'].includes(f.id)) return authSubmit(f);
-  ({fOtCorr:() => guardarCorrelativo(f), fPreCorr:() => guardarPreCorr(f), fUpd:() => guardarCambio(f, false), fAsig:() => guardarAsig(f), fFecha:() => guardarFecha(f), fNew:() => registrar(f), fOtpc:() => guardarOtpc(f), fTrab:() => guardarTrab(f), fRepro:() => guardarRepro(f), fMov:() => registrarMov(f), fMeta:() => guardarMeta(f), fAj:() => guardarAjuste(f), fTar:() => guardarTarifa(f), fCat:() => addCat(f), fErpMan:() => guardarErpMan(f)}[f.id] || (() => {}))(); });
+  ({fOtCorr:() => guardarCorrelativo(f), fPreCorr:() => guardarPreCorr(f), fUpd:() => guardarCambio(f, false), fAsig:() => guardarAsig(f), fFecha:() => guardarFecha(f), fNew:() => registrar(f), fOtpc:() => guardarOtpc(f), fTrab:() => guardarTrab(f), fRepro:() => guardarRepro(f), fMov:() => registrarMov(f), fMeta:() => guardarMeta(f), fAj:() => guardarAjuste(f), fTar:() => guardarTarifa(f), fCat:() => addCat(f), fErpMan:() => guardarErpMan(f), fProd:() => guardarProd(f), fProdPer:() => guardarProdPer(f)}[f.id] || (() => {}))(); });
 document.addEventListener('change', ev => { const t = ev.target; if (t.id === 'erpFile') return cargarErp(t.files[0]); if (t.name === 'codigo' && t.form && t.form.id === 'fErpMan') return erpManPrefill(t);
   if (t.dataset.rid) setPerf(t.dataset.rid, {rol:t.value}, 'Rol actualizado.');
   if (t.dataset.pid) setPerf(t.dataset.pid, {persona:t.value.trim().toUpperCase() || null}, 'Nombre en el taller guardado.');

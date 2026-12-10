@@ -56,6 +56,12 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 - Carros en taller y Ronda muestran la columna INGRESO (`fIngreso`; en la ronda, la más antigua de las OT del carro, `r[18]`) y ordenan del que entró primero al más nuevo (en la ronda, dentro de cada sección). También en el PDF y el Excel de la ronda.
 - «+ Nueva orden»: si la placa tiene un ingreso del chofer sin OT o un registro del Excel por abrir (`porAbrir`: OT provisional y sin trabajo / SIN INFO), la orden se abre sobre ese registro (no se duplica).
 
+## Módulo Producción y pintura
+- Vista `prod` (menú Taller, roles editores y SUPERVISOR). Preparación → pintura → pulido con meta diaria en paños por persona.
+- Tablas `prod_metas` (etapa, meta, minimo; PREPARACION 12/8, PINTURA 12/8 supuesto, PULIDO 15/8), `prod_personal` (nombre, etapa, activo) y `prod_avance` (orden_id, placa, ot, etapa, persona, panos, fecha, usuario). Solo lectura por RLS (es_editor).
+- `prod_registrar(orden, etapa, persona, panos, obs, fecha, avanzar)`: guarda el avance y, si el carro está en esa etapa, lo pasa a la siguiente (ESPERA PINTURA / ESPERA PULIDO / CONTROL DE CALIDAD) con historial. Un carro con varias OT es una sola tarjeta: la primera OT lleva los paños y las demás se registran con 0 solo para avanzar (no se muestran ni suman).
+- `prod_borrar(id)` (no regresa la etapa), `prod_guardar_personal(id, nombre, etapa, activo)`, `prod_guardar_meta(etapa, meta, minimo)` (es_admin o SUPERVISOR). Botón «⚙ Personal y metas».
+
 ## Pendiente
 - Etapa 7 (Administración) y Etapa 8 (avisos con la app cerrada).
 - Decidir espacio de fotos (1 GB gratis en Supabase).

@@ -261,6 +261,20 @@ details.sec>summary::before{content:"›";color:var(--cel);font-size:22px;transi
 body{padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}
 #nl-badge-frame{bottom:calc(var(--navh) + 10px)!important}
 /* tablero */
+.prsec{margin-bottom:18px}.prsec h2{font:800 20px "Barlow Condensed";margin:0 0 8px;text-transform:uppercase;letter-spacing:.3px}
+.prgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.prcol{display:flex;flex-direction:column;gap:10px}.prh{display:flex;justify-content:space-between;align-items:center;gap:8px}.prh>b{font:800 18px "Barlow Condensed";text-transform:uppercase}
+.prper .prn{display:flex;justify-content:space-between;gap:8px;font-weight:600;margin-bottom:4px}
+.prbar{position:relative;height:10px;border-radius:6px;background:var(--line)}.prbar i{display:block;height:100%;border-radius:6px}.prbar b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--mute)}
+.prtot{border-top:1px dashed var(--line);padding-top:8px;font-size:14px}
+.prcar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.prcar:first-of-type{border-top:0}
+.prpl{font:800 18px "Barlow Condensed"}
+.prreg{display:grid;grid-template-columns:110px 110px 1fr 90px 130px auto;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);text-align:center}.prreg:first-child{border-top:0}
+.prcfg{margin-bottom:16px}.prcfg h3{margin:14px 0 8px}.prmeta{display:grid;grid-template-columns:1fr 1fr auto;align-items:end;gap:8px;background:var(--bg,transparent);border:1px solid var(--line);border-radius:12px;padding:10px}.prmeta>b{grid-column:1/-1;font:800 16px "Barlow Condensed";text-transform:uppercase}.prmeta label{width:auto;margin:0}.prfin{white-space:nowrap;flex:none}
+.prwk{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)}.prwk.off span{color:var(--mute);text-decoration:line-through}
+.prnew{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-top:14px}.prnew label{min-width:200px}
+#mdProdB .f{display:flex;flex-direction:column;gap:12px}#mdProdB .f label{width:100%}#mdProdB .fx{justify-content:flex-end}#mdProdB .chk{flex-direction:row;display:flex;align-items:center;gap:8px;font-weight:600}#mdProdB .chk input{width:auto}
+@media(max-width:760px){.prgrid{grid-template-columns:1fr}.prreg{grid-template-columns:1fr auto;text-align:left;gap:2px 10px}.prreg .prpl{grid-column:1}.prreg button{grid-column:2;grid-row:1/span 3}}
 .hero{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;background:var(--panel);border-radius:16px;padding:14px 18px;margin-bottom:14px}
 .hero .tot{display:flex;align-items:baseline;gap:8px;margin-right:8px}.hero .tot b{font:800 40px/1 "Barlow Condensed"}.hero .tot span{color:var(--mute);font-weight:600}
 .hero .chipsal{display:flex;flex-wrap:wrap;gap:8px}
@@ -398,6 +412,7 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
   <symbol id="i-mis" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></symbol>
   <symbol id="i-buscar" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
   <symbol id="i-meta" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/></symbol>
+  <symbol id="i-prod" viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M6 16V9M11 16V5M16 16v-4"/><path d="M19 4l-3 3"/></symbol>
   <symbol id="i-pre" viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/><path d="M4 7v12"/></symbol>
   <symbol id="i-ot" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/></symbol>
   <symbol id="i-asig" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16.5 14.2c2.8.2 4.5 2.2 4.5 5"/></symbol>
@@ -450,6 +465,7 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
     <a href="#tablero" data-v="tablero"><svg><use href="#i-tablero"/></svg><span class="l">Carros en taller</span><span class="cnt" id="cntAt">0</span></a>
     <a href="#mov" data-v="mov"><svg><use href="#i-mov"/></svg><span class="l">Llegadas y salidas</span></a>
     <a href="#ronda" data-v="ronda"><svg><use href="#i-ronda"/></svg><span class="l">Ronda</span></a>
+    <a href="#prod" data-v="prod"><svg><use href="#i-prod"/></svg><span class="l">Producción</span></a>
     <div class="ngr" data-g="aseso">Asesor y control de calidad</div>
     <a href="#ot" data-v="ot"><svg><use href="#i-ot"/></svg><span class="l">Orden de trabajo</span></a>
     <a href="#pre" data-v="pre"><svg><use href="#i-pre"/></svg><span class="l">Presupuestos</span></a>
@@ -645,6 +661,17 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
       <div class="fx"><button class="btn hide" type="button" id="otCfgBtn">⚙ N° de orden</button><button class="btn p" type="button" id="otNueva">+ Nueva orden</button></div></div>
     <div id="otCfgBox"></div>
     <div id="otBox"></div>
+  </section>
+
+  <section id="v-prod" class="hide">
+    <div class="top"><div><h1>Producción y pintura</h1><div class="sub" id="prSub"></div></div>
+      <div class="fx"><label class="daynav" style="font-weight:600">Día <input type="date" id="prDia"></label><button class="btn" type="button" id="prHoy">Hoy</button><button class="btn hide" type="button" id="prCfgBtn">⚙ Personal y metas</button></div></div>
+    <div id="prCfgBox"></div>
+    <div id="prBox"></div>
+    <div class="modal" id="mdProd" role="dialog" aria-modal="true" aria-labelledby="mdProdT"><div class="box">
+      <div class="mhead"><h2 id="mdProdT">Etapa terminada</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
+      <div id="mdProdB"></div>
+    </div></div>
   </section>
 
   <section id="v-pre" class="hide">
