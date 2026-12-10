@@ -312,6 +312,15 @@ body.tvmode .side{display:none!important}body.tvmode .app{grid-template-columns:
 .catp.off{opacity:.6}.catn b{display:block;font-size:16px}.catn span{color:var(--mute);font-size:13px}
 @media(max-width:900px){.catadd{grid-template-columns:1fr}.catgo{padding-top:0}.catotra{margin-left:0}}
 .otpg{color:var(--nara)}.otpgn{display:block;margin-top:4px;font-size:12px;font-weight:600;color:var(--nara)}
+/* cierre de quincena */
+.cqtop{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:12px}.cqtop .otfil{margin:0}.cqr{display:flex;flex-direction:column;font-size:13px;font-weight:600}.cqr input{min-width:150px}
+.cqhero{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-bottom:12px}
+.cqhero b{display:block;font:800 26px "Barlow Condensed"}.cqhero span{color:var(--mute);font-size:13px}.cqhero .cqok b{color:var(--verde)}.cqhero .cqno b{color:var(--rojo)}
+.cqlist{display:flex;flex-direction:column;gap:8px}
+.cqrow{display:grid;grid-template-columns:1.2fr 1fr .7fr 1.5fr 1.2fr 1fr;gap:12px;align-items:center;padding:12px 16px;border:1px solid var(--line);border-left:5px solid var(--rojo);border-radius:12px;background:var(--card)}
+.cqrow.ok{border-left-color:var(--verde)}.cqpl b{display:block;font:800 20px "Barlow Condensed"}.cqpl span,.cqot span,.cqs span,.cqw span,.cqe span{display:block;color:var(--mute);font-size:12.5px}
+.cqw b{display:block;font-size:14px;font-weight:600}.cqw .mu{color:var(--mute)}.cqbad{color:var(--rojo)!important;font-weight:700}.cqs{text-align:center}.cqe{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+@media(max-width:900px){.cqrow{grid-template-columns:1fr 1fr}.cqe{grid-column:1/-1;flex-direction:row;justify-content:space-between;align-items:center}}
 .hero{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;background:var(--panel);border-radius:16px;padding:14px 18px;margin-bottom:14px}
 .hero .tot{display:flex;align-items:baseline;gap:8px;margin-right:8px}.hero .tot b{font:800 40px/1 "Barlow Condensed"}.hero .tot span{color:var(--mute);font-weight:600}
 .hero .chipsal{display:flex;flex-wrap:wrap;gap:8px}
@@ -703,7 +712,7 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
   <!-- ===== ASIGNACIÓN ===== -->
   <section id="v-ot" class="hide">
     <div class="top"><div><h1>Orden de trabajo</h1><div class="sub" id="otSub"></div></div>
-      <div class="fx"><button class="btn hide" type="button" id="otCfgBtn">⚙ N° de orden</button><button class="btn p" type="button" id="otNueva">+ Nueva orden</button></div></div>
+      <div class="fx"><button class="btn hide" type="button" id="otCfgBtn">⚙ N° de orden</button><button class="btn" type="button" id="otCierre">🧾 Cierre de quincena</button><button class="btn p" type="button" id="otNueva">+ Nueva orden</button></div></div>
     <div id="otCfgBox"></div>
     <div id="otBox"></div>
   </section>

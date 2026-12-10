@@ -1694,6 +1694,7 @@ async function otView() {
   $('#otCfgBtn').classList.toggle('hide', !can('cfg'));
   otCorrelativo();
   if (S.ot) return otEditor();
+  if (S.otModo === 'cierre') { S.cqKey = null; return cierreView(); }
   $('#otSub').textContent = 'Abre la orden aquí: aparece sola en Carros en taller y a cada trabajador le sale en Mis trabajos.';
   $('#otBox').innerHTML = '<div class="card motivo">Cargando órdenes…</div>';
   S.otCargando = true; const L = await soft(q(sb.from('ot_ordenes').select('orden_id,serie,fecha,tipo,marca,recepcionista,estado,cliente_nombre,creado_por,created_at,updated_at').order('updated_at', {ascending:false}).limit(200)));
@@ -1761,17 +1762,16 @@ async function otAbrir(id) {
       if (o.horas || o.planchador) T.lin.push(otNueva('01', {cantidad:o.horas || 0, trabajador:o.planchador || ''}));
       if (o.panos || o.pintor) T.lin.push(otNueva('02', {cantidad:o.panos || 0, trabajador:o.pintor || ''}));
     }
+    // lo que se paga sale de las horas y paños que el trabajador ya tiene (no de lo que se cobra en el ERP)
+    { let p1 = true, p2 = true; T.lin.forEach(l => { if (l.codigo === '01') { l.pago = p1 ? (+o.horas || 0) : 0; p1 = false; } else if (l.codigo === '02') { l.pago = p2 ? (+o.panos || 0) : 0; p2 = false; } }); }
   }
   if (S.ot !== T) return;
   if (S.view !== 'ot') location.hash = '#ot'; else otEditor();
   otRellenarGuardado();
 }
-function otTarifa(cod) {
-  const tipo = cod === '01' ? 'PLANCHADO' : cod === '02' ? 'PINTURA' : ''; if (!tipo) return '';
-  const grupo = /MOLINA/i.test(S.ot?.gen.sede || '') ? 'LA MOLINA' : 'HYUNDAI';
-  const t = (S.tarifas || []).filter(x => x.tipo === tipo && x.grupo === grupo).sort((a, b) => String(b.vigenteDesde || '').localeCompare(String(a.vigenteDesde || '')))[0];
-  return t ? t.base : '';
-}
+// costo x hora por defecto que se paga al trabajador (se puede cambiar en cada orden)
+const OT_COSTO = {'01':12.51, '02':80.51};
+function otTarifa(cod) { return OT_COSTO[cod] ?? ''; }
 const otNueva = (cod, extra) => Object.assign({codigo:cod || '01', descripcion:otTit(cod || '01') + '\n', moneda:'S', costo_total:0, cantidad:cod === '03' || cod === '05' ? 1 : 0, precio:0, dscto:0, trabajador:'', pago:'', costo_hora:otTarifa(cod || '01'), horas:0, minutos:0}, extra || {});
 // entrega sugerida para la orden abierta (todas las OT abiertas del carro, más esta)
 function otSugHTML() {
@@ -1837,6 +1837,7 @@ function otEditor() {
     if (!ro) h += '<div class="otadd">' + Object.entries(OT_COD).map(([cv, [n, col]]) => '<button type="button" class="chipal" data-otadd="' + cv + '"><i style="background:' + col + '"></i>+ ' + n + '</button>').join('') + '</div>';
     h += '<div class="card ottot">' + otTotMO() + '</div>';
   } else {
+    if (!ro) T.lin.forEach(l => { if (OT_COSTO[l.codigo] && !otNum(l.costo_hora)) l.costo_hora = OT_COSTO[l.codigo]; });  // costo por defecto si está vacío
     const per = T.lin.map((l, i) => ({l, i})).filter(x => ['01','02','04'].includes(x.l.codigo) && (x.l.descripcion || x.l.cantidad));  // como el ERP: personal solo en planchado, pintura y mecánica
     h += per.length ? '<div class="otlin">' + per.map(({l, i}) => { const k = OT_COD[l.codigo] || ['Otro', 'var(--mute)'], lista = l.codigo === '01' ? 'lOtPl' : l.codigo === '02' ? 'lOtPt' : 'lOtTodos';
       const tc = otNum(l.costo_hora) * otPago(l), un = l.codigo === '01' ? 'h' : l.codigo === '02' ? 'paños' : 'h', difiere = l.pago !== '' && l.pago != null && otNum(l.pago) !== otNum(l.cantidad);
@@ -2386,11 +2387,60 @@ document.addEventListener('click', ev => { const t = ev.target;
 });
 document.addEventListener('input', ev => { if (ev.target.id === 'tvQ') tvView(); });
 setInterval(() => { if (S.view === 'tv' && S.loaded) { const r = $('#tvReloj'); if (r) { const a = new Date(); r.querySelector('b').textContent = a.toLocaleTimeString('es-PE', {hour:'2-digit', minute:'2-digit'}); } } }, 20000);
+// ===== Cierre de quincena: carros que salieron en un rango de fechas, para cerrar sus órdenes =====
+const qnaRango = (y, m, mitad) => { const mm = String(m).padStart(2, '0'), fin = new Date(y, m, 0).getDate(); return mitad === 1 ? [y + '-' + mm + '-01', y + '-' + mm + '-15'] : [y + '-' + mm + '-16', y + '-' + mm + '-' + fin]; };
+function qnaOpciones() { const h = pd(hoyS()), y = h.getFullYear(), m = h.getMonth() + 1, d = h.getDate(), MES = ['ene','feb','mar','abr','may','jun','jul','ago','set','oct','nov','dic'], R = [];
+  let yy = y, mm = m, mit = d <= 15 ? 1 : 2;
+  for (let i = 0; i < 4; i++) { const [a, b] = qnaRango(yy, mm, mit); R.push([a, b, (mit === 1 ? '1–15' : '16–' + b.slice(8)) + ' ' + MES[mm - 1]]); if (mit === 2) mit = 1; else { mit = 2; mm--; if (!mm) { mm = 12; yy--; } } }
+  return R; }
+async function cierreView() {
+  if (!S.cq) { const [a, b] = qnaOpciones()[0]; S.cq = {desde:a, hasta:b}; }
+  const {desde, hasta} = S.cq, OS = [...S.ord.values()].filter(o => { const s = salD(o); return s && s >= desde && s <= hasta; });
+  $('#otSub').textContent = 'Carros que salieron entre dos fechas: revisa lo que se cobra y cierra cada orden.';
+  const ids = OS.map(o => o._id), key = desde + '|' + hasta + '|' + ids.length;
+  if (S.cqKey !== key) { S.cqKey = key; $('#otBox').innerHTML = '<div class="card motivo">Cargando…</div>';
+    const [cab, lin] = ids.length ? await Promise.all([soft(q(sb.from('ot_ordenes').select('orden_id,estado,f_cierre').in('orden_id', ids))), soft(q(sb.from('ot_mano_obra').select('orden_id,codigo,cantidad,pago,precio,dscto').in('orden_id', ids)))]) : [[], []];
+    S.cqCab = new Map(cab.map(r => [r.orden_id, r])); S.cqLin = new Map(); lin.forEach(l => { (S.cqLin.get(l.orden_id) || S.cqLin.set(l.orden_id, []).get(l.orden_id)).push(l); });
+    if (S.cq.desde !== desde || S.cq.hasta !== hasta) return; }
+  const money = can('money'), Q = qnaOpciones();
+  const rows = OS.map(o => { const c = S.cqCab.get(o._id), L = S.cqLin.get(o._id) || [], ts = (S.trab && S.trab.get(o._id)) || [];
+    let ch, cp, monto = null;
+    if (L.length) { ch = L.filter(l => l.codigo === '01').reduce((s, l) => s + otNum(l.cantidad), 0); cp = L.filter(l => l.codigo === '02').reduce((s, l) => s + otNum(l.cantidad), 0); monto = L.reduce((s, l) => s + otLinea(l).sub, 0); }
+    else { const ms = ts.map(t => S.montos && S.montos.get(t._id)).filter(Boolean); ch = ms.length ? ms.reduce((s, m) => s + (+m.h_cobro || 0), 0) : null; cp = ms.length ? ms.reduce((s, m) => s + (+m.p_cobro || 0), 0) : null; monto = ms.length ? ms.reduce((s, m) => s + (+m.valor || 0), 0) : null; }
+    const cerr = c && c.estado === 'CERRADA', falta = [!o.pc && 'sin PC', !String(o.ot || '').trim() && 'sin OT'].filter(Boolean);
+    return {o, c, cerr, falta, ch, cp, monto, s:salD(o), app:!!c}; }).sort((a, b) => String(a.s).localeCompare(String(b.s)) || norm(a.o.placa).localeCompare(norm(b.o.placa)));
+  S.cqRows = rows; const nC = rows.filter(r => r.cerr).length, nPC = rows.filter(r => r.falta.length).length, tot = rows.reduce((s, r) => s + (r.monto || 0), 0);
+  let h = '<div class="cqtop"><button class="btn" type="button" id="cqVolver">← Órdenes</button><div class="otfil">' + Q.map(([a, b, t]) => '<button type="button" class="chipal' + (a === desde && b === hasta ? ' on' : '') + '" data-cqq="' + a + '|' + b + '">' + t + '</button>').join('') + '</div>' +
+    '<label class="cqr">Desde<input type="date" id="cqD" value="' + desde + '"></label><label class="cqr">Hasta<input type="date" id="cqH" value="' + hasta + '"></label><button class="btn" type="button" id="cqXls">Exportar a Excel</button></div>';
+  h += '<div class="cqhero"><div><b>' + rows.length + '</b><span>carros salieron</span></div><div class="cqok"><b>' + nC + '</b><span>cerradas</span></div><div class="cqno"><b>' + (rows.length - nC) + '</b><span>por cerrar</span></div><div class="' + (nPC ? 'cqno' : '') + '"><b>' + nPC + '</b><span>sin PC u OT</span></div>' + (money ? '<div><b>S/ ' + s2(tot) + '</b><span>se cobra (sin IGV)</span></div>' : '') + '</div>';
+  h += rows.length ? '<div class="cqlist">' + rows.map(r => { const o = r.o;
+    return '<div class="cqrow' + (r.cerr ? ' ok' : '') + '"><div class="cqpl"><b>' + esc(o.placa) + '</b><span>' + esc([o.modelo, o.color].filter(Boolean).join(' · ')) + '</span></div>' +
+      '<div class="cqot"><b>' + (o.ot ? 'OT ' + esc(o.ot) : '<span class="cqbad">sin OT</span>') + '</b><span>' + (o.pc ? 'PC ' + esc(o.pc) : '<span class="cqbad">sin PC</span>') + '</span></div>' +
+      '<div class="cqs"><b>' + fmt(r.s) + '</b><span>salió</span></div>' +
+      '<div class="cqw"><span>Se paga</span><b>' + esc(o.planchador || '—') + ' · ' + nfmt(+o.horas || 0) + ' h</b><b>' + esc(o.pintor || '—') + ' · ' + nfmt(+o.panos || 0) + ' paños</b></div>' +
+      '<div class="cqw"><span>Se cobra</span>' + (r.ch == null ? '<b class="mu">—</b>' : '<b>' + nfmt(r.ch) + ' h · ' + nfmt(r.cp) + ' paños</b>') + (money && r.monto != null ? '<b>S/ ' + s2(r.monto) + '</b>' : '') + '</div>' +
+      '<div class="cqe">' + (r.cerr ? '<span class="pill" style="background:var(--verde)">CERRADA</span>' + (r.c.f_cierre ? '<span>' + fmt(r.c.f_cierre) + '</span>' : '') : '<span class="pill" style="background:var(--rojo)">POR CERRAR</span>') +
+        '<button class="btn s' + (r.cerr ? '' : ' p') + '" type="button" data-cqabrir="' + esc(o._id) + '">' + (r.cerr ? 'Ver orden' : 'Abrir y cerrar') + '</button></div></div>'; }).join('') + '</div>'
+    : '<div class="card motivo" style="text-align:center">Ningún carro salió entre el ' + fmt(desde) + ' y el ' + fmt(hasta) + '.<br>Solo cuentan los carros con salida registrada por el chofer o con fecha de salida.</div>';
+  h += '<p class="motivo">Para cerrar: «Abrir y cerrar» → corrige en Mano de obra lo que se cobra → «Guardar» → abajo, en Observaciones y cierre, «Cerrar orden». Lo que se paga a los trabajadores no cambia.</p>';
+  $('#otBox').innerHTML = h;
+}
+function cierreXls() { const R = S.cqRows || [], money = can('money');
+  xls('Cierre_' + S.cq.desde + '_al_' + S.cq.hasta + '.xlsx', ['PLACA','MODELO','OT','PC','SALIDA','PLANCHADOR','HORAS PAGO','PINTOR','PAÑOS PAGO','HORAS COBRO','PAÑOS COBRO'].concat(money ? ['MONTO SIN IGV'] : []).concat(['ESTADO','F. CIERRE']),
+    R.map(r => [r.o.placa, r.o.modelo || '', r.o.ot || '', r.o.pc || '', fmt(r.s), r.o.planchador || '', +r.o.horas || 0, r.o.pintor || '', +r.o.panos || 0, r.ch ?? '', r.cp ?? ''].concat(money ? [r.monto != null ? Math.round(r.monto * 100) / 100 : ''] : []).concat([r.cerr ? 'CERRADA' : 'POR CERRAR', r.c && r.c.f_cierre ? fmt(r.c.f_cierre) : '']))); }
+document.addEventListener('click', ev => { const t = ev.target; if (!t.closest('#v-ot')) return;
+  if (t.closest('#otCierre')) { S.otModo = 'cierre'; S.ot = null; S.cqKey = null; cierreView(); return; }
+  if (t.closest('#cqVolver')) { S.otModo = null; otView(); return; }
+  const qq = t.closest('[data-cqq]'); if (qq) { const [a, b] = qq.dataset.cqq.split('|'); S.cq = {desde:a, hasta:b}; cierreView(); return; }
+  if (t.closest('#cqXls')) { cierreXls(); return; }
+  const ab = t.closest('[data-cqabrir]'); if (ab) { S.ot = null; otAbrir(ab.dataset.cqabrir); return; }
+});
+document.addEventListener('change', ev => { const t = ev.target; if (t.id === 'cqD' || t.id === 'cqH') { const a = $('#cqD').value, b = $('#cqH').value; if (a && b && a <= b) { S.cq = {desde:a, hasta:b}; cierreView(); } } });
 function renderAll() {
   if (!S.loaded) return; navRole();
   if (isEd()) { fillFilters(); tablero(); atencion(); config();
     if (S.view === 'mov') movView(); if (S.view === 'ronda') ronda(); if (S.view === 'meta') metaView(); if (S.view === 'asig') asigView(); if (S.view === 'liq') liqView(); if (S.view === 'config') catView(); if (S.view === 'repuestos') repuestos(); if (S.view === 'dashboard') dashboard(); if (S.view === 'historial') historial(); if (S.view === 'prod') { if (!S.prod) { if (!S.prodCargando) { S.prodCargando = true; prodView().finally(() => { S.prodCargando = false; }); } } else if (!document.querySelector('#mdProd.on')) prodRender(); } if (S.view === 'pre' && !S.pre && document.activeElement?.id !== 'preQ') preView();
-    if (S.view === 'ot' && !S.ot) { if (!S.otLista) { if (!S.otCargando) otView(); } else if (document.activeElement?.id !== 'otQ') otLista(); }
+    if (S.view === 'ot' && !S.ot && S.otModo !== 'cierre') { if (!S.otLista) { if (!S.otCargando) otView(); } else if (document.activeElement?.id !== 'otQ') otLista(); }
     if (S.ficha && !S.fDirty) ficha(S.ficha, true); }
   if (S.view === 'mis') misView(); if (S.view === 'chofer') choferView(); if (S.view === 'tv') tvView(); if (S.view === 'tper' && isEd()) tperView();
 }
