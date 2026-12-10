@@ -15,7 +15,7 @@ La desarrolla Candy (rol DEVELOPER). Responder siempre en **español**, simple y
 - Nunca poner la llave secreta (`sb_secret_…`) en el código.
 - No tocar el Excel ni el Google Sheets originales de la jefa.
 - Lo que se registra en la app (llegadas, fotos, historial, cambios hechos en la app) nunca se pisa con datos del Excel.
-- Roles: DEVELOPER (Candy, ve Configuración), ADMINISTRADOR (ve Liquidaciones), SUPERVISOR, CONTROL DE CALIDAD, TRABAJADOR (Mis trabajos + Buscar placa, sin montos), CHOFER (Registrar llegada/salida + Buscar placa), ALMACEN (solo Repuestos: agrega, edita y marca Recibido).
+- Roles: DEVELOPER (Candy, ve Configuración), ADMINISTRADOR (ve Liquidaciones), SUPERVISOR, CONTROL DE CALIDAD, TRABAJADOR (Mis trabajos + Buscar placa, sin montos), CHOFER (Registrar llegada/salida + Buscar placa), ALMACEN (solo Repuestos: agrega, edita y marca Recibido), PANTALLA (TVs del taller: solo «Pantalla del taller», sin montos ni F. Gilde).
 
 ## Carga del Excel de la ronda
 Se pasa el Excel a CSV, se sube a `stg_ordenes`, `stg_trabajos` y `stg_repuestos`, y se ejecuta `select * from lenoir_importar();`.
@@ -52,6 +52,16 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 - Lista por placa: una fila por carro (placa, INGRESO, OT, cuántos pendientes y de qué semáforo, el peor semáforo), ordenada por INGRESO del más antiguo al más reciente. Al tocar la fila se abre el cuadro `#mdRep` solo con los repuestos de esa placa (`S.rpModal`): pendientes como tarjetas `.rpit` y «Recibidos (n)» plegado. No abre la ficha del carro. En el cuadro del carro, pestaña Repuestos, mismo diseño.
 - Rol ALMACEN (migración `rol_almacen`): `es_almacen()` = DEVELOPER/JEFE/ADMINISTRADOR/ALMACEN; ve `ordenes` y ve/crea/edita `repuestos`. En la app solo ve Repuestos. `can('rep')` (agregar, editar, Recibido) = DEVELOPER, JEFE, ADMINISTRADOR, ALMACEN; el ASESOR solo mira.
 - «+ Agregar repuesto» (arriba: pide la placa de un carro en taller) y en el cuadro de la placa; «Editar» en cada repuesto (`rpFormHTML`, `guardarRepNuevo`). Los repuestos creados en la app tienen `fila` nula: la carga del Excel no los borra.
+
+## TV del taller y Trabajos por persona
+- Rol PANTALLA (migración `rol_pantalla_tv`): no lee `ordenes` directo (tiene `valor` y `f_gilde`); usa `pantalla_tablero()` (security definer, solo carros en taller, sin montos ni F. Gilde). `es_produccion()` = es_editor o PANTALLA: puede leer prod_* y usar `prod_registrar` (cualquiera frente a la TV marca «Terminó» eligiendo su nombre). La app: body `.tvmode` sin menú, vista `tv` (`loadTV` cada 60 s, `tvView`).
+- Vista `tv` con dos áreas (guardada en localStorage `lenoirTvArea`): «Tablero general» (buscador de placa grande; secciones ATRASADOS, TERMINAN HOY, TERMINAN MAÑANA, EN PROCESO, SIN FECHA; una fila por placa con planchador/horas, pintor/paños, etapa y fecha de trabajo = FIN TRAB. o, si falta, la SUGERIDA: `tvFecha`) y «Pintura» (avance del día por persona y carros por etapa con «Terminó ✓», filtro por pintor; usa `#mdProd`, que se mueve al body).
+- Vista `tper` «Trabajos por persona» (solo roles con cfg: DEVELOPER, JEFE, ADMINISTRADOR): planchadores (horas) o pintores (paños); por persona, sus carros en el taller con fecha de trabajo y los entregados del mes (`tperView`).
+
+## Trabajadores: nombre en el taller y nombre completo
+- En toda la app (trabajos, órdenes, Mis trabajos, liquidaciones, producción, TV) se usa el **nombre corto** del taller (EDGAR, RENSO, ELOY, CRISTIN, VICTOR S), igual que en el Excel. El 10/12 se unificaron los registros que tenían el nombre largo.
+- `catalogos.nombre_completo` (migración `catalogos_nombre_completo`) guarda el nombre de RENIEC. `nomCompleto(corto)` lo devuelve; la OT impresa lo usa en «Trabajadores».
+- Configuración → Listas: pestañas Planchadores / Pintores / Choferes (+ «Otras listas»). Agregar en 3 pasos: DNI → «Buscar en RENIEC» llena el nombre completo y sugiere el primer nombre como nombre en el taller → «Agregar». Cada persona: «+ Nombre completo» / «Cambiar nombre completo» y «Quitar» / «Volver a activar».
 
 ## Ronda
 - Una fila por placa (el carro es una unidad): sin N° de OT, trabajadores juntos, horas y paños sumados, la fecha más lejana; situación = la peor de sus OT. Ordenada en secciones: ATRASADOS, SE ENTREGAN HOY, EN PROCESO y FALTA ABRIR OT (`rondaAgrupar`, `RSEC`, `rSec(fila)`; `porAbrir`: OT provisional o sin OT y sin horas ni paños, o etapa SIN INFO; muestra «FALTA ABRIR OT» y botón «Abrir orden de trabajo»). Imprimir ronda y Reporte del día abren la ventana de imprimir.
