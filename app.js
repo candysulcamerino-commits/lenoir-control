@@ -1816,13 +1816,14 @@ const otNueva = (cod, extra) => Object.assign({codigo:cod || '01', descripcion:o
 // entrega sugerida para la orden abierta (todas las OT abiertas del carro, más esta)
 function otSugHTML() {
   const T = S.ot; if (!T) return ''; if (!S.estTab) { estCargar().then(() => { if (S.ot === T && T.tab === 'gen' && $('#otGen')) { otLeerGen(); otEditor(); } }); return ''; }
-  const h = T.lin.filter(l => l.codigo === '01').reduce((a, l) => a + otNum(l.cantidad), 0), p = T.lin.filter(l => l.codigo === '02').reduce((a, l) => a + otNum(l.cantidad), 0);
+  // con lo que se PAGA a los trabajadores (Personal asignado), no con lo que se cobra: es el trabajo real del taller
+  const h = T.lin.filter(l => l.codigo === '01').reduce((a, l) => a + otPago(l), 0), p = T.lin.filter(l => l.codigo === '02').reduce((a, l) => a + otPago(l), 0);
   const pn = norm(T.gen.placa), otras = [...S.ord.values()].filter(o => norm(o.placa) === pn && o._id !== T.id && !CERR.includes(o.estado));
   const yo = Object.assign({}, S.ord.get(T.id) || {}, {horas:h, panos:p, fIngreso:(S.ord.get(T.id) || {}).fIngreso || T.gen.fecha || hoyS(), fGilde:(T.gen.f_est_entrega || '').slice(0, 10)});
-  const e = estEntrega([yo, ...otras]); if (!e) return '<div class="motivo otsug">Pon las horas (01) y paños (02) en Mano de obra para sugerir la fecha de entrega.</div>';
+  const e = estEntrega([yo, ...otras]); if (!e) return '<div class="motivo otsug">Pon en Personal asignado las horas (01) y paños (02) que se pagan para sugerir la fecha de entrega.</div>';
   // de dónde salen las horas y paños: esta orden y, si el carro tiene otras OT abiertas, también esas (el carro sale cuando termina todo)
   const hp = (hh, pp) => [+hh ? nfmt(hh) + ' h' : '', +pp ? nfmt(pp) + (+pp === 1 ? ' paño' : ' paños') : ''].filter(Boolean).join(' y ') || 'sin horas ni paños';
-  const det = 'Esta orden: ' + hp(h, p) + (otras.length ? ' · otras OT abiertas del carro: ' + otras.map(o => (o.ot ? 'OT ' + esc(o.ot) : 'sin OT') + ' (' + hp(o.horas, o.panos) + ')').join(', ') : '');
+  const det = 'Esta orden (lo que se paga): ' + hp(h, p) + (otras.length ? ' · otras OT abiertas del carro: ' + otras.map(o => (o.ot ? 'OT ' + esc(o.ot) : 'sin OT') + ' (' + hp(o.horas, o.panos) + ')').join(', ') : '');
   return '<div class="motivo otsug"' + (e.tarde ? ' style="color:var(--rojo)"' : '') + '><span>Entrega sugerida: <b>' + fmt(e.f) + '</b> — los carros con ese trabajo suelen tardar ' + e.dias + ' días' + (e.re ? ' (recalculada desde hoy según su etapa)' : '') + (e.tarde ? '. <b>La F. Gilde es más corta de lo que suele tardar.</b>' : '.') +
     '<br><small>' + det + '.</small></span> <button type="button" class="btn s" data-otsug="' + e.f + '">Usar esta fecha</button></div>';
 }
