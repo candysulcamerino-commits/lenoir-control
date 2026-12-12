@@ -1100,6 +1100,8 @@ const NOPERS = ['', 'S/P', 'SP', '-', '—'];
 const ESP = {PLANCHADO:{campo:'planchador', cant:'horas', u:'h'}, PINTURA:{campo:'pintor', cant:'panos', u:'paños'}};
 function trabBase() { const r = []; for (const t of S.trabRows.values()) { const o = S.ord.get(t.ordenId); if (o) r.push({t, o}); } return r; }
 const r2 = v => Math.round((+v || 0) * 100) / 100;
+// cantidades que se cobran: hasta 4 decimales (como el ERP), para que cuadre el cierre
+const n4 = v => { const x = Math.round((+v || 0) * 10000) / 10000; return x ? x.toLocaleString('es-PE', {maximumFractionDigits:4}) : '0'; };
 const nfmt = v => { const x = r2(v); return x ? x.toLocaleString('es-PE', {maximumFractionDigits:2}) : '0'; };
 function diasMes(m) { const d0 = pd(m + '-01'), fin = finMes(m), hoy = hoyS(); let tot = 0, trab = 0; const d = new Date(d0);
   while (ymd(d) <= fin) { if (esHab(d)) { tot++; if (ymd(d) <= hoy) trab++; } d.setDate(d.getDate() + 1); } return {tot, trab, rest:tot - trab}; }
@@ -1702,7 +1704,7 @@ const IGV = 0.18;
 // cliente por defecto de toda orden de trabajo (Gildemeister): se pone cuando el campo está vacío
 const OT_CLIENTE = {doc:'20503258901', nombre:'MAQUINARIA NACIONAL S.A.', tel:'016127777', dir:'AV. CRISTOBAL DE PERALTA NORTE 968'};
 const otNum = v => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(n) ? n : 0; };
-const otLinea = l => { const sub = otNum(l.cantidad) * otNum(l.precio) * (1 - otNum(l.dscto) / 100); return {sub, igv:sub * IGV, tot:sub * (1 + IGV), dsc:otNum(l.cantidad) * otNum(l.precio) * otNum(l.dscto) / 100}; };
+const otLinea = l => { const f = 1 - otNum(l.dscto) / 100, calc = otNum(l.cantidad) * otNum(l.precio) * f, ct = otNum(l.costo_total), sub = ct > 0 && Math.abs(ct - calc) <= Math.max(0.005, otNum(l.precio) * f * 0.00005) ? ct : calc; return {sub, igv:sub * IGV, tot:sub * (1 + IGV), dsc:otNum(l.cantidad) * otNum(l.precio) * otNum(l.dscto) / 100}; };
 const s2 = v => (Math.round(v * 100) / 100).toLocaleString('es-PE', {minimumFractionDigits:2, maximumFractionDigits:2});
 const dtLocal = v => { if (!v) return ''; const d = new Date(v); if (isNaN(d)) return String(v).slice(0, 16); const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); };
 async function otCorrelativo() {
@@ -1860,15 +1862,17 @@ function otEditor() {
         '<div class="otcierre">' + (T.id ? (ro ? '<button class="btn" type="button" id="otEstado" data-e="ABIERTA">Abrir orden</button>' : '<button class="btn" type="button" id="otEstado" data-e="CERRADA">Cerrar orden</button>') : '') + '</div></div></div>' +
       dl('lOtSerie', ['CHORRILLOS']) + dl('lOtMarca', ['HYUNDAI','GEELY','VOLVO','MAHINDRA','JAC','BAIC','MITSUBISHI', ...uniqOrd('marca')]) + dl('lOtModelo', catL('MODELO')) + dl('lOtAse', [...catL('ASESOR GM'), ...catL('ALMACEN ASESOR')]) + '</form>';
   } else if (T.tab === 'mo') {
+    // líneas con costo total y precio pero sin cantidad (vienen así del ERP): la cantidad se calcula sola
+    if (!ro) T.lin.forEach(l => { const f = 1 - otNum(l.dscto) / 100; if (!otNum(l.cantidad) && otNum(l.costo_total) > 0 && otNum(l.precio) > 0 && f > 0) { l.cantidad = Math.round(otNum(l.costo_total) / (otNum(l.precio) * f) * 10000) / 10000; T.dirty = true; } });
     let sub = 0, igv = 0, dsc = 0;
     h += '<div class="otlin">' + (T.lin.length ? T.lin.map((l, i) => { const c = otLinea(l), k = OT_COD[l.codigo] || ['Otro', 'var(--mute)']; sub += c.sub; igv += c.igv; dsc += c.dsc;
       return '<div class="otl" style="--k:' + k[1] + '" data-i="' + i + '"><div class="r"><span class="it">' + (i + 1) + '</span><select data-f="codigo" aria-label="Código"' + (ro ? ' disabled' : '') + '>' + Object.entries(OT_COD).map(([cv, [n]]) => '<option value="' + cv + '"' + (cv === l.codigo ? ' selected' : '') + '>' + cv + ' · ' + n + '</option>').join('') + '</select>' +
         (ro ? '' : '<button type="button" class="btn s otdel" aria-label="Eliminar línea ' + (i + 1) + '">Eliminar</button>') + '</div>' +
         '<label class="w">Descripción<textarea data-f="descripcion" rows="3" placeholder="Ej. PLANCHADO DM FUNDA DELT + ACC Y CUADRAR…"' + (ro ? ' disabled' : '') + '>' + esc(l.descripcion) + '</textarea></label>' +
         '<div class="f3"><label>Moneda<select data-f="moneda"' + (ro ? ' disabled' : '') + '>' + opts(['S','D'], l.moneda) + '</select></label>' +
-        '<label>' + (l.codigo === '01' ? 'Horas que se cobran' : l.codigo === '02' ? 'Paños que se cobran' : 'Cantidad') + '<input data-f="cantidad" type="number" step="0.01" value="' + esc(l.cantidad) + '"' + (ro ? ' disabled' : '') + '>' + (['01','02','04'].includes(l.codigo) && l.pago !== '' && l.pago != null ? '<small class="otpgn"' + (otNum(l.pago) === otNum(l.cantidad) ? ' hidden' : '') + '>Al trabajador se le paga ' + nfmt(otPago(l)) + (l.codigo === '02' ? ' paños' : ' h') + ' (se cambia en Personal)</small>' : '') + '</label>' +
+        '<label>' + (l.codigo === '01' ? 'Horas que se cobran' : l.codigo === '02' ? 'Paños que se cobran' : 'Cantidad') + '<input data-f="cantidad" type="number" step="any" value="' + esc(l.cantidad) + '"' + (ro ? ' disabled' : '') + '>' + (['01','02','04'].includes(l.codigo) && l.pago !== '' && l.pago != null ? '<small class="otpgn"' + (otNum(l.pago) === otNum(l.cantidad) ? ' hidden' : '') + '>Al trabajador se le paga ' + n4(otPago(l)) + (l.codigo === '02' ? ' paños' : ' h') + ' (se cambia en Personal)</small>' : '') + '</label>' +
         '<label>Precio unit. (sin IGV)<input data-f="precio" type="number" step="0.01" value="' + esc(l.precio) + '"' + (ro ? ' disabled' : '') + '></label>' +
-        '<label>% Dscto.<input data-f="dscto" type="number" step="0.01" value="' + esc(l.dscto) + '"' + (ro ? ' disabled' : '') + '></label>' +
+        '<label>% Dscto.<input data-f="dscto" type="number" step="any" value="' + esc(l.dscto) + '"' + (ro ? ' disabled' : '') + '></label>' +
         '<label>Costo total<input data-f="costo_total" type="number" step="0.01" value="' + esc(l.costo_total) + '"' + (ro ? ' disabled' : '') + '></label></div>' +
         '<div class="otsum"><span>Precio con IGV <b>' + s2(otNum(l.precio) * (1 + IGV)) + '</b></span><span>Subtotal <b>' + s2(c.sub) + '</b></span><span>IGV <b>' + s2(c.igv) + '</b></span><span class="tt">Total <b>S/ ' + s2(c.tot) + '</b></span></div></div>'; }).join('')
       : '<div class="card motivo" style="text-align:center">Sin mano de obra todavía.</div>') + '</div>';
@@ -1879,9 +1883,9 @@ function otEditor() {
     const per = T.lin.map((l, i) => ({l, i})).filter(x => ['01','02','04'].includes(x.l.codigo) && (x.l.descripcion || x.l.cantidad));  // como el ERP: personal solo en planchado, pintura y mecánica
     h += per.length ? '<div class="otlin">' + per.map(({l, i}) => { const k = OT_COD[l.codigo] || ['Otro', 'var(--mute)'], lista = l.codigo === '01' ? 'lOtPl' : l.codigo === '02' ? 'lOtPt' : 'lOtTodos';
       const tc = otNum(l.costo_hora) * otPago(l), un = l.codigo === '01' ? 'h' : l.codigo === '02' ? 'paños' : 'h', difiere = l.pago !== '' && l.pago != null && otNum(l.pago) !== otNum(l.cantidad);
-      return '<div class="otl" style="--k:' + k[1] + '" data-i="' + i + '"><div class="r"><span class="it">' + (i + 1) + '</span><b>' + l.codigo + ' · ' + k[0] + '</b><span class="mu">se cobra ' + nfmt(otNum(l.cantidad)) + ' ' + un + (difiere ? ' · <b class="otpg">se paga ' + nfmt(otPago(l)) + ' ' + un + '</b>' : '') + '</span></div>' +
+      return '<div class="otl" style="--k:' + k[1] + '" data-i="' + i + '"><div class="r"><span class="it">' + (i + 1) + '</span><b>' + l.codigo + ' · ' + k[0] + '</b><span class="mu">se cobra ' + n4(otNum(l.cantidad)) + ' ' + un + (difiere ? ' · <b class="otpg">se paga ' + nfmt(otPago(l)) + ' ' + un + '</b>' : '') + '</span></div>' +
         '<div class="f3"><label class="w2">Trabajador<input data-f="trabajador" list="' + lista + '" value="' + esc(l.trabajador) + '" placeholder="Nombre"' + (ro ? ' disabled' : '') + '></label>' +
-        '<label>' + (l.codigo === '02' ? 'Paños' : 'Horas') + ' que se pagan<input data-f="pago" type="number" step="0.01" min="0" value="' + esc(l.pago ?? '') + '" placeholder="' + esc(nfmt(otNum(l.cantidad))) + '"' + (ro ? ' disabled' : '') + '></label>' +
+        '<label>' + (l.codigo === '02' ? 'Paños' : 'Horas') + ' que se pagan<input data-f="pago" type="number" step="any" min="0" value="' + esc(l.pago ?? '') + '" placeholder="' + esc(n4(otNum(l.cantidad))) + '"' + (ro ? ' disabled' : '') + '></label>' +
         '<label>Costo x hora<input data-f="costo_hora" type="number" step="0.01" value="' + esc(l.costo_hora) + '"' + (ro ? ' disabled' : '') + '></label>' +
         '<label>Horas<input data-f="horas" type="number" min="0" value="' + esc(l.horas) + '"' + (ro ? ' disabled' : '') + '></label>' +
         '<label>Minutos<input data-f="minutos" type="number" min="0" max="59" value="' + esc(l.minutos) + '"' + (ro ? ' disabled' : '') + '></label></div>' +
@@ -2055,6 +2059,16 @@ $('#v-ot').addEventListener('input', ev => {
   if (el.name === 'anio_mod' || el.name === 'anio_fab') { const o = $('#otGen [name=' + (el.name === 'anio_mod' ? 'anio_fab' : 'anio_mod') + ']'); if (o) o.value = el.value; }  // los dos años siempre iguales
   if (card && el.dataset.f) { const l = S.ot.lin[+card.dataset.i]; l[el.dataset.f] = el.value;
     if (el.dataset.f === 'codigo') { otCambiaTit(l); if (!otNum(l.costo_hora)) l.costo_hora = otTarifa(l.codigo); otEditor(); return; }
+    // costo total ⇄ cantidad: con el costo total (sin IGV) y el precio, la cantidad sale sola; y al revés
+    if (S.ot.tab === 'mo' && ['costo_total','cantidad','precio','dscto'].includes(el.dataset.f)) {
+      const f = 1 - otNum(l.dscto) / 100, pon = (k, v) => { l[k] = v; const x = card.querySelector('[data-f="' + k + '"]'); if (x && x !== el) x.value = v; };
+      if (el.dataset.f === 'costo_total') {
+        const ct = otNum(l.costo_total);
+        if (otNum(l.precio) > 0 && f > 0) pon('cantidad', Math.round(ct / (otNum(l.precio) * f) * 10000) / 10000);
+        else if (otNum(l.cantidad) > 0 && f > 0) pon('precio', Math.round(ct / (otNum(l.cantidad) * f) * 100) / 100);
+      } else pon('costo_total', Math.round(otNum(l.cantidad) * otNum(l.precio) * f * 100) / 100);
+      const nt = card.querySelector('.otpgn'); if (nt) nt.hidden = otNum(l.pago) === otNum(l.cantidad);
+    }
     // actualiza los montos de la tarjeta sin perder el foco
     if (el.dataset.f === 'cantidad') { const nt = card.querySelector('.otpgn'); if (nt) nt.hidden = otNum(l.pago) === otNum(l.cantidad); }
     const c = otLinea(l), sm = card.querySelector('.otsum');
@@ -2438,13 +2452,13 @@ async function cierreView() {
   $('#otSub').textContent = 'Carros que salieron entre dos fechas: revisa lo que se cobra y cierra cada orden.';
   const ids = OS.map(o => o._id), key = desde + '|' + hasta + '|' + ids.length;
   if (S.cqKey !== key) { S.cqKey = key; $('#otBox').innerHTML = '<div class="card motivo">Cargando…</div>';
-    const [cab, lin] = ids.length ? await Promise.all([soft(q(sb.from('ot_ordenes').select('orden_id,estado,f_cierre').in('orden_id', ids))), soft(q(sb.from('ot_mano_obra').select('orden_id,codigo,cantidad,pago,precio,dscto').in('orden_id', ids)))]) : [[], []];
+    const [cab, lin] = ids.length ? await Promise.all([soft(q(sb.from('ot_ordenes').select('orden_id,estado,f_cierre').in('orden_id', ids))), soft(q(sb.from('ot_mano_obra').select('orden_id,codigo,cantidad,pago,precio,dscto,costo_total').in('orden_id', ids)))]) : [[], []];
     S.cqCab = new Map(cab.map(r => [r.orden_id, r])); S.cqLin = new Map(); lin.forEach(l => { (S.cqLin.get(l.orden_id) || S.cqLin.set(l.orden_id, []).get(l.orden_id)).push(l); });
     if (S.cq.desde !== desde || S.cq.hasta !== hasta) return; }
   const money = can('money'), Q = qnaOpciones();
   const rows = OS.map(o => { const c = S.cqCab.get(o._id), L = S.cqLin.get(o._id) || [], ts = (S.trab && S.trab.get(o._id)) || [];
     let ch, cp, monto = null;
-    if (L.length) { ch = L.filter(l => l.codigo === '01').reduce((s, l) => s + otNum(l.cantidad), 0); cp = L.filter(l => l.codigo === '02').reduce((s, l) => s + otNum(l.cantidad), 0); monto = L.reduce((s, l) => s + otLinea(l).sub, 0); }
+    if (L.length) { ch = Math.round(L.filter(l => l.codigo === '01').reduce((s, l) => s + otNum(l.cantidad), 0) * 10000) / 10000; cp = Math.round(L.filter(l => l.codigo === '02').reduce((s, l) => s + otNum(l.cantidad), 0) * 10000) / 10000; monto = L.reduce((s, l) => s + otLinea(l).sub, 0); }
     else { const ms = ts.map(t => S.montos && S.montos.get(t._id)).filter(Boolean); ch = ms.length ? ms.reduce((s, m) => s + (+m.h_cobro || 0), 0) : null; cp = ms.length ? ms.reduce((s, m) => s + (+m.p_cobro || 0), 0) : null; monto = ms.length ? ms.reduce((s, m) => s + (+m.valor || 0), 0) : null; }
     const cerr = c && c.estado === 'CERRADA', falta = [!o.pc && 'sin PC', !String(o.ot || '').trim() && 'sin OT'].filter(Boolean);
     return {o, c, cerr, falta, ch, cp, monto, s:salD(o), app:!!c}; }).sort((a, b) => String(a.s).localeCompare(String(b.s)) || norm(a.o.placa).localeCompare(norm(b.o.placa)));
@@ -2457,7 +2471,7 @@ async function cierreView() {
       '<div class="cqot"><b>' + (o.ot ? 'OT ' + esc(o.ot) : '<span class="cqbad">sin OT</span>') + '</b><span>' + (o.pc ? 'PC ' + esc(o.pc) : '<span class="cqbad">sin PC</span>') + '</span></div>' +
       '<div class="cqs"><b>' + fmt(r.s) + '</b><span>salió</span></div>' +
       '<div class="cqw"><span>Se paga</span><b>' + esc(o.planchador || '—') + ' · ' + nfmt(+o.horas || 0) + ' h</b><b>' + esc(o.pintor || '—') + ' · ' + nfmt(+o.panos || 0) + ' paños</b></div>' +
-      '<div class="cqw"><span>Se cobra</span>' + (r.ch == null ? '<b class="mu">—</b>' : '<b>' + nfmt(r.ch) + ' h · ' + nfmt(r.cp) + ' paños</b>') + (money && r.monto != null ? '<b>S/ ' + s2(r.monto) + '</b>' : '') + '</div>' +
+      '<div class="cqw"><span>Se cobra</span>' + (r.ch == null ? '<b class="mu">—</b>' : '<b>' + n4(r.ch) + ' h · ' + n4(r.cp) + ' paños</b>') + (money && r.monto != null ? '<b>S/ ' + s2(r.monto) + '</b>' : '') + '</div>' +
       '<div class="cqe">' + (r.cerr ? '<span class="pill" style="background:var(--verde)">CERRADA</span>' + (r.c.f_cierre ? '<span>' + fmt(r.c.f_cierre) + '</span>' : '') : '<span class="pill" style="background:var(--rojo)">POR CERRAR</span>') +
         '<button class="btn s' + (r.cerr ? '' : ' p') + '" type="button" data-cqabrir="' + esc(o._id) + '">' + (r.cerr ? 'Ver orden' : 'Abrir y cerrar') + '</button></div></div>'; }).join('') + '</div>'
     : '<div class="card motivo" style="text-align:center">Ningún carro salió entre el ' + fmt(desde) + ' y el ' + fmt(hasta) + '.<br>Solo cuentan los carros con salida registrada por el chofer o con fecha de salida.</div>';
