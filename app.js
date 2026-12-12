@@ -809,7 +809,7 @@ function preEditor() {
     '<div class="card"><h3>Presupuesto</h3><div class="f2">' + F('Tipo', 'tipo', 'select', opts(['PRESUPUESTO','AMPLIACION'], g.tipo)) + F('Estado', 'estado', 'select', opts(Object.keys(PRE_EST), g.estado)) +
       F('Fecha', 'fecha', 'date') + F('Validez (días)', 'validez_dias', 'number', ' min="0"') + '<label>Vigente hasta<input class="ro" readonly value="' + esc(fmt(preVig(g))) + '"></label>' +
       F('Aseguradora', 'seguro', '', ' list="lPreCia"') + F('OT de referencia' + (g.tipo === 'AMPLIACION' ? ' (la orden que se amplía)' : ' (opcional)'), 'ot_ref') + F('Observaciones', 'observaciones', 'textarea', '', 1) + '</div></div>' +
-    '<div class="card"><h3>Vehículo</h3><div class="f2"><label>Placa<span class="inb"><input name="placa" value="' + esc(g.placa) + '" placeholder="ABC-123" style="text-transform:uppercase"><button class="btn s" type="button" id="preBusca">Buscar auto</button></span></label>' +
+    '<div class="card"><h3>Vehículo</h3><div class="f2"><label>Placa<span class="inb"><input name="placa" value="' + esc(g.placa) + '" placeholder="ABC-123" style="text-transform:uppercase"><button class="btn s" type="button" id="preBusca"' + (S.preBuscando && S.preBuscando === norm(g.placa) ? ' disabled>Buscando…' : '>' + preBtnTxt()) + '</button></span></label>' +
       F('Marca', 'marca') + F('Modelo', 'modelo') + F('Color', 'color') + F('Serie (VIN)', 'vin') + F('N° motor', 'motor') + F('Año', 'anio') + F('Kilometraje', 'km') + '</div></div>' +
     '<div class="card"><h3>Cliente</h3><div class="f2">' + F('RUC / DNI', 'cliente_doc') + F('Nombre', 'cliente_nombre') + F('Teléfono', 'telefono') + F('Dirección', 'direccion') +
       F('Moneda', 'moneda', 'select', opts(['SOLES','DOLARES'], g.moneda)) + F('Tipo de cambio', 't_cambio', 'number', ' step="0.0001"') + '</div></div>' +
@@ -829,18 +829,52 @@ function preEditor() {
 const preTotHTML = (t, g) => '<div><span>Subtotal</span><b>' + s2(t.sub) + '</b></div>' +
   '<div><span>% Dscto. global</span><b><input id="preDg" type="number" step="0.01" min="0" max="100" value="' + esc(g.dscto_global) + '" style="width:80px;text-align:right"></b></div>' + (t.dg ? '<div><span>Monto dscto.</span><b>− ' + s2(t.dg) + '</b></div>' : '') +
   '<div><span>Valor venta</span><b>' + s2(t.vv) + '</b></div><div><span>IGV 18%</span><b>' + s2(t.igv) + '</b></div><div class="tt"><span>Total venta</span><b>S/ ' + s2(t.tot) + '</b></div>';
-async function preBuscarAuto(silencio) {
-  preLeer(); const g = S.pre.gen, pn = norm(g.placa); if (pn.length < 5) return silencio ? null : toast('Escribe la placa primero.');
-  if (S.pre.vehPlaca && pn !== S.pre.vehPlaca) ['marca','modelo','color','vin','motor','anio'].forEach(k => g[k] = '');
-  S.pre.vehPlaca = pn;
-  const o = [...S.ord.values()].filter(x => norm(x.placa) === pn).sort((a, b) => String(b.fIngreso || '').localeCompare(String(a.fIngreso || '')))[0];
-  if (o) { ['marca','modelo','color'].forEach(k => { if (!g[k] && o[k]) g[k] = o[k]; }); if (!g.seguro && o.cia) g.seguro = o.cia; }
-  const d = await otGuardado(pn); if (!S.pre || norm(S.pre.gen.placa) !== pn) return;
-  const v = x => x && x !== 'NINGUNA' ? String(x).trim() : '';
-  if (d) { ['marca','modelo','color','motor'].forEach(k => { if (v(d[k])) g[k] = v(d[k]); }); if (v(d.vin || d.serie)) g.vin = v(d.vin || d.serie); if (d.anio_modelo) g.anio = String(d.anio_modelo); }
+// texto del botón del presupuesto: si el auto vino del registro sin motor/año, ofrece completar con SUNARP (igual que en la orden)
+const preBtnTxt = () => S.pre && S.pre.regSolo && S.pre.regSolo === norm(S.pre.gen.placa) ? 'Usar SUNARP' : 'Buscar auto';
+// pone en el presupuesto los datos del auto (registro o SUNARP); SUNARP manda sobre marca/modelo/color/motor/VIN/año
+function preAplicarAuto(d, pn) {
+  const T = S.pre; if (!T || norm(T.gen.placa) !== pn) return false;
+  if ($('#preGen')) preLeer();
+  const g = T.gen, v = x => x && x !== 'NINGUNA' ? String(x).trim() : '';
+  ['marca','modelo','color','motor'].forEach(k => { if (v(d[k])) g[k] = v(d[k]); });
+  if (v(d.vin || d.serie)) g.vin = v(d.vin || d.serie); if (d.anio_modelo) g.anio = String(d.anio_modelo);
   if (pn.length === 6) g.placa = pn.slice(0, 3) + '-' + pn.slice(3);
-  S.pre.dirty = true; preEditor();
-  if (!silencio) toast(d || o ? 'Datos del auto cargados (sin costo).' : 'Esa placa no está registrada: llena los datos del auto a mano.');
+  T.dirty = true; preEditor(); return true;
+}
+// misma búsqueda que la orden de trabajo: 1) lo que ya hay en la app, 2) registro de autos / consulta guardada (gratis), 3) SUNARP (pagada)
+// silencio = al abrir con placa ya puesta: solo lo gratis, sin consulta pagada
+async function preBuscarAuto(silencio) {
+  preLeer(); const T = S.pre, g = T.gen, pn = norm(g.placa); if (pn.length < 5) return silencio ? null : toast('Escribe la placa primero.');
+  if (S.preBuscando === pn) return silencio ? null : toast('Ya se está consultando esa placa…');
+  if (T.vehPlaca && pn !== T.vehPlaca) { ['marca','modelo','color','vin','motor','anio'].forEach(k => g[k] = ''); T.regSolo = null; }
+  T.vehPlaca = pn;
+  const o = [...S.ord.values()].filter(x => norm(x.placa) === pn).sort((a, b) => String(b.fIngreso || '').localeCompare(String(a.fIngreso || '')))[0];
+  if (o) { ['marca','modelo','color'].forEach(k => { if (!g[k] && o[k]) g[k] = o[k]; }); if (!g.seguro && o.cia) g.seguro = o.cia; if (pn.length === 6) g.placa = pn.slice(0, 3) + '-' + pn.slice(3); T.dirty = true; preEditor(); }
+  const forzar = T.regSolo === pn && !silencio;  // ya vino del registro y pidieron completar con SUNARP
+  S.preBuscando = pn; const b = $('#preBusca'); if (b) { b.disabled = true; b.textContent = 'Buscando…'; }
+  const fin = () => { S.preBuscando = null; const b2 = $('#preBusca'); if (b2) { b2.disabled = false; b2.textContent = preBtnTxt(); } };
+  const gu = forzar ? null : await otGuardado(pn);
+  if (S.pre !== T || norm(T.gen.placa) !== pn) return fin();
+  if (gu && String(gu.vin || gu.serie || gu.marca || '').trim()) {
+    preAplicarAuto(gu, pn);
+    const falta = !String(gu.motor || '').trim() || !gu.anio_modelo; T.regSolo = falta ? pn : null; fin();
+    return silencio ? null : toast('Auto ya registrado: datos cargados sin costo' + (falta ? '. Faltan motor/año: escríbelos o toca «Usar SUNARP» (consulta pagada).' : '.'));
+  }
+  if (silencio) return fin();
+  if (b) b.textContent = 'Consultando SUNARP…';
+  toast('Consultando SUNARP… puede tardar hasta 30 segundos.');
+  let msg = '';
+  try {
+    const {data, error} = await sb.functions.invoke('consulta-placa', {body:{placa:pn}});
+    let d = data; if (error) { try { d = await error.context.json(); } catch (e) { d = {error:error.message}; } }
+    if (d && d.error) msg = 'SUNARP: ' + d.error;
+    else if (d && d.encontrado === false) msg = 'SUNARP no encontró esa placa: llena los datos del auto a mano.';
+    else if (d) { const ok = preAplicarAuto(d, pn);
+      msg = ok ? 'Datos de SUNARP cargados' + (d.desde_cache ? ' (consulta guardada, sin costo).' : '.') + (d.alerta_robo ? ' ⚠ TIENE ALERTA DE ROBO.' : '')
+               : 'Llegaron los datos de SUNARP de ' + pn + ', pero ese presupuesto ya no está abierto. Ábrelo y toca «Buscar auto» otra vez (sin costo).'; }
+  } catch (e) { msg = 'No se pudo consultar SUNARP: ' + (e.message || e); }
+  finally { if (S.pre && S.pre.regSolo === pn) S.pre.regSolo = null; fin(); }
+  toast(msg || 'Sin datos nuevos.');
 }
 async function preGuardar() {
   preLeer(); const T = S.pre, g = T.gen;
@@ -1993,7 +2027,7 @@ $('#v-pre').addEventListener('change', ev => {
   if (!S.pre) return; const el = ev.target;
   if (el.id === 'preSinCod') { S.pre.sinCod = el.checked; return; }
   if (!el.closest('#preGen')) return; preLeer();
-  if (el.name === 'placa') { const pn = norm(el.value); if (pn.length === 6 && pn !== S.pre.vehPlaca) preBuscarAuto(); return; }
+  if (el.name === 'placa') { const pn = norm(el.value); if (pn.length === 6 && pn !== S.pre.vehPlaca && S.preBuscando !== pn) preBuscarAuto(); return; }
   if (['tipo','estado','fecha','validez_dias'].includes(el.name)) preEditor();
 });
 $('#v-pre').addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.name === 'placa' && ev.target.closest('#preGen')) { ev.preventDefault(); ev.target.blur(); } });
