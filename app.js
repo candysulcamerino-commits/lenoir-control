@@ -1809,9 +1809,16 @@ async function otAbrir(id) {
   if (S.view !== 'ot') location.hash = '#ot'; else otEditor();
   otRellenarGuardado();
 }
-// costo x hora por defecto que se paga al trabajador (se puede cambiar en cada orden)
-const OT_COSTO = {'01':12.51, '02':80.51};
-function otTarifa(cod) { return OT_COSTO[cod] ?? ''; }
+// costo x hora por defecto que se paga al trabajador (tarifas de administración, sin IGV); se puede cambiar en cada orden
+// HYUNDAI y demás: planchado 15 / pintura 80.51 · LA MOLINA (Land Rover, Volvo): 16.95 / 84.75
+const OT_COSTO = {'HYUNDAI':{'01':15, '02':80.51}, 'LA MOLINA':{'01':16.95, '02':84.75}};
+const otGrupo = sede => { const s = String(sede || '').toUpperCase().trim(); const g = (S.sedeGrupo || []).find(x => String(x.sede).toUpperCase() === s); return g ? g.grupo : (s.includes('MOLINA') ? 'LA MOLINA' : 'HYUNDAI'); };
+function otTarifa(cod, sede) {
+  const gr = otGrupo(sede !== undefined ? sede : (S.ot && S.ot.gen ? S.ot.gen.sede : '')), tipo = cod === '01' ? 'PLANCHADO' : cod === '02' ? 'PINTURA' : '';
+  const t = tipo && (S.tarifas || []).filter(x => x.grupo === gr && x.tipo === tipo).sort((a, b) => String(b.vigente_desde).localeCompare(String(a.vigente_desde)))[0];
+  return t ? +t.base : ((OT_COSTO[gr] || OT_COSTO.HYUNDAI)[cod] ?? '');
+}
+const otEsTarifa = v => Object.values(OT_COSTO).some(x => Object.values(x).includes(+v)) || +v === 12.51;  // el 12.51 era el valor por defecto equivocado
 const otNueva = (cod, extra) => Object.assign({codigo:cod || '01', descripcion:otTit(cod || '01') + '\n', moneda:'S', costo_total:0, cantidad:cod === '03' || cod === '05' ? 1 : 0, precio:0, dscto:0, trabajador:'', pago:'', costo_hora:otTarifa(cod || '01'), horas:0, minutos:0}, extra || {});
 // entrega sugerida para la orden abierta (todas las OT abiertas del carro, más esta)
 function otSugHTML() {
@@ -1880,7 +1887,7 @@ function otEditor() {
     if (!ro) h += '<div class="otadd">' + Object.entries(OT_COD).map(([cv, [n, col]]) => '<button type="button" class="chipal" data-otadd="' + cv + '"><i style="background:' + col + '"></i>+ ' + n + '</button>').join('') + '</div>';
     h += '<div class="card ottot">' + otTotMO() + '</div>';
   } else {
-    if (!ro) T.lin.forEach(l => { if (OT_COSTO[l.codigo] && !otNum(l.costo_hora)) l.costo_hora = OT_COSTO[l.codigo]; });  // costo por defecto si está vacío
+    if (!ro) T.lin.forEach(l => { if (['01','02'].includes(l.codigo) && (!otNum(l.costo_hora) || (otEsTarifa(l.costo_hora) && +l.costo_hora !== otTarifa(l.codigo)))) l.costo_hora = otTarifa(l.codigo); });  // costo por defecto si está vacío o quedó con la tarifa de otra sede
     const per = T.lin.map((l, i) => ({l, i})).filter(x => ['01','02','04'].includes(x.l.codigo) && (x.l.descripcion || x.l.cantidad));  // como el ERP: personal solo en planchado, pintura y mecánica
     h += per.length ? '<div class="otlin">' + per.map(({l, i}) => { const k = OT_COD[l.codigo] || ['Otro', 'var(--mute)'], lista = l.codigo === '01' ? 'lOtPl' : l.codigo === '02' ? 'lOtPt' : 'lOtTodos';
       const tc = otNum(l.costo_hora) * otPago(l), un = l.codigo === '01' ? 'h' : l.codigo === '02' ? 'paños' : 'h', difiere = l.pago !== '' && l.pago != null && otNum(l.pago) !== otNum(l.cantidad);
