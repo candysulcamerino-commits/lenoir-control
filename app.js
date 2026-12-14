@@ -22,7 +22,7 @@ const soft = p => p.catch(() => []); // tablas de la etapa 4: si aún no existen
 
 /* ---------- catálogos ---------- */
 const NIV = {roja:{c:'var(--rojo)',t:'Atrasado',r:6},naranja:{c:'var(--nara)',t:'Riesgo de retraso',r:5},paralizado:{c:'var(--para)',t:'Paralizado',r:4},amarilla:{c:'var(--amar)',t:'Próximo a vencer',r:3},revisar:{c:'var(--rev)',t:'Requiere revisión',r:2},verde:{c:'var(--verde)',t:'Dentro de fecha',r:1},entregado:{c:'var(--entr)',t:'Entregado',r:0}};
-const ESTC = {'ENTREGADO':'#274e13','EN PROCESO':'#ff6d01','PENDIENTE':'#cc0000','PARALIZADO':'#990000','AVANCE':'#0000ff','RECHAZADO':'#b8860b','DEVOLUCION':'#9a8600','PERDIDA':'#9a8600','FUERA DE TALLER':'#555','EN COCHERA':'#555','SIN PC':'#555'};
+const ESTC = {'ENTREGADO':'#2e6b4f','EN PROCESO':'#b8701f','PENDIENTE':'#a32a2e','PARALIZADO':'#6e181c','AVANCE':'#1f4e79','RECHAZADO':'#8a6a3a','DEVOLUCION':'#7a6a2a','PERDIDA':'#7a6a2a','FUERA DE TALLER':'#555','EN COCHERA':'#555','SIN PC':'#555'};
 const ESTADOS = ['EN PROCESO','AVANCE','PENDIENTE','PARALIZADO','EN COCHERA','SIN PC','ENTREGADO','RECHAZADO','PERDIDA','DEVOLUCION','FUERA DE TALLER'];
 const CERR = ['ENTREGADO','RECHAZADO','PERDIDA','DEVOLUCION','FUERA DE TALLER'];
 // ver: carga todo el taller · est/et: estado y etapa · asig/trab: horas, paños y trabajos · fecha: reprogramar · money: montos · liq: liquidaciones · cfg: configuración · erp: cargar y corregir el ERP
@@ -273,7 +273,7 @@ function estEntrega(os, hoy) {
   return {f, dias:Math.round(dias), t:Math.round(t * 100) / 100, re, tarde:!!gil && f > gil};
 }
 // orden de la ronda: primero los atrasados, luego los que se entregan hoy y después el resto
-const RSEC = [['ATRASADOS', 'var(--rojo)', [204,0,0]], ['SE ENTREGAN HOY', 'var(--nara)', [255,109,1]], ['EN PROCESO', 'var(--cel)', [41,171,226]], ['FALTA ABRIR OT', 'var(--mute)', [110,120,130]]];
+const RSEC = [['ATRASADOS', 'var(--rojo)', [155,34,38]], ['SE ENTREGAN HOY', 'var(--nara)', [176,112,32]], ['EN PROCESO', 'var(--entr)', [15,35,64]], ['FALTA ABRIR OT', 'var(--mute)', [110,120,130]]];
 const rSec = r => r[17] ? 3 : r[13] === 'ATRASADO' ? 0 : r[13] === 'HOY SE ENTREGA' ? 1 : 2;  // r = fila de la ronda
 // carro que llegó pero aún no tiene su orden: OT provisional o sin OT, y sin horas ni paños (en el Excel dice «SIN INFO»)
 const porAbrir = os => os.every(o => (o.otProvisional || !String(o.ot || '').trim()) && !(+o.horas) && !(+o.panos)) || os.every(o => norm(o.etapa) === 'SININFO');
@@ -581,7 +581,7 @@ function misView() {
 
 
 /* ---------- detalle de la orden traído del ERP (reporte 17. Detalle de Ordenes) ---------- */
-const ERPA = {'01':['Planchado',' h','#29abe2'],'02':['Pintura',' paños','#e0533d'],'03':['Terceros','','#8e6bbf'],'04':['Mecánica','','#5b6b7a'],'05':['Repuestos','','#d89b16']};
+const ERPA = {'01':['Planchado',' h','var(--c01)'],'02':['Pintura',' paños','var(--c02)'],'03':['Terceros','','#785c34'],'04':['Mecánica','','#4a6a8a'],'05':['Repuestos','','var(--mute)']};
 const ERPW = {'01':'PLANCHADO','02':'PINTURA','03':'TERCEROS','04':'MECANICA','05':'REPUESTOS'};
 async function erpLoad(placas, ots) {
   if (!sb) return; S.erp = S.erp || new Map(); S.erpOt = S.erpOt || new Map();
@@ -659,33 +659,36 @@ function buscarPlaca() {
     if (d.length) { await erpLoad(d.map(x => x.placa)); if (v !== $('#bqQ').value) return; document.querySelectorAll('#bqList [data-erpp]').forEach(el => { el.innerHTML = erpCards(el.dataset.erpp) || ERPNO; }); }
   } catch (e) { $('#bqList').innerHTML = '<div class="note warn">No se pudo buscar: ' + esc(e.message || e) + '</div>'; } }, 300);
 }
-const SITC = {'ATRASADO':[204,0,0],'HOY SE ENTREGA':[255,109,1],'EN FECHA':[39,78,19],'AVANCE':[0,0,255],'PARALIZADO':[153,0,0],'PENDIENTE':[204,0,0]};
-const NIVRGB = {roja:[213,0,0],naranja:[255,109,1],paralizado:[106,27,154],amarilla:[242,194,0],revisar:[138,150,160],verde:[46,158,79],entregado:[41,171,226]};
+// paleta formal de lo que se imprime: azul marino, dorado y gris
+const PC = {NAVY:[15,35,64], ORO:[176,141,87], GRIS:[91,101,115], CREMA:[243,241,236], CREMA2:[249,248,245], LINEA:[222,217,206], TINTA:[26,28,32], ROJO:[155,34,38], AMBAR:[176,112,32], VERDE:[46,107,79], AZUL:[31,78,121], MORADO:[94,60,110]};
+const SITC = {'ATRASADO':PC.ROJO,'HOY SE ENTREGA':PC.AMBAR,'EN FECHA':PC.VERDE,'AVANCE':PC.AZUL,'PARALIZADO':[110,24,28],'PENDIENTE':PC.ROJO};
+const NIVRGB = {roja:PC.ROJO,naranja:PC.AMBAR,paralizado:PC.MORADO,amarilla:[201,162,39],revisar:[138,143,150],verde:PC.VERDE,entregado:PC.NAVY};
 // logo real de la app (negro sobre blanco) para los PDF
 const LOGO_PDF = 'data:image/png;base64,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';
 function pdfHead(doc, W, titulo, sub) { // encabezado blanco: logo a la izquierda, título y línea celeste
   doc.addImage(LOGO_PDF, 'PNG', 8, 5, 46, 46 * 134 / 585);
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(0, 0, 0); doc.text(titulo, W - 8, 11, {align:'right'});
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.setTextColor(90, 100, 110); doc.text(sub, W - 8, 17, {align:'right'});
-  doc.setDrawColor(41, 171, 226); doc.setLineWidth(0.8); doc.line(8, 20.5, W - 8, 20.5); doc.setLineWidth(0.2);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(...PC.NAVY); doc.text(titulo, W - 8, 11, {align:'right'});
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.setTextColor(...PC.GRIS); doc.text(sub, W - 8, 17, {align:'right'});
+  doc.setDrawColor(...PC.NAVY); doc.setLineWidth(0.9); doc.line(8, 20.2, W - 8, 20.2); doc.setDrawColor(...PC.ORO); doc.setLineWidth(0.35); doc.line(8, 21.4, W - 8, 21.4); doc.setLineWidth(0.2);
 }
 function rondaData() { const {dia, L} = rondaList(), A = rondaAgrupar(L, dia); return {dia, rows:A.rows, niv:A.niv}; }
+const RPDF = [PC.ROJO, PC.AMBAR, PC.NAVY, PC.GRIS];
 async function rondaPDF() {
   const R = S.rondaVer || rondaData(), dia = R.dia; if (!R.rows.length) return toast('No hay vehículos para la ronda.');
   if (!window.jspdf) return toast('No se pudo cargar el generador de PDF. Revisa tu conexión.');
   const doc = new window.jspdf.jsPDF({orientation:'landscape', unit:'mm', format:'a4'});
   const ix = R.rows.map((r, i) => i).sort((a, b) => rSec(R.rows[a]) - rSec(R.rows[b]) || String(R.rows[a][18] || '9').localeCompare(String(R.rows[b][18] || '9')) || a - b), body = [], nvs = [], tds = [];
   ix.forEach((i, n) => { const k = rSec(R.rows[i]);
-    if (!n || rSec(R.rows[ix[n - 1]]) !== k) { body.push([{content:RSEC[k][0] + '  (' + ix.filter(j => rSec(R.rows[j]) === k).length + ')', colSpan:16, styles:{fillColor:RSEC[k][2], textColor:[255,255,255], fontStyle:'bold', fontSize:9}}]); nvs.push(null); }
+    if (!n || rSec(R.rows[ix[n - 1]]) !== k) { body.push([{content:RSEC[k][0] + '  (' + ix.filter(j => rSec(R.rows[j]) === k).length + ')', colSpan:16, styles:{fillColor:RPDF[k], textColor:[255,255,255], fontStyle:'bold', fontSize:9}}]); nvs.push(null); }
     const r = R.rows[i], f = r.slice(0, 15).filter((x, c) => c !== 1); f.splice(1, 0, r[18] ? fmt(r[18]) : ''); body.push(f.concat([r[15] || ''])); nvs.push(R.niv[i]); tds[body.length - 1] = !!r[16]; });
   pdfHead(doc, 297, 'RONDA DIARIA', 'Ronda del ' + fmt(dia) + ' · ' + R.rows.length + ' vehículos · generada ' + fmtTs(R.ts || new Date().toISOString()));
   doc.autoTable({startY:25, head:[['PLACA','INGRESO','MODELO','COLOR','SEDE','ASESOR AGP','PLANCH','HORAS','PINTOR','PAÑOS','F. SALIDA','F. GILDE','ETAPA/AREA','ESTADO GENERAL','ALERTA','SUGERIDA']], body,
-    styles:{fontSize:7.2, cellPadding:1.3}, headStyles:{fillColor:[0,0,0], textColor:[255,255,255]}, alternateRowStyles:{fillColor:[240,248,252]}, margin:{left:6, right:6},
+    styles:{fontSize:7.2, cellPadding:1.3, textColor:PC.TINTA, lineColor:PC.LINEA}, headStyles:{fillColor:PC.NAVY, textColor:[255,255,255]}, alternateRowStyles:{fillColor:PC.CREMA2}, margin:{left:6, right:6},
     didParseCell:d => { if (d.section !== 'body' || nvs[d.row.index] === null) return; const nv = nvs[d.row.index] || 'revisar';
       if (d.column.index === 13) { const c = SITC[d.cell.raw]; if (c) { d.cell.styles.fillColor = c; d.cell.styles.textColor = [255,255,255]; d.cell.styles.fontStyle = 'bold'; } }
-      if (d.column.index === 15 && tds[d.row.index]) { d.cell.styles.textColor = [204,0,0]; d.cell.styles.fontStyle = 'bold'; }
-      if (d.column.index === 14) { d.cell.styles.fillColor = NIVRGB[nv]; d.cell.styles.textColor = nv === 'amarilla' ? [0,0,0] : [255,255,255]; d.cell.styles.fontStyle = 'bold'; }
-      if (d.column.index === 0 && nv === 'roja') { d.cell.styles.textColor = [204,0,0]; d.cell.styles.fontStyle = 'bold'; } }});
+      if (d.column.index === 15 && tds[d.row.index]) { d.cell.styles.textColor = PC.ROJO; d.cell.styles.fontStyle = 'bold'; }
+      if (d.column.index === 14) { d.cell.styles.fillColor = NIVRGB[nv]; d.cell.styles.textColor = nv === 'amarilla' ? PC.TINTA : [255,255,255]; d.cell.styles.fontStyle = 'bold'; }
+      if (d.column.index === 0 && nv === 'roja') { d.cell.styles.textColor = PC.ROJO; d.cell.styles.fontStyle = 'bold'; } }});
   const y = doc.lastAutoTable.finalY + 5; doc.setFontSize(7); doc.setTextColor(80); doc.text('F. SALIDA = fin de trabajos (F. PROM TRAB TERM) · F. GILDE = fecha de entrega (F. PROM SALIDA) · SUGERIDA = cuándo suele salir un carro con esas horas y paños, según su etapa. Alerta calculada por el sistema.', 6, Math.min(y, 205));
   imprimirPDF(doc, 'Ronda_Lenoir_' + dia + '.pdf');
   if (!S.rondaVer) { try { await q(sb.from('rondas').upsert({fecha:dia, datos:{rows:R.rows, niv:R.niv}, tipo:$('#rTipo').selectedOptions[0].textContent, generado_ts:new Date().toISOString(), uid:S.me}, {onConflict:'fecha'})); loadRondas(); } catch (e) {} }
@@ -717,13 +720,13 @@ function reportePDF() {
     y += 13;
     if (!body.length) { doc.setFont('helvetica', 'normal'); doc.setFontSize(14); doc.setTextColor(80); doc.text(vacio, 10, y + 6); y += 14; return; }
     doc.autoTable({startY:y, head:[head], body, theme:'grid', rowPageBreak:'avoid', margin:{left:8, right:8},
-      styles:{fontSize:13, cellPadding:1.5, textColor:[0,0,0], lineColor:[190,190,190], lineWidth:0.2, valign:'middle', overflow:'linebreak'},
-      headStyles:{fillColor:[0,0,0], textColor:[255,255,255], fontSize:12, fontStyle:'bold'}, alternateRowStyles:{fillColor:[242,246,249]},
+      styles:{fontSize:13, cellPadding:1.5, textColor:PC.TINTA, lineColor:PC.LINEA, lineWidth:0.2, valign:'middle', overflow:'linebreak'},
+      headStyles:{fillColor:PC.NAVY, textColor:[255,255,255], fontSize:12, fontStyle:'bold'}, alternateRowStyles:{fillColor:PC.CREMA2},
       columnStyles:Object.assign({0:{fontStyle:'bold', fontSize:15}}, anchos)});
     y = doc.lastAutoTable.finalY + 9;
   };
-  parte('SALEN HOY', [255, 109, 1], ['PLACA','OT','MODELO / COLOR','ETAPA','PLANCHADOR','PINTOR','LISTO'], D.hoy, 'Hoy no sale ningún carro.', {6:{cellWidth:21}});
-  parte('EN PINTURA HOY', [41, 171, 226], ['PLACA','OT','MODELO / COLOR','ETAPA','PINTOR','PAÑOS','SALE'], D.pin, 'No hay carros en pintura.', {});
+  parte('SALEN HOY', PC.ORO, ['PLACA','OT','MODELO / COLOR','ETAPA','PLANCHADOR','PINTOR','LISTO'], D.hoy, 'Hoy no sale ningún carro.', {6:{cellWidth:21}});
+  parte('EN PINTURA HOY', PC.NAVY, ['PLACA','OT','MODELO / COLOR','ETAPA','PINTOR','PAÑOS','SALE'], D.pin, 'No hay carros en pintura.', {});
   const n = doc.getNumberOfPages();
   for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(110); doc.text('Lenoir · Reporte del día ' + fmt(hoy) + ' · página ' + i + ' de ' + n, 8, 204); }
   imprimirPDF(doc, 'Reporte_del_dia_' + hoy + '.pdf');
@@ -920,11 +923,11 @@ async function prePDF(enviar) {
 // presupuesto formal para enviar (con precios)
 function prePDFdoc(T, F) {
   const g = T.gen, W = 210, H = 297, M = 12, doc = new window.jspdf.jsPDF({orientation:'portrait', unit:'mm', format:'a4'});
-  const NAVY = [18, 33, 56], AZ = [41, 171, 226], GR = [110, 120, 132], LN = [214, 220, 226], SUAVE = [244, 247, 250];
+  const NAVY = PC.NAVY, AZ = PC.ORO, GR = PC.GRIS, LN = PC.LINEA, SUAVE = PC.CREMA;
   const v = x => String(x ?? '').trim(), t = preTot(T.lin, g.dscto_global), mon = g.moneda === 'DOLARES' ? 'US$' : 'S/', amp = g.tipo === 'AMPLIACION';
   const corta = (s0, w) => { s0 = v(s0) || '—'; while (s0.length > 3 && doc.getTextWidth(s0) > w) s0 = s0.slice(0, -2) + '…'; return s0; };
   // franja superior
-  doc.setFillColor(...NAVY); doc.rect(0, 0, W, 4, 'F'); doc.setFillColor(...AZ); doc.rect(0, 4, W, 1.2, 'F');
+  doc.setFillColor(...NAVY); doc.rect(0, 0, W, 4, 'F'); doc.setFillColor(...AZ); doc.rect(0, 4, W, 0.8, 'F');
   doc.addImage(LOGO_PDF, 'PNG', M, 11, 50, 50 * 134 / 585);
   doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...NAVY); doc.text('LENOIR S.A.C.', M, 28);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...GR); doc.text('RUC 20605445781 · Carrocería y pintura automotriz', M, 32.5);
@@ -957,7 +960,7 @@ function prePDFdoc(T, F) {
   doc.autoTable({startY:y, head, body:body.length ? body : [['', 'Sin líneas.', '', '', '', '']], theme:'plain', margin:{left:M, right:M, bottom:18},
     styles:{fontSize:F, cellPadding:{top:2, bottom:2, left:2.5, right:2.5}, textColor:[20, 24, 30], valign:'middle', overflow:'linebreak'},
     headStyles:{fillColor:NAVY, textColor:[255, 255, 255], fontStyle:'bold', fontSize:F - 1.4},
-    alternateRowStyles:{fillColor:SUAVE},
+    alternateRowStyles:{fillColor:PC.CREMA2},
     columnStyles:{0:{cellWidth:9, halign:'center', textColor:GR}, 2:{cellWidth:16, halign:'right'}, 3:{cellWidth:24, halign:'right'}, 4:{cellWidth:18, halign:'right'}, 5:{cellWidth:27, halign:'right', fontStyle:'bold'}},
     didParseCell:d => { if (d.section === 'head' && d.column.index >= 2) d.cell.styles.halign = 'right'; if (d.section === 'head' && d.column.index === 0) d.cell.styles.halign = 'center'; },
     willDrawCell:d => { if (d.section === 'body' && d.column.index === 1 && T.lin[d.row.index]) { d.cell._t1 = d.cell.text[0]; d.cell.text = [''].concat(d.cell.text.slice(1)); } },
@@ -972,7 +975,7 @@ function prePDFdoc(T, F) {
   const nF = t.dg ? 4 : 2; doc.setFillColor(...SUAVE); doc.roundedRect(tx, y0, tw, nF * 5.6 + 4, 2, 2, 'F');
   fila('Subtotal (sin IGV)', mon + ' ' + s2(t.sub)); if (t.dg) { fila('Descuento ' + nfmt(g.dscto_global) + '%', '− ' + mon + ' ' + s2(t.dg)); fila('Valor de venta', mon + ' ' + s2(t.vv)); } fila('IGV (18%)', mon + ' ' + s2(t.igv));
   ty = y0 + nF * 5.6 + 6; doc.setFillColor(...NAVY); doc.roundedRect(tx, ty, tw, 11, 2, 2, 'F');
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(255); doc.text('TOTAL', tx + 4, ty + 7.2); doc.setFontSize(13); doc.text(mon + ' ' + s2(t.tot), W - M - 4, ty + 7.4, {align:'right'});
+  doc.setFillColor(...AZ); doc.rect(tx, ty + 10, tw, 1, 'F'); doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(255); doc.text('TOTAL', tx + 4, ty + 7.2); doc.setFontSize(13); doc.text(mon + ' ' + s2(t.tot), W - M - 4, ty + 7.4, {align:'right'});
   // observaciones y condiciones (a la izquierda de los totales)
   const lw = W - 2 * M - tw - 8; let ly = y0 + 3;
   if (v(g.observaciones)) { doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...NAVY); doc.text('OBSERVACIONES', M, ly); ly += 4.2;
@@ -984,7 +987,7 @@ function prePDFdoc(T, F) {
   cond.forEach(c => { const tl = doc.splitTextToSize('•  ' + c, lw); doc.text(tl, M, ly); ly += tl.length * 3.7 + 0.8; });
   // pie
   const n = doc.getNumberOfPages();
-  for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setDrawColor(...AZ); doc.setLineWidth(0.5); doc.line(M, H - 12, W - M, H - 12);
+  for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setDrawColor(...AZ); doc.setLineWidth(0.4); doc.line(M, H - 12, W - M, H - 12);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7.8); doc.setTextColor(...GR);
     doc.text('LENOIR S.A.C. · RUC 20605445781', M, H - 7.5); doc.text((amp ? 'Ampliación' : 'Presupuesto') + ' N° ' + T.numero + ' · ' + v(g.placa) + (n > 1 ? ' · página ' + i + ' de ' + n : ''), W - M, H - 7.5, {align:'right'}); }
   return doc;
@@ -994,7 +997,7 @@ const esTit = x => /^(PLANCHADO|PINTURA|TERCEROS?|MEC[AÁ]NICA|REPUESTOS?|PRESUP
 // dibuja en negrita la primera línea de la celda (título del trabajo)
 const titNegrita = doc => ({willDrawCell:d => { if (d.section === 'body' && d.column.index === 1 && d.cell.text && esTit(d.cell.text[0])) { d.cell._tit = d.cell.text[0]; d.cell.text = [''].concat(d.cell.text.slice(1)); } },
   didDrawCell:d => { if (!d.cell._tit) return; const fs = d.cell.styles.fontSize; doc.setFont('helvetica', 'bold'); doc.setFontSize(fs); doc.setTextColor(0, 0, 0); doc.text(d.cell._tit, d.cell.x + d.cell.padding('left'), d.cell.y + d.cell.padding('top') + fs / doc.internal.scaleFactor * 0.85); }});
-const OT_RGB = {'01':[255,109,1], '02':[41,171,226], '03':[106,27,154], '04':[46,158,79], '05':[110,120,130]};
+const OT_RGB = {'01':PC.NAVY, '02':PC.ORO, '03':[120,92,52], '04':[74,106,138], '05':PC.GRIS};
 function otPDF() {
   const T = S.ot; if (!T) return;
   if ($('#otGen')) otLeerGen();
@@ -1022,28 +1025,28 @@ function imprimirPDF(doc, name) {
 }
 function otPDFdoc(T, F) {
   const g = T.gen, W = 210, H = 297, M = 9, doc = new window.jspdf.jsPDF({orientation:'portrait', unit:'mm', format:'a4'});
-  const v = x => String(x ?? '').trim(), num = g.ot || 'SIN N°', GR = [120, 130, 140];
+  const v = x => String(x ?? '').trim(), num = g.ot || 'SIN N°', GR = PC.GRIS;
   // cabecera: logo, N° de orden en recuadro y fechas
   doc.addImage(LOGO_PDF, 'PNG', M, 7, 44, 44 * 134 / 585);
-  doc.setDrawColor(0); doc.setLineWidth(0.5); doc.roundedRect(78, 6, 52, 13, 2, 2);
+  doc.setDrawColor(...PC.NAVY); doc.setLineWidth(0.5); doc.roundedRect(78, 6, 52, 13, 2, 2);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...GR); doc.text('ORDEN N°', 104, 10.5, {align:'center'});
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(0); doc.text(num, 104, 17, {align:'center'});
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(...PC.NAVY); doc.text(num, 104, 17, {align:'center'});
   const kv = (k, val, x, y, w) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...GR); doc.text(k, x, y);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(0); let t = v(val) || '—'; while (w && t.length > 3 && doc.getTextWidth(t) > w) t = t.slice(0, -2) + '…'; doc.text(t, x + 19, y); };
   kv('FECHA', fmtTs(new Date().toISOString()), 140, 9, 42); kv('F. ORDEN', fmt(g.fecha), 140, 14, 42); kv('RECEP.', g.recepcionista, 140, 19, 42);
-  doc.setDrawColor(41, 171, 226); doc.setLineWidth(0.7); doc.line(M, 23, W - M, 23); doc.setLineWidth(0.2);
+  doc.setDrawColor(...PC.NAVY); doc.setLineWidth(0.8); doc.line(M, 23, W - M, 23); doc.setDrawColor(...PC.ORO); doc.setLineWidth(0.3); doc.line(M, 24.1, W - M, 24.1); doc.setLineWidth(0.2);
   // cliente (izquierda) y vehículo (derecha)
-  let y = 27; doc.setDrawColor(200, 205, 210); doc.roundedRect(M, y, W - 2 * M, 37, 2, 2);
+  let y = 27; doc.setDrawColor(...PC.LINEA); doc.roundedRect(M, y, W - 2 * M, 37, 2, 2);
   const dir = v(g.cliente_doc) === OT_CLIENTE.doc ? OT_CLIENTE.dir : '';
   [['CLIENTE', g.cliente_nombre], ['DNI / RUC', g.cliente_doc], ['DIRECCIÓN', dir], ['TELÉFONO', [g.telefono, g.celular].map(v).filter(Boolean).join(' · ')], ['CONTACTO', g.contacto], ['EMAIL', g.email]]
     .forEach(([k, val], i) => kv(k, val, M + 4, y + 6 + i * 5.6, 78));
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...GR); doc.text('PLACA', 118, y + 7);
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.setTextColor(0); doc.text(v(g.placa) || '—', 137, y + 7.5);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.setTextColor(...PC.NAVY); doc.text(v(g.placa) || '—', 137, y + 7.5);
   [['MARCA', g.marca], ['MODELO', g.modelo], ['COLOR', g.color], ['AÑO', g.anio_mod], ['MOTOR', g.motor], ['CHASIS', g.vin]].forEach(([k, val], i) => kv(k, val, 118, y + 13.5 + (i % 6) * 4.3, 55));
   kv('KM', g.km, 172, y + 13.5, 14);
   y += 42;
   // trabajo a realizar: sede/PC, asesor y aseguradora (como en el ERP)
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...GR); doc.text('TRABAJO A REALIZAR', M, y);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...PC.NAVY); doc.text('TRABAJO A REALIZAR', M, y);
   doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(0);
   const tr = [[g.sede, g.pc ? 'PC ' + v(g.pc) : ''].map(v).filter(Boolean).join('  ·  '), v(g.asesor_gm), v(g.seguro)].filter(Boolean);
   tr.forEach((t, i) => doc.text(t, M, y + 5.5 + i * 5)); y += 5.5 + Math.max(1, tr.length) * 5 + 2;
@@ -1051,10 +1054,10 @@ function otPDFdoc(T, F) {
   const lin = T.lin.filter(l => v(l.descripcion) || otNum(l.cantidad) || otPago(l)).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo)));
   // hoja del taller: horas y paños que se PAGAN (no lo que se cobra)
   const cnt = l => ['01','02','04'].includes(l.codigo) ? otPago(l) : otNum(l.cantidad), hrs = l => cnt(l) ? cnt(l).toFixed(2) : '';
-  const est = {theme:'plain', styles:{fontSize:F, cellPadding:{top:1.4, bottom:1.4, left:2, right:2}, textColor:[15, 20, 25], lineColor:[205, 210, 215], lineWidth:0.2, valign:'top', overflow:'linebreak'},
-    headStyles:{fillColor:[236, 240, 243], textColor:[0, 0, 0], fontStyle:'bold', fontSize:F - 0.5, lineWidth:0.2, lineColor:[205, 210, 215]}};
+  const est = {theme:'plain', styles:{fontSize:F, cellPadding:{top:1.4, bottom:1.4, left:2, right:2}, textColor:PC.TINTA, lineColor:PC.LINEA, lineWidth:0.2, valign:'top', overflow:'linebreak'},
+    headStyles:{fillColor:PC.NAVY, textColor:[255, 255, 255], fontStyle:'bold', fontSize:F - 0.5, lineWidth:0.2, lineColor:PC.NAVY}};
   const wMO = 122, xT = M + wMO + 5, wT = W - M - xT;
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...GR); doc.text('MANO DE OBRA', M, y); doc.text('TRABAJADORES', xT, y);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...PC.NAVY); doc.text('MANO DE OBRA', M, y); doc.text('TRABAJADORES', xT, y);
   doc.autoTable(Object.assign({}, est, {startY:y + 2, margin:{left:M, right:W - M - wMO, top:10, bottom:12}, tableWidth:wMO,
     head:[['CÓD.', 'DESCRIPCIÓN', 'HRS']], body:lin.length ? lin.map(l => [l.codigo, v(l.descripcion) || '—', hrs(l)]) : [['', 'Sin mano de obra registrada.', '']],
     columnStyles:{0:{cellWidth:17, fontStyle:'bold'}, 2:{cellWidth:15, halign:'right', fontStyle:'bold'}},
@@ -1071,11 +1074,11 @@ function otPDFdoc(T, F) {
   if (v(g.observaciones)) {
     let yo = finMO + 6; doc.setFontSize(F); const ob = doc.splitTextToSize(v(g.observaciones), W - 2 * M);
     if (yo + 6 + ob.length * F * 0.42 > H - 12) { doc.addPage(); yo = 14; }
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...GR); doc.text('OBSERVACIONES', M, yo);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...PC.NAVY); doc.text('OBSERVACIONES', M, yo);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(F); doc.setTextColor(20); doc.text(ob, M, yo + 5);
   }
   const n = doc.getNumberOfPages();
-  for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(130); doc.text('Lenoir Automotriz · OT ' + num + ' · ' + v(g.placa) + ' · hoja para el taller' + (n > 1 ? ' · página ' + i + ' de ' + n : ''), M, H - 6); }
+  for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...PC.GRIS); doc.text('Lenoir Automotriz · OT ' + num + ' · ' + v(g.placa) + ' · hoja para el taller' + (n > 1 ? ' · página ' + i + ' de ' + n : ''), M, H - 6); }
   return doc;
 }
 function saveFile(name, blob) {
@@ -1285,29 +1288,29 @@ function liqBoleta(i) {
   if (!window.jspdf) return toast('No se pudo cargar el generador de PDF. Revisa tu conexión.');
   const p = S.liqRows.p, v = liqVal(r), c = contratista(r.contratista), g = r.guardada, a = v.aj || {}, u = r.tipo === 'PLANCHADO' ? 'HORAS' : 'PAÑOS';
   const W = 210, M = 14, doc = new window.jspdf.jsPDF({orientation:'portrait', unit:'mm', format:'a4'});
-  doc.setFillColor(13, 27, 62); doc.rect(0, 0, W, 26, 'F'); doc.setFillColor(41, 171, 226); doc.rect(0, 26, W, 1.6, 'F');
+  doc.setFillColor(...PC.NAVY); doc.rect(0, 0, W, 26, 'F'); doc.setFillColor(...PC.ORO); doc.rect(0, 26, W, 1, 'F');
   doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.text('BOLETA DE PAGO · CONTRATISTA', M, 12);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text('LENOIR S.A.C.  ·  RUC 20605445781  ·  Av. Los Faisanes 348, Chorrillos - Lima', M, 20);
   doc.setFontSize(9); doc.text(g && g.estado === 'CERRADA' ? 'CERRADO ' + fmtTs(g.cerrado_ts) : 'BORRADOR', W - M, 12, {align:'right'});
   // datos del contratista
-  let y = 36; doc.setDrawColor(210, 218, 228); doc.setFillColor(244, 247, 251); doc.roundedRect(M, y - 6, W - 2 * M, 25, 2, 2, 'FD');
-  const dato = (l, t, x, yy) => { doc.setTextColor(110, 120, 135); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.text(l, x, yy); doc.setTextColor(20, 25, 35); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.text(String(t || '—'), x, yy + 5); };
+  let y = 36; doc.setDrawColor(...PC.LINEA); doc.setFillColor(...PC.CREMA); doc.roundedRect(M, y - 6, W - 2 * M, 25, 2, 2, 'FD');
+  const dato = (l, t, x, yy) => { doc.setTextColor(...PC.GRIS); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.text(l, x, yy); doc.setTextColor(...PC.NAVY); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.text(String(t || '—'), x, yy + 5); };
   dato('CONTRATISTA', c.nombre, M + 4, y); dato('RUC', c.ruc || '—', 140, y);
   dato('CARGO', r.tipo === 'PLANCHADO' ? 'PLANCHADOR' : 'PINTOR', M + 4, y + 11); dato('PERIODO', fmt(p.desde) + ' al ' + fmt(p.hasta), 80, y + 11); dato('PRODUCCIÓN', nfmt(v.cantidad) + ' ' + u.toLowerCase(), 140, y + 11);
   // detalle de carros
   const L = r.lineas.slice().sort((x, z) => String(x.f_salida).localeCompare(String(z.f_salida)) || String(x.placa).localeCompare(String(z.placa)));
   doc.autoTable({startY:y + 24, head:[['PLACA', 'OT', 'PC', 'F. SALIDA', 'SEDE', u, 'TARIFA C/IGV', 'MONTO']], body:L.map(l => [l.placa, l.ot || '', l.pc || '', fmt(l.f_salida), l.sede || '', nfmt(l.cantidad), s2(l.tarifa), s2(l.monto)]),
     foot:[['', '', '', '', 'TOTAL', nfmt(v.cantidad), '', s2(v.monto)]], theme:'plain', margin:{left:M, right:M}, styles:{fontSize:8.5, cellPadding:1.6, halign:'center'},
-    headStyles:{fillColor:[13, 27, 62], textColor:255, fontStyle:'bold'}, footStyles:{fontStyle:'bold', fillColor:[244, 247, 251]}, alternateRowStyles:{fillColor:[250, 251, 253]}, columnStyles:{0:{fontStyle:'bold'}, 7:{halign:'right'}}});
+    headStyles:{fillColor:PC.NAVY, textColor:255, fontStyle:'bold'}, footStyles:{fontStyle:'bold', fillColor:PC.CREMA, textColor:PC.NAVY}, alternateRowStyles:{fillColor:PC.CREMA2}, columnStyles:{0:{fontStyle:'bold'}, 7:{halign:'right'}}});
   // resumen
   const R = [['Producción', nfmt(v.cantidad) + ' ' + u.toLowerCase()], ['Importe neto (sin IGV)', 'S/ ' + s2(v.base)], ['IGV 18%', 'S/ ' + s2(v.igv)], ['Monto a facturar', 'S/ ' + s2(v.monto)],
     ['Detracción (-)', v.detraccion ? '- S/ ' + s2(v.detraccion) : '—']].concat(+a.SCTR ? [['Seguro SCTR (-)', '- S/ ' + s2(a.SCTR)]] : [], +a.DESCUENTO ? [['Descuento (-)', '- S/ ' + s2(a.DESCUENTO)]] : [], +a.ADELANTO ? [['Adelanto (-)', '- S/ ' + s2(a.ADELANTO)]] : [], +a.BONO ? [['Bono / otros (+)', '+ S/ ' + s2(a.BONO)]] : [], [['TOTAL A TRANSFERIR', 'S/ ' + s2(v.neto)]]);
   let yy = doc.lastAutoTable.finalY + 8; if (yy > 230) { doc.addPage(); yy = 20; }
   doc.autoTable({startY:yy, body:R, theme:'plain', margin:{left:W - M - 90, right:M}, tableWidth:90, styles:{fontSize:10, cellPadding:1.8}, columnStyles:{1:{halign:'right'}},
-    didParseCell:d => { if (d.row.index === R.length - 1) { d.cell.styles.fontStyle = 'bold'; d.cell.styles.fontSize = 12; d.cell.styles.fillColor = [13, 27, 62]; d.cell.styles.textColor = 255; } }});
-  if (r.ajList && r.ajList.length) { doc.setFontSize(8); doc.setTextColor(110, 120, 135); doc.setFont('helvetica', 'normal'); doc.text(doc.splitTextToSize('Ajustes: ' + r.ajList.map(x => x.tipo + ' S/ ' + s2(Math.abs(x.monto)) + ' (' + x.motivo + ')').join(' · '), W - 2 * M), M, doc.lastAutoTable.finalY + 6); }
-  const fy = Math.min(275, doc.lastAutoTable.finalY + 30); doc.setDrawColor(150, 155, 165); doc.line(M + 10, fy, M + 70, fy); doc.line(W - M - 70, fy, W - M - 10, fy);
-  doc.setFontSize(8.5); doc.setTextColor(90, 95, 105); doc.text('LENOIR S.A.C.', M + 40, fy + 5, {align:'center'}); doc.text(c.nombre, W - M - 40, fy + 5, {align:'center'});
+    didParseCell:d => { if (d.row.index === R.length - 1) { d.cell.styles.fontStyle = 'bold'; d.cell.styles.fontSize = 12; d.cell.styles.fillColor = PC.NAVY; d.cell.styles.textColor = 255; } }});
+  if (r.ajList && r.ajList.length) { doc.setFontSize(8); doc.setTextColor(...PC.GRIS); doc.setFont('helvetica', 'normal'); doc.text(doc.splitTextToSize('Ajustes: ' + r.ajList.map(x => x.tipo + ' S/ ' + s2(Math.abs(x.monto)) + ' (' + x.motivo + ')').join(' · '), W - 2 * M), M, doc.lastAutoTable.finalY + 6); }
+  const fy = Math.min(275, doc.lastAutoTable.finalY + 30); doc.setDrawColor(...PC.ORO); doc.line(M + 10, fy, M + 70, fy); doc.line(W - M - 70, fy, W - M - 10, fy);
+  doc.setFontSize(8.5); doc.setTextColor(...PC.NAVY); doc.text('LENOIR S.A.C.', M + 40, fy + 5, {align:'center'}); doc.text(c.nombre, W - M - 40, fy + 5, {align:'center'});
   doc.text('Emitido el ' + fmt(hoyS()) + ' · Lenoir · Control de Vehículos', W / 2, 290, {align:'center'});
   saveFile('Boleta_' + r.contratista.replace(/\s+/g, '_') + '_' + p.desde + '_al_' + p.hasta + '.pdf', doc.output('blob'));
 }
@@ -1826,7 +1829,7 @@ function choferView() {
 const otTit = c => ((OT_COD[c] || ['Otro'])[0]).toUpperCase();
 // al cambiar el código: si la descripción está vacía o solo tiene el título, se cambia el título
 const otCambiaTit = l => { const ls = String(l.descripcion || '').split(/\r?\n/); if (!String(l.descripcion || '').trim() || esTit(ls[0])) { ls[0] = otTit(l.codigo); l.descripcion = ls.length > 1 ? ls.join('\n') : ls[0] + '\n'; } };
-const OT_COD = {'01':['Planchado','var(--nara)'], '02':['Pintura','var(--cel)'], '03':['Terceros','var(--para)'], '04':['Mecánica','var(--verde)'], '05':['Repuestos','var(--mute)']};
+const OT_COD = {'01':['Planchado','var(--c01)'], '02':['Pintura','var(--c02)'], '03':['Terceros','#785c34'], '04':['Mecánica','#4a6a8a'], '05':['Repuestos','var(--mute)']};
 const OT_TIPOS = ['PLANCHADO Y PINTURA','PLANCHADO','PINTURA','MECANICA','PLANCHADO, PINTURA Y MECANICA','REPUESTOS','TERCEROS'];
 const IGV = 0.18;
 // cliente por defecto de toda orden de trabajo (Gildemeister): se pone cuando el campo está vacío

@@ -7,6 +7,7 @@ La desarrolla Candy (rol DEVELOPER). Responder siempre en **español**, simple y
 - **Pantallas:** este repositorio. Archivos estáticos sin build: `index.html` (HTML + CSS), `app.js` (toda la lógica), `sw.js` (service worker), `manifest.webmanifest`, `icons/`, `config.js` (URL de Supabase + llave publicable, que es pública a propósito).
 - **Publicación:** GitHub Pages desde `main` / root → https://candysulcamerino-commits.github.io/lenoir-control/ . Cada push a `main` se publica solo (tarda unos minutos).
 - **Datos:** Supabase, proyecto `zgbsmuphosajyiqwijxr`. Toda la seguridad está en RLS y funciones `security definer` (`mi_rol`, `es_admin`, `es_editor`, `activo`).
+- **Colores (v76):** paleta formal azul marino `#0f2340`, dorado `#b08d57` y gris `#5b6573`. Pantallas: variables en `:root` de `index.html` (`--navy`, `--pri`/`--onpri` botón principal, `--cel` = dorado de acento, `--c01` planchado, `--c02` pintura). Lo impreso: `PC` en `app.js` (`OT_RGB`, `SITC`, `NIVRGB`, `RPDF`).
 - **Espejo en Google Sheets:** trigger `avisar_sheets` (pg_net) → Apps Script. No depende del hosting.
 
 ## Reglas
