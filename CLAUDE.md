@@ -66,6 +66,12 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 - `catalogos.nombre_completo` (migración `catalogos_nombre_completo`) guarda el nombre de RENIEC. `nomCompleto(corto)` lo devuelve; la OT impresa lo usa en «Trabajadores».
 - Configuración → Listas: pestañas Planchadores / Pintores / Choferes (+ «Otras listas»). Agregar en 3 pasos: DNI → «Buscar en RENIEC» llena el nombre completo y sugiere el primer nombre como nombre en el taller → «Agregar». Cada persona: «+ Nombre completo» / «Cambiar nombre completo» y «Quitar» / «Volver a activar».
 
+## Fecha de ingreso: abrir la orden NO es que el carro llegó
+- La OT se abre antes por los repuestos; el carro puede llegar semanas después. `guardar_ot` ya no pone fecha de ingreso sola (migración `guardar_ot_fecha_ingreso_manual`): `f_ingreso` solo si la pone el asesor en la orden (Recepción y entrega → «Fecha de ingreso del vehículo» / «Llegó hoy», `otIngHTML`) o el chofer al registrar la LLEGADA. No se puede borrar si el chofer registró la llegada.
+- En la app: `abiertas()` = órdenes abiertas (Repuestos); `activos()` = abiertas con `llegD` (Carros en taller, Ronda, TV, Dashboard, Reporte del día). `porLlegar()` → pestaña «Por llegar» en Llegadas y salidas, con botón «Llegó» (`marcarLlego`, registra LLEGADA en esa orden). Si la placa tiene una OT esperando que llegue, el formulario del chofer la usa por defecto (`movOpciones`).
+- `porAbrir`: solo si ninguna OT es real (sin número o provisional); una OT real con etapa SIN INFO ya no sale en «FALTA ABRIR OT».
+- IGV de la OT y del presupuesto como el ERP: por línea, redondeado y sumado (`preTot`).
+
 ## Ronda
 - Una fila por placa (el carro es una unidad): sin N° de OT, trabajadores juntos, horas y paños sumados, la fecha más lejana; situación = la peor de sus OT. Ordenada en secciones: ATRASADOS, SE ENTREGAN HOY, EN PROCESO y FALTA ABRIR OT (`rondaAgrupar`, `RSEC`, `rSec(fila)`; `porAbrir`: OT provisional o sin OT y sin horas ni paños, o etapa SIN INFO; muestra «FALTA ABRIR OT» y botón «Abrir orden de trabajo»). Imprimir ronda y Reporte del día abren la ventana de imprimir.
 - Columna SUGERIDA (`estEntrega`): f_ingreso + mediana de días según horas + paños×2 (`entrega_medianas()`, entregados del último año; `EST_DEF` de respaldo). Si ya pasó, se recalcula desde hoy según la etapa (60% / 35% / 15%). En rojo si es después de la F. Gilde. También en Orden de trabajo («Usar esta fecha»). No cambia la F. Gilde guardada.

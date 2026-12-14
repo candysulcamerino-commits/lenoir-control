@@ -134,7 +134,10 @@ const diasTxt = e => e.dias == null ? '—' : e.dias < 0 ? (-e.dias) + ' atraso'
 const otTxt = o => (o.ot ? esc(o.ot) : '<span class="motivo">sin OT · por abrir</span>') + (o.otProvisional ? '<span class="tag w">PROV</span>' : '') + (o.pcPendiente ? '<span class="tag w">PC</span>' : '');
 const opts = (arr, sel, first) => (first != null ? '<option value="">' + esc(first) + '</option>' : '') + arr.map(v => '<option' + (v === sel ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
 const uniq = k => [...new Set([...S.ord.values()].map(o => o[k]).filter(Boolean))].sort();
-const activos = () => [...S.ord.values()].filter(o => !CERR.includes(o.estado));
+// una orden abierta NO es un carro en el taller: se abre antes por los repuestos. Está en el taller desde que llega (chofer o «Llegó») o si vino del Excel con F. INGRESO.
+const abiertas = () => [...S.ord.values()].filter(o => !CERR.includes(o.estado));
+const activos = () => abiertas().filter(o => !!llegD(o));
+const porLlegar = () => abiertas().filter(o => !llegD(o));
 const count = (arr, f) => { const m = new Map(); arr.forEach(x => { const k = f(x) || '(vacío)'; m.set(k, (m.get(k) || 0) + 1); }); return [...m].sort((a, b) => b[1] - a[1]); };
 const userName = id => id ? ((S.perf.get(id) || {}).nombre || 'Usuario') : 'Excel';
 const num = v => v == null || v === '' ? '' : Math.round(+v * 100) / 100;
@@ -183,7 +186,7 @@ function limpiarFiltros() { FILTROS.forEach(([id]) => { const el = $('#' + id); 
 function tablero() {
   $('#bErp').classList.toggle('hide', !can('erp'));
   const hoy = hoyS(), qn = norm($('#fQ').value), qs = $('#fQ').value.trim().toUpperCase();
-  const all = [...S.ord.values()].map(o => ({o, e:evalO(o, hoy)}));
+  const all = [...S.ord.values()].filter(o => CERR.includes(o.estado) || llegD(o)).map(o => ({o, e:evalO(o, hoy)}));
   const act = all.filter(x => x.e.nivel !== 'entregado');
   const c = k => act.filter(x => x.e.nivel === k).length;
   const cd = carrosDia(hoy), fa = $('#fAl').value;
@@ -276,7 +279,9 @@ function estEntrega(os, hoy) {
 const RSEC = [['ATRASADOS', 'var(--rojo)', [155,34,38]], ['SE ENTREGAN HOY', 'var(--nara)', [176,112,32]], ['EN PROCESO', 'var(--entr)', [15,35,64]], ['FALTA ABRIR OT', 'var(--mute)', [110,120,130]]];
 const rSec = r => r[17] ? 3 : r[13] === 'ATRASADO' ? 0 : r[13] === 'HOY SE ENTREGA' ? 1 : 2;  // r = fila de la ronda
 // carro que llegó pero aún no tiene su orden: OT provisional o sin OT, y sin horas ni paños (en el Excel dice «SIN INFO»)
-const porAbrir = os => os.every(o => (o.otProvisional || !String(o.ot || '').trim()) && !(+o.horas) && !(+o.panos)) || os.every(o => norm(o.etapa) === 'SININFO');
+// falta abrir OT: ninguna OT real (sin número o provisional del Excel) y sin trabajo asignado o con etapa SIN INFO.
+// Si ya tiene su N° de orden real, ya se abrió: no vuelve a salir «FALTA ABRIR OT».
+const porAbrir = os => os.every(o => o.otProvisional || !String(o.ot || '').trim()) && (os.every(o => !(+o.horas) && !(+o.panos)) || os.every(o => norm(o.etapa) === 'SININFO'));
 function rondaAgrupar(L, dia) {
   const G = new Map(); L.forEach(x => { const k = norm(x.o.placa); if (!G.has(k)) G.set(k, []); G.get(k).push(x); });
   const rows = [], niv = [], ids = [];
@@ -366,8 +371,11 @@ function movView() {
   const info = (t, n, col) => '<span class="chipal info"><i style="background:' + col + '"></i>' + t + ' <b>' + n + '</b></span>';
   $('#mvHero').innerHTML = '<div class="chipsal">' + info('Llegaron este mes', llM, 'var(--cel)') + info('Salieron este mes', saM, 'var(--ink)') + info('Con más de una OT', c.multi, 'var(--rev)') + '</div>';
   const nl = placasDe(ll).size, ns = placasDe(sa).size;
-  $('#mvSeg').innerHTML = [['LLEGADA', 'Llegaron', nl], ['SALIDA', 'Salieron', ns]].map(([k, t, n]) => '<button type="button" role="tab" data-mvt="' + k + '" aria-selected="' + (tipo === k) + '"' + (tipo === k ? ' class="on"' : '') + '>' + t + ' <b>' + n + '</b></button>').join('');
+  const PL = porLlegar(), npl = placasDe(PL).size;
+  $('#mvSeg').innerHTML = [['LLEGADA', 'Llegaron', nl], ['SALIDA', 'Salieron', ns], ['PORLLEGAR', 'Por llegar', npl]].map(([k, t, n]) => '<button type="button" role="tab" data-mvt="' + k + '" aria-selected="' + (tipo === k) + '"' + (tipo === k ? ' class="on"' : '') + '>' + t + ' <b>' + n + '</b></button>').join('');
   $('#mvSub').textContent = (d === h ? 'Hoy, ' : '') + fmt(d) + ' · se cuenta por placa, no por OT.';
+  $('#mvTable thead tr').innerHTML = tipo === 'PORLLEGAR' ? '<th class="bar"></th><th>PLACA</th><th>OT</th><th>ASEGURADORA Y ETAPA</th><th>REPUESTOS</th><th></th>' : '<th class="bar"></th><th>PLACA</th><th>OT</th><th>CHOFER Y ETAPA</th><th>HORA</th><th>ESTADO</th>';
+  if (tipo === 'PORLLEGAR') { mvPorLlegar(PL); return movViewFin(h); }
   const arr = tipo === 'LLEGADA' ? ll : sa, G = new Map(); arr.forEach(o => { const k = norm(o.placa); if (!G.has(k)) G.set(k, []); G.get(k).push(o); });
   $('#mvBody').innerHTML = G.size ? [...G.values()].map(os => {
     const o = os[0], m = S.movs.find(x => x.tipo === tipo && dOf(x.ts) === d && os.some(y => y._id === x.ordenId)), mo = [o.modelo, o.color].filter(Boolean).join(' · ');
@@ -378,6 +386,30 @@ function movView() {
       '<td class="c-et"><span>' + (chofer ? 'Chofer: <b>' + esc(chofer) + '</b>' : '<span class="motivo">Sin registro del chofer</span>') + '</span><div class="sm">' + esc(o.etapa || '') + '</div></td>' +
       '<td class="n c-di">' + (m ? fmtTs(m.ts).slice(11) : '<span class="motivo">sin hora</span>') + (rc ? '<div class="sm">recogido ' + fmtTs(rc.ts).slice(11) + ' · ' + durTxt(rc.ts, m.ts) + '</div>' : '') + '</td><td class="c-al">' + estHTML(o.estado) + '</td></tr>'; }).join('')
     : '<tr><td colspan="6"><div class="empty">Ningún carro ' + (tipo === 'LLEGADA' ? 'llegó' : 'salió') + ' el ' + fmt(d) + '.</div></td></tr>';
+  movViewFin(h);
+}
+// órdenes abiertas (por repuestos) cuyo carro todavía no llega: no están en Carros en taller ni en la Ronda
+function mvPorLlegar(PL) {
+  const G = new Map(); PL.forEach(o => { const k = norm(o.placa); if (!G.has(k)) G.set(k, []); G.get(k).push(o); });
+  const puede = can('erp') || ['CHOFER'].includes(S.role);
+  $('#mvSub').textContent = 'Órdenes abiertas cuyo carro todavía no llega al taller. Aparecen en Carros en taller y en la Ronda cuando el chofer registra la llegada (o tocas «Llegó»).';
+  $('#mvBody').innerHTML = G.size ? [...G.values()].sort((a, b) => String(a[0].placa).localeCompare(String(b[0].placa))).map(os => { const o = os[0], mo = [o.marca, o.modelo, o.color].filter(Boolean).join(' · ');
+    const rp = (S.rep && S.rep.get(norm(o.placa))) || [], pend = rp.filter(x => !REC.includes(x.estado)).length;
+    return '<tr class="row"><td class="bar" style="background:var(--rev)"></td><td class="c-pl"><b>' + esc(o.placa) + '</b>' + (os.length > 1 ? '<span class="tag">' + os.length + ' OT</span>' : '') + '<div class="sm">' + esc(mo || '—') + '</div></td>' +
+      '<td class="c-ot nw">' + os.map(otTxt).join('<br>') + '</td><td class="c-et"><span>' + esc(o.cia || '—') + '</span><div class="sm">' + esc([...new Set(os.map(x => x.etapa).filter(Boolean))].join(' / ')) + '</div></td>' +
+      '<td class="n c-di">' + (rp.length ? (pend ? '<b>' + pend + '</b> pendiente' + (pend > 1 ? 's' : '') : 'todos recibidos') : '—') + '</td>' +
+      '<td class="c-al">' + (puede ? '<button type="button" class="btn s p" data-llego="' + esc(o._id) + '" data-placa="' + esc(o.placa) + '">Llegó</button>' : '') + '</td></tr>'; }).join('')
+    : '<tr><td colspan="6"><div class="empty">No hay órdenes esperando que llegue el carro.</div></td></tr>';
+}
+async function marcarLlego(id, placa) {
+  if (!confirm('¿Confirmas que ' + placa + ' ya llegó al taller? Pasa a Carros en taller y a la Ronda con fecha de ingreso de hoy.')) return;
+  try { await q(sb.rpc('registrar_movimiento', {p_placa:placa, p_tipo:'LLEGADA', p_chofer:S.myName || S.role, p_obs:'Llegada confirmada en la app', p_orden:id}));
+    const r = await q(sb.from('ordenes').select('*').eq('placa', placa)); r.forEach(x => S.ord.set(x.id, fromRow(x)));
+    try { await loadMovs(); } catch (e) {}
+    saved(placa + ' llegó al taller.'); renderAll(); }
+  catch (e) { toast('No se pudo registrar: ' + (e.message || e)); }
+}
+function movViewFin(h) {
   const rows = conteoVivo(), days = rows.slice(-30), mx = Math.max(1, ...days.map(x => Math.max(x.llegaron, x.salieron)));
   $('#mChart').innerHTML = days.length ? '<div class="cols">' + days.map(x => '<div class="c" title="' + fmt(x.dia) + ': llegaron ' + x.llegaron + ', salieron ' + x.salieron + ', en taller ' + x.en_taller + '"><i style="height:' + (x.llegaron / mx * 100) + '%;background:var(--cel)"></i><i style="height:' + (x.salieron / mx * 100) + '%;background:var(--ink)"></i></div>').join('') + '</div><div class="colx">' + days.map((x, i) => '<span>' + (i % 5 === 0 || i === days.length - 1 ? fmt(x.dia).slice(0, 5) : '') + '</span>').join('') + '</div>' : '<div class="motivo">Sin datos todavía.</div>';
   const DSEM = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'], chips = a => (a || []).map(p => '<span class="hpl">' + esc(p) + '</span>').join('');
@@ -391,7 +423,7 @@ function movView() {
 const SEMC = {'ATRASADO':'var(--rojo)','HOY SE RECIBE':'var(--nara)','EN FECHA':'var(--verde)','RECIBIDO':'var(--entr)'};
 function repuestos() {
   const hoy = hoyS(), qq = $('#rpQ').value.trim().toUpperCase(), qn = norm(qq), fe = $('#rpEst').value, cf = S.rpF || '';
-  const actBy = new Map(); activos().forEach(o => { const k = norm(o.placa); if (!actBy.has(k)) actBy.set(k, []); actBy.get(k).push(o); });
+  const actBy = new Map(); abiertas().forEach(o => { const k = norm(o.placa); if (!actBy.has(k)) actBy.set(k, []); actBy.get(k).push(o); });
   let A = []; for (const [k, items] of S.rep) { const os = actBy.get(k); if (os) items.forEach(it => A.push({k, it, os, s:semRep(it, hoy), tarde:!REC.includes(it.estado) && os.some(o => o.fGilde && it.fEsperada && it.fEsperada >= o.fGilde)})); }
   const isRec = x => REC.includes(x.it.estado), pend = A.filter(x => !isRec(x));
   const CH = [['atr','Atrasados', x => x.s === 'ATRASADO', 'var(--rojo)'], ['hoy','Se reciben hoy', x => x.s === 'HOY SE RECIBE', 'var(--nara)'], ['tarde','Llegan tarde para la entrega', x => x.tarde, 'var(--para)'], ['sinf','Sin fecha', x => !x.s, 'var(--rev)']];
@@ -430,10 +462,10 @@ function repuestos() {
   $('#rpNuevo').classList.toggle('hide', !can('rep'));
   const enForm = document.activeElement && document.activeElement.closest && document.activeElement.closest('#mdRepB form');
   if (S.rpModal === '?') {
-    if (!enForm) { const pls = [...new Set(activos().map(o => o.placa).filter(Boolean))].sort();
+    if (!enForm) { const pls = [...new Set(abiertas().map(o => o.placa).filter(Boolean))].sort();
       $('#mdRepT').innerHTML = 'Agregar repuesto <span class="rpsub">Primero escribe la placa del carro (debe estar en el taller).</span>';
       $('#mdRepB').innerHTML = '<form class="f" id="fRpPlaca"><label class="w">Placa<input name="placa" list="lRpPl" required placeholder="ABC-123" style="text-transform:uppercase" autocomplete="off"></label><datalist id="lRpPl">' + pls.map(p => '<option value="' + esc(p) + '">').join('') + '</datalist><div class="w"><button class="btn p" type="submit">Continuar</button></div></form>'; } }
-  else if (S.rpModal && !enForm) { const xs = A.filter(x => x.k === S.rpModal), osP = activos().filter(o => norm(o.placa) === S.rpModal);
+  else if (S.rpModal && !enForm) { const xs = A.filter(x => x.k === S.rpModal), osP = abiertas().filter(o => norm(o.placa) === S.rpModal);
     if (!xs.length && !osP.length) { $('#mdRep').classList.remove('on'); S.rpModal = null; }
     else { const o = (xs[0] ? xs[0].os : osP)[0], pe = xs.filter(x => !isRec(x)).sort((a, b) => (ord[a.s] ?? 3) - (ord[b.s] ?? 3) || String(a.it.fEsperada || '9').localeCompare(String(b.it.fEsperada || '9'))), rr = xs.filter(isRec);
       const osL = xs[0] ? xs[0].os : osP;
@@ -461,7 +493,7 @@ function rpFormHTML(it) {
 async function guardarRepNuevo(f) {
   const fd = new FormData(f), id = fd.get('rid'), descr = String(fd.get('descr') || '').trim().toUpperCase();
   if (!descr) return toast('Falta la descripción.');
-  const xs = S.rep.get(S.rpModal) || [], os = activos().filter(o => norm(o.placa) === S.rpModal), o = os[0];
+  const xs = S.rep.get(S.rpModal) || [], os = abiertas().filter(o => norm(o.placa) === S.rpModal), o = os[0];
   const row = {descr, codigo:String(fd.get('codigo') || '').trim().toUpperCase() || null, cant:fd.get('cant') === '' ? null : +fd.get('cant'), estado:fd.get('estado') || 'PENDIENTE',
     f_esperada:fd.get('f_esperada') || null, obs:String(fd.get('obs') || '').trim() || null, updated_at:new Date().toISOString()};
   if (row.estado === 'ALMACEN') { row.f_llegada = hoyS(); row.recibido_por = S.myName; }
@@ -736,7 +768,11 @@ function reportePDF() {
    ========================================================= */
 const PRE_EST = {EMITIDO:'var(--mute)', ENVIADO:'var(--cel)', APROBADO:'var(--verde)', RECHAZADO:'var(--rojo)', ANULADO:'#555'};
 const PRE_FIL = [['todos','Todos'], ['EMITIDO','Emitidos'], ['ENVIADO','Enviados'], ['APROBADO','Aprobados'], ['RECHAZADO','Rechazados'], ['amp','Ampliaciones']];
-const preTot = (lin, dg) => { let sub = 0, dsc = 0; lin.forEach(l => { const c = otLinea(l); sub += c.sub; dsc += c.dsc; }); const vv = sub * (1 - otNum(dg) / 100), igv = vv * IGV; return {sub, dsc, dg:sub - vv, vv, igv, tot:vv + igv}; };
+// como el ERP: el IGV se calcula y redondea por línea y luego se suma (si no, el total puede salir 1 céntimo distinto)
+const r2c = n => Math.round((n + Number.EPSILON) * 100) / 100;
+const preTot = (lin, dg) => { const f = 1 - otNum(dg) / 100; let sub = 0, dsc = 0, vv = 0, igv = 0;
+  lin.forEach(l => { const c = otLinea(l), v = r2c(c.sub * f); sub += c.sub; dsc += c.dsc; vv += v; igv += r2c(v * IGV); });
+  vv = r2c(vv); igv = r2c(igv); return {sub, dsc, dg:sub - vv, vv, igv, tot:r2c(vv + igv)}; };
 async function preCorrelativo() { const r = await soft(q(sb.from('pre_correlativo').select('*'))); const c = r.find(x => x.serie === 'CHORRILLOS') || r[0]; S.preSig = c ? String(c.siguiente) : ''; preCfgPanel(); }
 function preCfgPanel() {
   const el = $('#preCfgBox'); if (!el) return;
@@ -1696,7 +1732,7 @@ async function marcarRecibido(id) {
     const prev = it.estado, hoy = hoyS();
     await q(sb.from('repuestos').update({estado:'ALMACEN', f_llegada:hoy, recibido_por:S.myName}).eq('id', id));
     S.repRows.set(String(id), Object.assign({}, it, {estado:'ALMACEN', fLlegada:hoy, recibidoPor:S.myName})); groupReps();
-    const o = activos().find(x => norm(x.placa) === (it.placaN || norm(it.placa)));
+    const o = abiertas().find(x => norm(x.placa) === (it.placaN || norm(it.placa)));
     if (o) { await addHist(o, 'repuesto', prev, 'ALMACEN', it.descr); await updOrden(o._id, {ultimaAct:new Date().toISOString(), ultimoUid:S.me}); }
     saved('Repuesto marcado como recibido.');
   });
@@ -1763,9 +1799,12 @@ function movOpciones(abiertas) {
   if (ing) return '<div class="note ok" style="margin:0">Ya tiene un <b>ingreso sin OT</b> abierto' + (ing.llegada_ts ? ' (llegó ' + fmtTs(ing.llegada_ts) + ')' : '') + '. Se registra en ese mismo ingreso.</div>';
   const otras = abiertas.filter(x => x.ot);
   if (!otras.length) return '<div class="note ok" style="margin:0">Se registra como <b>ingreso nuevo, sin OT</b>. El asesor abre la orden de trabajo.</div>';
+  // una OT abierta antes (por repuestos) que todavía no llega: es la que el chofer está trayendo
+  const esp = S.movTipo !== 'SALIDA' ? otras.find(x => !x.llegada_ts && !x.f_ingreso) : null;
+  if (esp && otras.length === 1) return '<div class="note ok" style="margin:0">Su orden ya está abierta: <b>OT ' + esc(esp.ot) + '</b> (esperando que llegue). Se registra en esa orden.<input type="hidden" name="mvOrden" value="' + esc(esp.orden_id) + '"></div>';
   return '<div class="note warn" style="margin:0"><b>Esta placa tiene ' + (otras.length > 1 ? otras.length + ' órdenes abiertas' : 'una orden abierta') + '.</b> ¿El carro viene por un trabajo nuevo o sigue en esa orden?' +
-    '<label class="mvop"><input type="radio" name="mvOrden" value="" checked><span><b>Ingreso nuevo</b> · sin OT, el asesor abre la orden</span></label>' +
-    otras.slice(0, 3).map(x => '<label class="mvop"><input type="radio" name="mvOrden" value="' + esc(x.orden_id) + '"><span>Sigue en la <b>OT ' + esc(x.ot) + '</b> · ' + esc(x.etapa || x.estado || '') + (x.f_ingreso ? ' · ingresó ' + fmt(x.f_ingreso) : '') + '</span></label>').join('') + '</div>';
+    '<label class="mvop"><input type="radio" name="mvOrden" value=""' + (esp ? '' : ' checked') + '><span><b>Ingreso nuevo</b> · sin OT, el asesor abre la orden</span></label>' +
+    otras.slice(0, 3).map(x => '<label class="mvop"><input type="radio" name="mvOrden" value="' + esc(x.orden_id) + '"' + (esp && x === esp ? ' checked' : '') + '><span>Sigue en la <b>OT ' + esc(x.ot) + '</b> · ' + esc(x.etapa || x.estado || '') + (x.f_ingreso || x.llegada_ts ? ' · ingresó ' + fmt(x.f_ingreso || dOf(x.llegada_ts)) : ' · <b>esperando que llegue</b>') + '</span></label>').join('') + '</div>';
 }
 const abrirOtBtn = (id, placa, txt) => can('erp') ? '<button type="button" class="btn ' + (txt ? '' : 's ') + 'p" data-abrirot="' + esc(id) + '" data-placa="' + esc(placa || '') + '">' + (txt || 'Abrir orden de trabajo') + '</button>' : '';
 async function abrirOtDe(id, placa) {
@@ -1917,6 +1956,7 @@ async function otAbrir(id) {
     anio_fab:cab?.anio_mod ?? cab?.anio_fab ?? '', anio_mod:cab?.anio_mod ?? cab?.anio_fab ?? '', km:cab ? (cab.km ?? '') : 5000, horometro:cab?.horometro ?? '',
     cliente_doc:cab?.cliente_doc || OT_CLIENTE.doc, cliente_nombre:cab?.cliente_nombre || OT_CLIENTE.nombre, telefono:cab?.telefono || OT_CLIENTE.tel,  // en toda orden, si está vacío celular:cab?.celular || '', email:cab?.email || '', contacto:cab?.contacto || '',
     recepcionista:cab?.recepcionista || o.asesorLenoir || (catL('ASESOR LENOIR').find(n => norm(n).startsWith(norm(String(S.persona || S.myName).split(/\s/)[0]))) || ''),
+    f_ingreso:o.fIngreso || (o.llegadaTs ? dOf(o.llegadaTs) : ''),  // vacío = el carro todavía no llega (no sale en Carros en taller ni en la Ronda)
     asesor_gm:o.asesorAgp || '', sede:o.sede || '', f_est_entrega:cab?.f_est_entrega ? dtLocal(cab.f_est_entrega) : (o.fGilde ? o.fGilde + 'T12:00' : ''),
     t_cambio:cab?.t_cambio ?? '', f_salida:cab?.f_salida || '', seguro:cab?.seguro || o.cia || '', siniestro:cab?.siniestro || '', poliza:cab?.poliza || '',
     mon_franq:cab?.mon_franq || '', franquicia:cab?.franquicia ?? '', descuento:cab?.descuento ?? 0, observaciones:cab?.observaciones || o.obs || '', f_cierre:cab?.f_cierre || '', estado:cab?.estado || 'ABIERTA'},
@@ -1993,7 +2033,7 @@ function otEditor() {
         F('Año fabricación', 'anio_fab', 'number') + F('Año modelo', 'anio_mod', 'number') + F('Kilometraje', 'km', 'number') + F('Horómetro', 'horometro', 'number', ' step="0.01"') + '</div></div>' +
       '<div class="card"><h3>Cliente</h3><div class="f2">' + F('RUC / DNI', 'cliente_doc', 'text', ' inputmode="numeric"') + F('Razón social / nombre', 'cliente_nombre', 'text', '', 1) + F('Teléfono', 'telefono', 'tel') + F('Celular', 'celular', 'tel') +
         F('Email', 'email', 'email') + F('Contacto', 'contacto', 'text') + '</div></div>' +
-      '<div class="card"><h3>Recepción y entrega</h3><div class="f2">' + F('Recepcionista', 'recepcionista', 'select', opts(catL('ASESOR LENOIR'), g.recepcionista, '—')) + F('Asesor Gildemeister', 'asesor_gm', 'text', ' list="lOtAse"') +
+      '<div class="card"><h3>Recepción y entrega</h3>' + otIngHTML(g) + '<div class="f2">' + F('Recepcionista', 'recepcionista', 'select', opts(catL('ASESOR LENOIR'), g.recepcionista, '—')) + F('Asesor Gildemeister', 'asesor_gm', 'text', ' list="lOtAse"') +
         F('Sede', 'sede', 'select', opts(catL('SEDE'), g.sede, '—')) + F('F. y hora est. de entrega (F. GILDE)', 'f_est_entrega', 'datetime-local') + otSugHTML() + F('F. salida', 'f_salida', 'date') + F('Tipo de cambio', 't_cambio', 'number', ' step="0.0001"') + '</div></div>' +
       '<div class="card"><h3>Seguro</h3><div class="f2">' + F('Seguro', 'seguro', 'select', opts(catL('CIA SEGURO'), g.seguro, '—')) + F('N° siniestro', 'siniestro', 'text') + F('N° póliza', 'poliza', 'text') +
         F('Moneda franquicia', 'mon_franq', 'select', opts(['SOLES','DOLARES'], g.mon_franq, '—')) + F('Franquicia', 'franquicia', 'number', ' step="0.01"') + '</div></div>' +
@@ -2037,8 +2077,7 @@ function otEditor() {
   $('#otBox').innerHTML = h;
 }
 function otTotMO() {
-  let sub = 0, dsc = 0; S.ot.lin.forEach(l => { const c = otLinea(l); sub += c.sub; dsc += c.dsc; });
-  const dg = otNum(S.ot.gen.descuento), subD = sub * (1 - dg / 100), igvD = subD * IGV;
+  const dg = otNum(S.ot.gen.descuento), t = preTot(S.ot.lin, dg), sub = t.sub, dsc = t.dsc, subD = t.vv, igvD = t.igv;
   return '<div><span>Descuento de líneas</span><b>' + s2(dsc) + '</b></div><div><span>Subtotal</span><b>' + s2(sub) + '</b></div>' + (dg ? '<div><span>Descuento de la orden ' + dg + '%</span><b>− ' + s2(sub - subD) + '</b></div>' : '') +
     '<div><span>IGV 18%</span><b>' + s2(igvD) + '</b></div><div class="tt"><span>Total</span><b>S/ ' + s2(subD + igvD) + '</b></div>';
 }
@@ -2051,6 +2090,13 @@ function otHead() { // actualiza la cabecera sin redibujar el formulario
   const n = $('.otnum'); if (n) { const b = n.querySelectorAll('b'); b[0].textContent = g.serie || '—'; b[1].textContent = g.ot || 'por asignar'; b[2].textContent = fmt(g.fecha) || '—'; b[3].textContent = g.tipo || '—'; }
 }
 const uniqOrd = k => { const s = new Set(); S.ord.forEach(o => { if (o[k]) s.add(String(o[k]).trim()); }); return [...s]; };
+// fecha en que el carro llegó al taller: abrir la orden NO es que el carro llegó (se abre antes por los repuestos)
+function otIngHTML(g) {
+  const v = g.f_ingreso || '';
+  return '<div class="oting' + (v ? ' ok' : '') + '"><label><span>Fecha de ingreso del vehículo</span><input type="date" name="f_ingreso" value="' + esc(v) + '" max="' + hoyS() + '"></label>' +
+    (v ? '' : '<button type="button" class="btn p" data-otllego>Llegó hoy</button>') +
+    '<p>' + (v ? 'El carro está en el taller: sale en Carros en taller y en la Ronda.' : '<b>Todavía no llega.</b> No sale en Carros en taller ni en la Ronda hasta que pongas la fecha (o el chofer registre la llegada).') + '</p></div>';
+}
 function otLeerGen() { const f = $('#otGen'); if (!f) return; new FormData(f).forEach((v, k) => { S.ot.gen[k] = typeof v === 'string' ? v.trim() : v; }); if (S.ot.gen.placa) S.ot.gen.placa = S.ot.gen.placa.toUpperCase(); }
 async function otGuardar() {
   otLeerGen(); const g = S.ot.gen;
@@ -2183,6 +2229,7 @@ $('#v-ot').addEventListener('click', ev => {
   const ab = t.closest('[data-otabrir]'); if (ab) { otAbrir(ab.dataset.otabrir); return; }
   if (!S.ot) return;
   if (t.closest('#otPrint')) { otPDF(); return; }
+  if (t.closest('[data-otllego]')) { otLeerGen(); S.ot.gen.f_ingreso = hoyS(); S.ot.dirty = true; otEditor(); return toast('Fecha de ingreso: hoy. Toca «Guardar» para registrarla.'); }
   const sg = t.closest('[data-otsug]'); if (sg) { otLeerGen(); S.ot.gen.f_est_entrega = sg.dataset.otsug + 'T17:00'; S.ot.dirty = true; otEditor(); toast('Fecha de entrega puesta: ' + fmt(sg.dataset.otsug) + '. Toca «Guardar».'); return; }
   if (t.closest('#otVolver')) { if (S.ot.dirty && !confirm('Hay cambios sin guardar. ¿Salir igual?')) return; S.ot = null; otView(); return; }
   if (t.closest('#otGuardar')) return otGuardar();
@@ -2268,7 +2315,7 @@ function avisoOrden(a, b) {
 }
 function avisoRep(a, b) {
   if (!recibe('rep') || !a || !b || REC.includes(a.estado) || !['ALMACEN','EN ALMACEN','EN ALMACÉN'].includes(b.estado) || (b.recibidoPor && b.recibidoPor === S.myName)) return;
-  const o = activos().find(x => norm(x.placa) === (b.placaN || norm(b.placa))); if (!o) return;
+  const o = abiertas().find(x => norm(x.placa) === (b.placaN || norm(b.placa))); if (!o) return;
   aviso('rep', 'Llegó un repuesto · ' + o.placa, (b.descr || 'Repuesto') + (b.cant ? ' (' + b.cant + ')' : ''), o._id);
 }
 function avisoMov(m) {
@@ -2494,7 +2541,7 @@ const tvFecha = os => { const ft = os.map(o => o.fTerm).filter(Boolean).sort().p
 const TV_SEC = [['atr', 'ATRASADOS', 'var(--rojo)'], ['hoy', 'TERMINAN HOY', 'var(--nara)'], ['man', 'TERMINAN MAÑANA', 'var(--amar)'], ['pro', 'EN PROCESO', 'var(--cel)'], ['sin', 'SIN FECHA', 'var(--mute)']];
 async function loadTV(silencio) {
   $('#conn').classList.add('hide');
-  try { const L = await q(sb.rpc('pantalla_tablero')); S.ord = new Map(L.map(r => [r.id, fromRow(r)])); await estCargar(); S.tvAt = new Date();
+  try { const L = await q(sb.rpc('pantalla_tablero')); S.ord = new Map(L.filter(r => r.f_ingreso || r.llegada_ts).map(r => [r.id, fromRow(r)])); await estCargar(); S.tvAt = new Date();
     if ((S.tvArea || 'gen') === 'pin') await prodLoad(true); }
   catch (e) { if (!silencio) toast('No se pudo cargar el tablero: ' + ((e && e.message) || e)); }
   S.loaded = true; renderAll();
@@ -2731,6 +2778,7 @@ document.addEventListener('click', ev => {
   const at = t.closest('[data-att]'); if (at) { const k = at.dataset.att; S.atTab = k !== 'todos' && S.atTab === k && at.closest('#atHero') ? 'todos' : k; $('#mdAt').classList.remove('on'); return atencion(); }
   if (t.closest('#bAtMas')) { $('#mdAt').classList.add('on'); return; }
   const mt = t.closest('[data-mvt]'); if (mt) { S.mvTab = mt.dataset.mvt; return movView(); }
+  const lg = t.closest('[data-llego]'); if (lg) return marcarLlego(lg.dataset.llego, lg.dataset.placa);
   if (t.id === 'bMgraf') { $('#mdGraf').classList.add('on'); return; }
   if (t.id === 'bMhist') { $('#mdHist').classList.add('on'); return; }
   if (t.id === 'mPrev' || t.id === 'mNext') { const dd = pd($('#mDia').value || hoyS()); dd.setDate(dd.getDate() + (t.id === 'mPrev' ? -1 : 1)); $('#mDia').value = ymd(dd); return movView(); }
