@@ -79,7 +79,12 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 - `prod_registrar(orden, etapa, persona, panos, obs, fecha, avanzar)`: guarda el avance y, si el carro está en esa etapa, lo pasa a la siguiente (ESPERA PINTURA / ESPERA PULIDO / CONTROL DE CALIDAD) con historial. Un carro con varias OT es una sola tarjeta: la primera OT lleva los paños y las demás se registran con 0 solo para avanzar (no se muestran ni suman).
 - `prod_borrar(id)` (no regresa la etapa), `prod_guardar_personal(id, nombre, etapa, activo)`, `prod_guardar_meta(etapa, meta, minimo)` (es_admin o SUPERVISOR). Botón «⚙ Personal y metas».
 
+## Administración (pago a contratistas y facturación)
+- Vista `liq` (menú «Administración», roles con `liq`: DEVELOPER, JEFE, ADMINISTRADOR). Pestañas `S.admTab`: «Pago a contratistas» (`liqView`/`liqCalc`) y «Facturación» (`facView`). Corte: mes + 1ra (1–15) / 2da (16–fin) / mes / otras fechas (`liqPer`).
+- Pago: trabajos ENTREGADOS con salida en el corte (`salD`: salida del chofer o F. salida), producción × tarifa con IGV (tabla `tarifas` por grupo de sede `sede_grupo`: HYUNDAI 15/80.51, LA MOLINA 16.95/84.75; el total con IGV se redondea a entero si queda a ±0.015, p. ej. 100). Detracción = 12% si el monto pasa de S/ 700, redondeada (config `descLiq` y `detUmbral`). Ajustes: ADELANTO, DESCUENTO, SCTR restan; BONO/OTRO suman. `liquidaciones.detraccion` y `detalle` (base, igv, aj, lineas). Boleta PDF por contratista (`liqBoleta`, con nombre completo y `catalogos.ruc`). Exportar = hoja General (como el Excel de administración) + Detalle.
+- Facturación: tabla `facturacion` (orden_id, n_factura, f_factura, monto, obs; solo es_admin). OT entregadas en el corte con PC, OT, aseguradora, valor sin IGV (Mano de obra de la app o `trabajos_montos.valor`), estado de cierre y factura. «Registrar factura» marca varias OT a la vez; «Quitar» la borra. «Pendientes de cortes anteriores» cuenta desde `cfg.facDesde` (2026-12-01). RECLAMO/INTERNO/INCIDENTE no se facturan.
+
 ## Pendiente
-- Etapa 7 (Administración) y Etapa 8 (avisos con la app cerrada).
+- Etapa 8 (avisos con la app cerrada).
 - Decidir espacio de fotos (1 GB gratis en Supabase).
 - Borrar Netlify y quitar su URL de Supabase Auth cuando todos usen el link de GitHub.

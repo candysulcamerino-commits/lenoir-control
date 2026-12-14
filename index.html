@@ -442,6 +442,22 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
 .otr:hover{box-shadow:0 3px 12px rgba(5,6,7,.1)}.otr:focus-visible{outline:3px solid var(--cel);outline-offset:2px}
 .otr .pl{font:800 20px "Barlow Condensed";text-align:left}.otr .n{font-weight:700}.otr .m{text-transform:uppercase}.otr .rc,.otr .f{color:var(--mute);font-size:14px}.otr .pill{justify-self:center}
 @media(max-width:760px){.otr{grid-template-columns:1fr auto;gap:2px 10px;text-align:left}.otr .n{text-align:right}.otr .m,.otr .rc{grid-column:1}.otr .f{grid-column:2;grid-row:2;text-align:right}.otr .pill{grid-column:2;grid-row:3;justify-self:end}}
+
+/* administración: pago a contratistas y facturación */
+.admtabs{display:flex;gap:8px;margin:0 0 12px}
+.adrow{display:grid;grid-template-columns:1.15fr .8fr 1.3fr .8fr 1fr .95fr 2fr;gap:12px;align-items:center;padding:12px 16px;border:1px solid var(--line);border-left:5px solid var(--line);border-radius:12px;background:var(--card);text-align:center}
+.adrow.ok{border-left-color:var(--verde)}.adrow.bo{border-left-color:var(--rev)}
+.adpl{text-align:left}.adpl b{display:block;font:800 20px "Barlow Condensed"}.adpl span,.adc span,.ade .sm{display:block;color:var(--mute);font-size:12.5px}
+.adc b{display:block;font-size:15px;font-weight:700}.adt b{font:800 21px "Barlow Condensed";color:var(--verde)}
+.ade{display:flex;flex-direction:column;align-items:flex-end;gap:6px}.ade .fx{flex-wrap:nowrap}
+.fchead{margin:0 0 6px;font-weight:600;font-size:14px}.fchead input,.facant input{width:auto;margin-right:6px}
+.facant{display:flex;align-items:center;font-size:13px;font-weight:600;align-self:center}
+.fcrow{display:grid;grid-template-columns:30px 1.05fr .95fr 1fr .7fr .8fr .95fr .85fr 1.1fr;gap:10px;align-items:center;padding:10px 14px;border:1px solid var(--line);border-left:5px solid var(--nara);border-radius:12px;background:var(--card)}
+.fctot b{color:var(--azul,#1d4ed8)}.factot{display:grid;grid-template-columns:auto auto;justify-content:space-between;gap:4px 16px;margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line)}.factot b{text-align:right}.factot .ftb{font-size:17px}
+.fcrow.ok{border-left-color:var(--verde)}.fcrow.nf{border-left-color:var(--line);opacity:.75}
+.fcck input{width:18px;height:18px}.fcrow .pill,.adrow .pill{color:#fff!important;display:inline-block;width:auto}.fcf{display:flex;flex-direction:column;align-items:flex-end;gap:3px}.fcf b{font-size:14px}.fcf span{color:var(--mute);font-size:12.5px}
+@media(max-width:900px){.adrow{grid-template-columns:1fr 1fr}.adpl{grid-column:1/-1}.ade{grid-column:1/-1;flex-direction:row;justify-content:space-between;align-items:center}
+  .fcrow{grid-template-columns:28px 1fr 1fr;gap:8px 10px}.fcck{grid-row:span 4;align-self:start}.fcrow .cqw,.fcrow .cqs{grid-column:span 1}.fcf{grid-column:span 1;align-items:flex-start}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -522,7 +538,7 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
     <a href="#asig" data-v="asig"><svg><use href="#i-asig"/></svg><span class="l">Asignación</span></a>
     <a href="#tper" data-v="tper"><svg><use href="#i-tper"/></svg><span class="l">Trabajos por persona</span></a>
     <div class="ngr" data-g="admin">Administración</div>
-    <a href="#liq" data-v="liq"><svg><use href="#i-liq"/></svg><span class="l">Liquidaciones</span></a>
+    <a href="#liq" data-v="liq"><svg><use href="#i-liq"/></svg><span class="l">Administración</span></a>
     <a href="#dashboard" data-v="dashboard"><svg><use href="#i-dashboard"/></svg><span class="l">Dashboard</span></a>
     <a href="#historial" data-v="historial"><svg><use href="#i-historial"/></svg><span class="l">Historial</span></a>
     <div class="ngr" data-g="sis">Sistema</div>
@@ -762,26 +778,36 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
 
   <!-- ===== LIQUIDACIONES ===== -->
   <section id="v-liq" class="hide">
-    <div class="top"><div><h1>Liquidaciones</h1><div class="sub" id="lqSub">Lo que se paga a planchadores y pintores por quincena. Solo administración.</div></div>
-      <div class="fx"><label class="daynav" style="font-weight:600">Mes <input type="month" id="lqMes"></label><select id="lqQ" aria-label="Periodo"><option value="1">1ra quincena</option><option value="2">2da quincena</option><option value="mes">Mes completo</option></select>
-      <button class="btn" id="bLqAj" type="button">Ajustes <span class="cnt blue hide" id="ajCnt">0</span></button><button class="btn" id="bLqTar" type="button">Tarifas y descuento</button><button class="btn" id="bLqHist" type="button">Cerradas</button><button class="btn" id="bLqXls" type="button">Exportar</button></div></div>
-    <div class="hero" id="lqHero"></div>
-    <div id="lqWarn"></div>
-    <div class="scroll tbwrap"><table class="tbl" id="lqTable"><thead><tr><th class="bar"></th><th>CONTRATISTA</th><th>CANTIDAD</th><th>BRUTO</th><th>DESCUENTO</th><th>AJUSTES</th><th>NETO</th><th>ESTADO</th><th></th></tr></thead><tbody id="lqBody"></tbody></table></div>
-    <p class="motivo">Se paga por cada trabajo ENTREGADO con F. SALIDA en el periodo (sin reprocesos ni "sin pago"). Tarifa según el grupo de la sede del carro + IGV. Neto = bruto − descuento + ajustes. Una liquidación CERRADA ya no cambia.</p>
+    <div class="top"><div><h1>Administración</h1><div class="sub" id="lqSub">Pago a contratistas y facturación a Gildemeister. Solo administración.</div></div>
+      <div class="fx"><span class="daynav" id="lqMesL" style="font-weight:600">Mes <input type="month" id="lqMes"></span><select id="lqQ" aria-label="Corte"><option value="1">1ra quincena (1–15)</option><option value="2">2da quincena (16–fin)</option><option value="mes">Mes completo</option><option value="otro">Otras fechas</option></select>
+      <span class="fx hide" id="lqRango" style="gap:6px"><label class="daynav" style="font-weight:600">Del <input type="date" id="lqD"></label><label class="daynav" style="font-weight:600">al <input type="date" id="lqH"></label></span>
+      <button class="btn" id="bLqAj" type="button">Ajustes <span class="cnt blue hide" id="ajCnt">0</span></button><button class="btn" id="bLqTar" type="button">Tarifas y detracción</button><button class="btn" id="bLqHist" type="button">Cerrados</button><button class="btn" id="bLqXls" type="button">Exportar</button></div></div>
+    <div class="admtabs"><button type="button" class="chipal on" data-admtab="pago">Pago a contratistas</button><button type="button" class="chipal" data-admtab="fac">Facturación</button></div>
+    <div id="admPago">
+      <div class="cqhero" id="lqHero"></div>
+      <div id="lqWarn"></div>
+      <div class="cqlist" id="lqList"></div>
+      <p class="motivo">Se paga cada trabajo ENTREGADO con salida en el corte (sin reprocesos ni «sin pago»), con la tarifa del grupo de la sede del carro. Monto a facturar = producción × tarifa con IGV. Detracción = 12% del monto si pasa de S/ 700 (redondeada). A transferir = monto − detracción − SCTR − descuento − adelanto + bono. Un pago CERRADO ya no cambia.</p>
+    </div>
+    <div id="admFac" class="hide"><div id="facBox"></div></div>
+    <div class="modal" id="mdFac" role="dialog" aria-modal="true" aria-labelledby="mdFacT"><div class="box">
+      <div class="mhead"><h2 id="mdFacT">Registrar factura</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
+      <div class="note" id="facInfo"></div>
+      <form class="f" id="fFac"><label>N° de factura<input name="n" required placeholder="Ej. F001-00123" autocomplete="off"></label><label>Fecha de factura<input name="f" type="date" required></label><label class="w">Observación (opcional)<input name="obs"></label><div class="w"><button class="btn p">Guardar factura</button></div></form>
+      <p class="motivo">Se guarda en todas las OT marcadas. Después se puede quitar desde la lista si hubo un error.</p></div></div>
     <div class="modal" id="mdLqAj" role="dialog" aria-modal="true" aria-labelledby="mdLqAjT"><div class="box wide">
-      <div class="mhead"><h2 id="mdLqAjT">Ajustes (adelantos, descuentos, bonos)</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
-      <form class="f" id="fAj"><label>Contratista<input name="contratista" list="lPersL" required></label><label>Tipo<select name="tipo"><option>ADELANTO</option><option>DESCUENTO</option><option>BONO</option><option>OTRO</option></select></label><label>Monto (S/)<input name="monto" type="number" step="0.01" min="0" required></label><label>Fecha<input name="fecha" type="date"></label><label class="w">Motivo<input name="motivo" required placeholder="Ej. adelanto del 10/11"></label><div class="w"><button class="btn p">Agregar ajuste</button></div></form>
-      <div id="ajList"></div><p class="motivo">ADELANTO y DESCUENTO restan; BONO y OTRO suman. Entran en la próxima liquidación que se cierre de esa persona.</p></div></div>
+      <div class="mhead"><h2 id="mdLqAjT">Ajustes (SCTR, descuentos, adelantos, bonos)</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
+      <form class="f" id="fAj"><label>Contratista<input name="contratista" list="lPersL" required></label><label>Tipo<select name="tipo"><option>ADELANTO</option><option>DESCUENTO</option><option>SCTR</option><option>BONO</option><option>OTRO</option></select></label><label>Monto (S/)<input name="monto" type="number" step="0.01" min="0" required></label><label>Fecha<input name="fecha" type="date"></label><label class="w">Motivo<input name="motivo" required placeholder="Ej. descuento de pintura · adelanto del 10/12 · SCTR diciembre"></label><div class="w"><button class="btn p">Agregar ajuste</button></div></form>
+      <div id="ajList"></div><p class="motivo">ADELANTO, DESCUENTO y SCTR restan; BONO y OTRO suman. Entran en el próximo pago que se cierre de esa persona.</p></div></div>
     <div class="modal" id="mdLqTar" role="dialog" aria-modal="true" aria-labelledby="mdLqTarT"><div class="box wide">
-      <div class="mhead"><h2 id="mdLqTarT">Tarifas y descuento</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
-      <div class="fx" style="margin:8px 0 14px"><label class="daynav" style="font-weight:600">Descuento % <input type="number" id="lDesc" min="0" max="100" step="0.5" style="width:90px"></label><button class="btn s" id="bDesc" type="button">Guardar descuento</button></div>
+      <div class="mhead"><h2 id="mdLqTarT">Tarifas y detracción</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
+      <div class="fx" style="margin:8px 0 14px;gap:10px"><label class="daynav" style="font-weight:600">Detracción % <input type="number" id="lDesc" min="0" max="100" step="0.5" style="width:90px"></label><label class="daynav" style="font-weight:600">si el monto pasa de S/ <input type="number" id="lUmbral" min="0" step="1" style="width:100px"></label><button class="btn s" id="bDesc" type="button">Guardar</button></div>
       <h3>Tarifas de pago</h3><div id="tfList"></div>
       <form class="f" id="fTar" style="margin-top:8px"><label>Grupo<input name="grupo" list="lGrupos" required placeholder="HYUNDAI"></label><label>Tipo<select name="tipo"><option>PLANCHADO</option><option>PINTURA</option><option>MECANICA</option></select></label><label>Tarifa sin IGV<input name="base" type="number" step="0.01" required></label><label>IGV %<input name="igv" type="number" value="18" step="0.5"></label><label>Vigente desde<input name="desde" type="date" required></label><div class="w"><button class="btn p">Guardar tarifa</button></div></form>
       <p class="motivo">Para cambiar una tarifa, agrega una nueva con la fecha desde la que rige; la anterior queda para los periodos pasados.</p>
       <h3 style="margin-top:14px">Grupo de tarifa por sede</h3><div id="sgList"></div></div></div>
     <div class="modal" id="mdLqHist" role="dialog" aria-modal="true" aria-labelledby="mdLqHistT"><div class="box wide">
-      <div class="mhead"><h2 id="mdLqHistT">Liquidaciones cerradas</h2><button class="btn s" type="button" data-close>Cerrar</button></div><div id="lqHist"></div></div></div>
+      <div class="mhead"><h2 id="mdLqHistT">Pagos cerrados</h2><button class="btn s" type="button" data-close>Cerrar</button></div><div id="lqHist"></div></div></div>
     <datalist id="lPersL"></datalist><datalist id="lGrupos"><option value="HYUNDAI"><option value="LA MOLINA"></datalist>
   </section>
 

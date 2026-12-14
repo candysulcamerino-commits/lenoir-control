@@ -1194,42 +1194,72 @@ function asigView() {
 
 /* ---------- liquidaciones (solo administración) ---------- */
 const grupoDe = sede => { const g = S.sedeGrupo.find(x => x.sede === sede); return g ? g.grupo : 'HYUNDAI'; };
-function tarifaDe(grupo, tipo, fecha) { const L = S.tarifas.filter(t => t.grupo === grupo && t.tipo === tipo && t.vigente_desde <= fecha).sort((a, b) => b.vigente_desde.localeCompare(a.vigente_desde)); const t = L[0]; return t ? {base:+t.base, igv:+t.igv, total:r2(+t.base * (1 + +t.igv))} : null; }
-const signo = a => a.tipo === 'BONO' ? 1 : a.tipo === 'OTRO' ? 1 : -1;
+function tarifaDe(grupo, tipo, fecha) { const L = S.tarifas.filter(t => t.grupo === grupo && t.tipo === tipo && t.vigente_desde <= fecha).sort((a, b) => b.vigente_desde.localeCompare(a.vigente_desde)); const t = L[0]; if (!t) return null; let total = r2(+t.base * (1 + +t.igv)); if (Math.abs(total - Math.round(total)) < 0.015) total = Math.round(total); return {base:+t.base, igv:+t.igv, total}; }  // 84.75 + IGV = 100 (no 100.01), igual que el Excel
+// detracción SUNAT: 12% del monto con IGV si pasa de S/ 700, redondeada a soles enteros (configurable en «Tarifas y detracción»)
+const DET = () => ({pct:+(S.cfg.descLiq ?? 12), umbral:+(S.cfg.detUmbral ?? 700)});
+const detraccion = m => { const d = DET(); return m > d.umbral ? Math.round(m * d.pct / 100) : 0; };
+const AJ_RESTA = ['ADELANTO', 'DESCUENTO', 'SCTR'];
+const signo = a => AJ_RESTA.includes(a.tipo) ? -1 : 1;
+const ajPor = (L, tipos) => r2(L.filter(a => tipos.includes(a.tipo)).reduce((s, a) => s + Math.abs(+a.monto || 0), 0));
+// datos del contratista: nombre completo y RUC (Configuración → Listas)
+const contratista = n => { const c = (S.catRows || []).filter(x => ['PLANCHADOR', 'PINTOR'].includes(x.lista) && String(x.valor).toUpperCase() === String(n).toUpperCase()).sort((a, b) => (b.activo !== false) - (a.activo !== false))[0] || {}; return {nombre:c.nombreCompleto || c.nombre_completo || n, ruc:c.ruc || ''}; };
+// periodo elegido arriba (mes + quincena, o fechas a mano)
+function liqPer() {
+  const qn = $('#lqQ').value || '1';
+  if (qn === 'otro') { const a = $('#lqD').value || hoyS(), b = $('#lqH').value || a; return {p:{desde:a <= b ? a : b, hasta:a <= b ? b : a}, qn, txt:'del ' + fmt(a <= b ? a : b) + ' al ' + fmt(a <= b ? b : a)}; }
+  const m = mesDe('#lqMes'), p = periodo(m, qn); return {p, qn, txt:perTxt(p, qn)};
+}
 function liqCalc(p) {
-  const dv = $('#lDesc') ? $('#lDesc').value : '', pct = dv !== '' ? +dv : +(S.cfg.descLiq ?? 12), M = new Map(), faltan = new Set();
+  const {pct, umbral} = DET(), M = new Map(), faltan = new Set();
   ['PLANCHADO', 'PINTURA'].forEach(tipo => { const E = ESP[tipo];
-    trabBase().forEach(({t, o}) => { const n = (t[E.campo] || '').toUpperCase().trim(), c = +t[E.cant] || 0;
-      if (NOPERS.includes(n) || !c || t.sinPago || o.estado !== 'ENTREGADO' || !o.fSalida || o.fSalida < p.desde || o.fSalida > p.hasta) return;
+    trabBase().forEach(({t, o}) => { const n = (t[E.campo] || '').toUpperCase().trim(), c = +t[E.cant] || 0, sd = salD(o);
+      if (NOPERS.includes(n) || !c || t.sinPago || o.estado !== 'ENTREGADO' || !sd || sd < p.desde || sd > p.hasta) return;
       const g = grupoDe(o.sede), tf = tarifaDe(g, tipo, p.hasta); if (!tf) { faltan.add(g + ' ' + tipo); return; }
-      const k = n + '|' + tipo, r = M.get(k) || {contratista:n, tipo, cantidad:0, monto:0, lineas:[]};
-      r.cantidad += c; r.monto += c * tf.total; r.lineas.push({placa:o.placa, ot:o.ot, f_salida:o.fSalida, sede:o.sede, grupo:g, trabajo:t.tipo, cantidad:c, tarifa:tf.total, monto:r2(c * tf.total)}); M.set(k, r); }); });
+      const k = n + '|' + tipo, r = M.get(k) || {contratista:n, tipo, cantidad:0, monto:0, base:0, lineas:[]};
+      r.cantidad += c; r.monto += c * tf.total; r.base += c * tf.total / (1 + tf.igv);
+      r.lineas.push({placa:o.placa, ot:o.ot, pc:o.pc || '', f_salida:sd, sede:o.sede, grupo:g, trabajo:t.tipo, cantidad:c, tarifa:tf.total, monto:r2(c * tf.total)}); M.set(k, r); }); });
   const rows = [...M.values()].sort((a, b) => a.tipo.localeCompare(b.tipo) || a.contratista.localeCompare(b.contratista)), usado = new Set();
-  rows.forEach(r => { r.cantidad = r2(r.cantidad); r.monto = r2(r.monto); r.descuento_pct = pct; r.descuento = r2(r.monto * pct / 100);
+  rows.forEach(r => { r.cantidad = r2(r.cantidad); r.monto = r2(r.monto); r.base = r2(r.base); r.igv = r2(r.monto - r.base);
+    r.detraccion = detraccion(r.monto); r.descuento_pct = pct; r.descuento = r.detraccion;
     const aj = usado.has(r.contratista) ? [] : S.ajustes.filter(a => a.contratista === r.contratista && !a.liquidacion_id && a.fecha <= p.hasta); usado.add(r.contratista);
-    r.ajList = aj; r.ajustes = r2(aj.reduce((s, a) => s + signo(a) * Math.abs(+a.monto), 0)); r.neto = r2(r.monto - r.descuento + r.ajustes);
+    r.ajList = aj; r.aj = {SCTR:ajPor(aj, ['SCTR']), DESCUENTO:ajPor(aj, ['DESCUENTO']), ADELANTO:ajPor(aj, ['ADELANTO']), BONO:ajPor(aj, ['BONO', 'OTRO'])};
+    r.ajustes = r2(aj.reduce((s, a) => s + signo(a) * Math.abs(+a.monto), 0)); r.neto = r2(r.monto - r.detraccion + r.ajustes);
     r.guardada = S.liqs.find(l => l.desde === p.desde && l.hasta === p.hasta && l.contratista === r.contratista && l.tipo === r.tipo) || null; });
   // liquidaciones guardadas del periodo que ya no salen en el cálculo (siguen visibles)
-  S.liqs.filter(l => l.desde === p.desde && l.hasta === p.hasta && !rows.some(r => r.contratista === l.contratista && r.tipo === l.tipo)).forEach(l => rows.push({contratista:l.contratista, tipo:l.tipo, cantidad:+l.cantidad, monto:+l.monto, descuento_pct:+l.descuento_pct, descuento:r2(l.monto * l.descuento_pct / 100), ajustes:+l.ajustes, neto:+l.neto, lineas:(l.detalle || {}).lineas || [], ajList:[], guardada:l}));
-  return {rows, faltan:[...faltan], pct};
+  S.liqs.filter(l => l.desde === p.desde && l.hasta === p.hasta && !rows.some(r => r.contratista === l.contratista && r.tipo === l.tipo)).forEach(l => { const d = l.detalle || {}; rows.push({contratista:l.contratista, tipo:l.tipo, cantidad:+l.cantidad, monto:+l.monto, base:r2(+l.monto / 1.18), igv:r2(+l.monto - +l.monto / 1.18), detraccion:+(l.detraccion ?? 0), descuento_pct:+l.descuento_pct, ajustes:+l.ajustes, neto:+l.neto, aj:d.aj || {}, lineas:d.lineas || [], ajList:[], guardada:l}); });
+  return {rows, faltan:[...faltan], pct, umbral};
 }
+// valores a mostrar: si está CERRADA, lo que se guardó; si no, lo calculado
+const liqVal = r => { const g = r.guardada; if (!g || g.estado !== 'CERRADA') return r; const d = g.detalle || {}, m = +g.monto;
+  return {cantidad:+g.cantidad, monto:m, base:d.base ?? r2(m / 1.18), igv:d.igv ?? r2(m - m / 1.18), detraccion:+(g.detraccion ?? r2(m * g.descuento_pct / 100)), ajustes:+g.ajustes, aj:d.aj || {}, neto:+g.neto}; };
 function liqView() {
   if (!can('liq')) return;
+  const tab = S.admTab || 'pago';
+  document.querySelectorAll('[data-admtab]').forEach(b => b.classList.toggle('on', b.dataset.admtab === tab));
+  $('#admPago').classList.toggle('hide', tab !== 'pago'); $('#admFac').classList.toggle('hide', tab !== 'fac');
+  $('#lqRango').classList.toggle('hide', $('#lqQ').value !== 'otro'); $('#lqMesL').classList.toggle('hide', $('#lqQ').value === 'otro');
   if ($('#lDesc').value === '') $('#lDesc').value = S.cfg.descLiq ?? 12;
+  if ($('#lUmbral').value === '') $('#lUmbral').value = S.cfg.detUmbral ?? 700;
   $('#lPersL').innerHTML = personas().map(v => '<option value="' + esc(v) + '">').join('');
-  const m = mesDe('#lqMes'), qn = $('#lqQ').value || '1', p = periodo(m, qn), {rows, faltan, pct} = liqCalc(p); S.liqRows = {p, rows};
-  const tot = k => r2(rows.reduce((s, r) => s + (+((r.guardada && r.guardada.estado === 'CERRADA') ? (k === 'descuento' ? r.guardada.monto * r.guardada.descuento_pct / 100 : r.guardada[k]) : r[k]) || 0), 0));
-  $('#lqWarn').innerHTML = faltan.length ? '<div class="note warn">Falta la tarifa de: ' + esc(faltan.join(', ')) + '. Agrégala en "Tarifas y descuento".</div>' : '';
-  const nC = rows.filter(r => r.guardada && r.guardada.estado === 'CERRADA').length, nB = rows.filter(r => r.guardada && r.guardada.estado !== 'CERRADA').length;
-  const info = (t, n, c) => '<span class="chipal info"><i style="background:' + c + '"></i>' + t + ' <b>' + n + '</b></span>';
-  $('#lqSub').textContent = perTxt(p, qn) + ' · ' + rows.length + ' contratista(s). Solo administración.';
-  $('#lqHero').innerHTML = '<div class="big"><b>' + soles(tot('neto')) + '</b><span>neto a pagar en el periodo</span></div><div class="chipsal">' + info('Bruto con IGV', soles(tot('monto')), 'var(--cel)') + info('Descuento ' + pct + '%', '−' + soles(tot('descuento')), 'var(--nara)') + info('Ajustes', soles(tot('ajustes')), 'var(--para)') + info('Cerradas', nC + ' de ' + rows.length, 'var(--verde)') + (nB ? info('Borradores', nB, 'var(--rev)') : '') + '</div>';
-  $('#lqBody').innerHTML = rows.length ? rows.map((r, i) => { const g = r.guardada, cerr = g && g.estado === 'CERRADA', v = cerr ? {cantidad:g.cantidad, monto:g.monto, descuento:r2(g.monto * g.descuento_pct / 100), ajustes:g.ajustes, neto:g.neto} : r, cambio = g && !cerr && (r2(g.neto) !== r.neto);
-    return '<tr class="row"><td class="bar" style="background:' + (cerr ? 'var(--verde)' : g ? 'var(--rev)' : 'var(--line)') + '"></td><td class="c-pl"><b>' + esc(r.contratista) + '</b><div class="sm">' + (r.tipo === 'PLANCHADO' ? 'Planchado' : 'Pintura') + '</div></td>' +
-      '<td class="c-x n">' + nfmt(v.cantidad) + ' ' + ESP[r.tipo].u + '</td><td class="c-x n">' + soles(v.monto) + '</td><td class="c-x n">−' + soles(v.descuento) + '</td><td class="c-x n">' + (+v.ajustes ? soles(v.ajustes) : '—') + '</td>' +
-      '<td class="n c-di"><b>' + soles(v.neto) + '</b></td><td class="c-et">' + (cerr ? '<span class="pill" style="background:var(--verde)">CERRADA</span><div class="sm">' + fmtTs(g.cerrado_ts) + '</div>' : g ? '<span class="pill" style="background:var(--rev)">BORRADOR</span>' + (cambio ? '<div class="sm" style="color:var(--nara)">cambió desde que se guardó</div>' : '') : '<span class="motivo">sin guardar</span>') + '<div class="sm r-mob">' + nfmt(v.cantidad) + ' ' + ESP[r.tipo].u + ' · bruto ' + soles(v.monto) + '</div></td>' +
-      '<td class="c-al"><div class="fx" style="gap:4px;flex-wrap:nowrap"><button class="btn s" data-ldet="' + i + '">Ver</button>' + (cerr ? '' : '<button class="btn s" data-lsave="' + i + '">Guardar</button><button class="btn s k" data-lclose="' + i + '">Cerrar</button>') + '</div></td></tr>'; }).join('')
-    : '<tr><td colspan="9"><div class="empty">No hay trabajos entregados en este periodo.</div></td></tr>';
+  const {p, qn, txt} = liqPer();
+  if (tab === 'fac') { $('#lqSub').textContent = 'Facturación a Gildemeister · carros entregados ' + txt + '. Solo administración.'; facView(); return; }
+  const {rows, faltan, pct, umbral} = liqCalc(p); S.liqRows = {p, rows, txt};
+  const V = rows.map(liqVal), tot = k => r2(V.reduce((s, v) => s + (+v[k] || 0), 0));
+  $('#lqWarn').innerHTML = faltan.length ? '<div class="note warn">Falta la tarifa de: ' + esc(faltan.join(', ')) + '. Agrégala en «Tarifas y detracción».</div>' : '';
+  const nC = rows.filter(r => r.guardada && r.guardada.estado === 'CERRADA').length;
+  $('#lqSub').textContent = 'Pago a contratistas · ' + txt + ' · ' + rows.length + ' contratista(s). Solo administración.';
+  $('#lqHero').innerHTML = '<div><b>' + soles(tot('neto')) + '</b><span>total a transferir</span></div><div><b>' + soles(tot('monto')) + '</b><span>monto a facturar (con IGV)</span></div><div><b>' + soles(tot('detraccion')) + '</b><span>detracción ' + pct + '% (más de S/ ' + umbral + ')</span></div><div><b>' + soles(tot('ajustes')) + '</b><span>SCTR, descuentos y adelantos</span></div><div class="' + (nC === rows.length && rows.length ? 'cqok' : '') + '"><b>' + nC + ' de ' + rows.length + '</b><span>pagos cerrados</span></div>';
+  const ajTxt = v => { const a = v.aj || {}, L = [['SCTR', a.SCTR], ['Desc.', a.DESCUENTO], ['Adel.', a.ADELANTO]].filter(x => +x[1]); return (L.length ? L.map(x => x[0] + ' −' + s2(x[1])).join(' · ') : '') + (+a.BONO ? (L.length ? ' · ' : '') + 'Bono +' + s2(a.BONO) : '') || 'sin ajustes'; };
+  $('#lqList').innerHTML = rows.length ? rows.map((r, i) => { const g = r.guardada, cerr = g && g.estado === 'CERRADA', v = V[i], cambio = g && !cerr && r2(g.neto) !== r.neto, c = contratista(r.contratista);
+    return '<div class="adrow' + (cerr ? ' ok' : g ? ' bo' : '') + '"><div class="adpl"><b>' + esc(r.contratista) + '</b><span>' + (r.tipo === 'PLANCHADO' ? 'Planchador' : 'Pintor') + (c.ruc ? ' · RUC ' + esc(c.ruc) : ' · <i class="cqbad">sin RUC</i>') + '</span></div>' +
+      '<div class="adc"><b>' + nfmt(v.cantidad) + ' ' + ESP[r.tipo].u + '</b><span>' + (r.lineas.length || '') + (r.lineas.length ? ' trabajos' : 'producción') + '</span></div>' +
+      '<div class="adc"><b>' + soles(v.monto) + '</b><span>a facturar · neto ' + s2(v.base) + ' + IGV ' + s2(v.igv) + '</span></div>' +
+      '<div class="adc"><b>' + (v.detraccion ? '−' + soles(v.detraccion) : '—') + '</b><span>detracción</span></div>' +
+      '<div class="adc"><b>' + (+v.ajustes ? (v.ajustes < 0 ? '−' : '+') + soles(Math.abs(v.ajustes)) : '—') + '</b><span>' + esc(ajTxt(v)) + '</span></div>' +
+      '<div class="adc adt"><b>' + soles(v.neto) + '</b><span>a transferir</span></div>' +
+      '<div class="ade">' + (cerr ? '<span class="pill" style="background:var(--verde)">CERRADO</span><span class="sm">' + fmtTs(g.cerrado_ts) + '</span>' : g ? '<span class="pill" style="background:var(--rev)">BORRADOR</span>' + (cambio ? '<span class="sm" style="color:var(--nara)">cambió desde que se guardó</span>' : '') : '<span class="sm">sin guardar</span>') +
+        '<div class="fx" style="gap:4px;justify-content:flex-end"><button class="btn s" data-ldet="' + i + '">Ver</button><button class="btn s" data-lbol="' + i + '">Boleta</button>' + (cerr ? '' : '<button class="btn s" data-lsave="' + i + '">Guardar</button><button class="btn s k" data-lclose="' + i + '">Cerrar</button>') + '</div></div></div>'; }).join('')
+    : '<div class="card motivo" style="text-align:center">No hay trabajos entregados ' + esc(txt) + '.</div>';
   const npa = S.ajustes.filter(a => !a.liquidacion_id).length; $('#ajCnt').textContent = npa; $('#ajCnt').classList.toggle('hide', !npa);
   const pend = S.ajustes.filter(a => !a.liquidacion_id).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
   $('#ajList').innerHTML = pend.length ? '<div class="scroll"><table class="stack"><thead><tr><th>FECHA</th><th>CONTRATISTA</th><th>TIPO</th><th>MONTO</th><th>MOTIVO</th><th></th></tr></thead><tbody>' + pend.map(a => '<tr><td class="nw">' + fmt(a.fecha) + '</td><td><b>' + esc(a.contratista) + '</b></td><td>' + esc(a.tipo) + '</td><td class="n">' + (signo(a) < 0 ? '−' : '+') + soles(Math.abs(a.monto)) + '</td><td>' + esc(a.motivo) + '</td><td><button class="btn s" data-ajdel="' + a.id + '">Quitar</button></td></tr>').join('') + '</tbody></table></div>' : '<div class="motivo">No hay ajustes pendientes.</div>';
@@ -1237,22 +1267,120 @@ function liqView() {
   const sedes = [...new Set([...uniq('sede'), ...S.sedeGrupo.map(x => x.sede)])].sort(), grupos = [...new Set(['HYUNDAI', 'LA MOLINA', ...S.tarifas.map(t => t.grupo)])];
   $('#sgList').innerHTML = '<div class="scroll"><table><thead><tr><th>SEDE</th><th>GRUPO DE TARIFA</th></tr></thead><tbody>' + sedes.map(s => '<tr><td>' + esc(s) + '</td><td><select data-sg="' + esc(s) + '">' + opts(grupos, grupoDe(s)) + '</select></td></tr>').join('') + '</tbody></table></div>';
   const hist = S.liqs.filter(l => l.estado === 'CERRADA').sort((a, b) => String(b.hasta).localeCompare(String(a.hasta)) || a.contratista.localeCompare(b.contratista)).slice(0, 60);
-  $('#lqHist').innerHTML = hist.length ? '<div class="scroll"><table class="stack"><thead><tr><th>PERIODO</th><th>CONTRATISTA</th><th>TIPO</th><th>CANTIDAD</th><th>NETO</th><th>CERRADA</th></tr></thead><tbody>' + hist.map(l => '<tr><td class="nw">' + fmt(l.desde) + ' – ' + fmt(l.hasta) + '</td><td><b>' + esc(l.contratista) + '</b></td><td>' + esc(l.tipo) + '</td><td class="n">' + nfmt(l.cantidad) + '</td><td class="n"><b>' + soles(l.neto) + '</b></td><td class="nw">' + fmtTs(l.cerrado_ts) + ' · ' + esc(userName(l.cerrado_por)) + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="motivo">Todavía no hay liquidaciones cerradas.</div>';
+  $('#lqHist').innerHTML = hist.length ? '<div class="scroll"><table class="stack"><thead><tr><th>PERIODO</th><th>CONTRATISTA</th><th>TIPO</th><th>CANTIDAD</th><th>A TRANSFERIR</th><th>CERRADO</th></tr></thead><tbody>' + hist.map(l => '<tr><td class="nw">' + fmt(l.desde) + ' – ' + fmt(l.hasta) + '</td><td><b>' + esc(l.contratista) + '</b></td><td>' + esc(l.tipo) + '</td><td class="n">' + nfmt(l.cantidad) + '</td><td class="n"><b>' + soles(l.neto) + '</b></td><td class="nw">' + fmtTs(l.cerrado_ts) + ' · ' + esc(userName(l.cerrado_por)) + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="motivo">Todavía no hay pagos cerrados.</div>';
 }
 function liqDetalle(i) {
-  const r = S.liqRows.rows[i]; if (!r) return; const p = S.liqRows.p;
+  const r = S.liqRows.rows[i]; if (!r) return; const p = S.liqRows.p, v = liqVal(r), c = contratista(r.contratista);
   S.ficha = null;
-  $('#drIn').innerHTML = '<div class="dhead fx"><div class="sp"><h1>' + esc(r.contratista) + ' · ' + esc(r.tipo) + '</h1><div class="sub">' + fmt(p.desde) + ' al ' + fmt(p.hasta) + ' · ' + r.lineas.length + ' trabajos</div></div><button class="btn" id="fClose">← Volver</button></div>' +
-    '<div class="kpis">' + kpisHTML([['Cantidad', nfmt(r.cantidad) + ' ' + ESP[r.tipo].u, 'var(--cel)'], ['Bruto', soles(r.monto), 'var(--cel)'], ['Descuento ' + r.descuento_pct + '%', soles(r.descuento), 'var(--nara)'], ['Neto', soles(r.neto), 'var(--verde)']]) + '</div>' +
+  $('#drIn').innerHTML = '<div class="dhead fx"><div class="sp"><h1>' + esc(r.contratista) + ' · ' + (r.tipo === 'PLANCHADO' ? 'Planchador' : 'Pintor') + '</h1><div class="sub">' + esc(c.nombre) + (c.ruc ? ' · RUC ' + esc(c.ruc) : '') + ' · ' + fmt(p.desde) + ' al ' + fmt(p.hasta) + ' · ' + r.lineas.length + ' trabajos</div></div><button class="btn" id="fClose">← Volver</button></div>' +
+    '<div class="kpis">' + kpisHTML([['Producción', nfmt(v.cantidad) + ' ' + ESP[r.tipo].u, 'var(--cel)'], ['A facturar', soles(v.monto), 'var(--cel)'], ['Detracción', soles(v.detraccion), 'var(--nara)'], ['A transferir', soles(v.neto), 'var(--verde)']]) + '</div>' +
     (r.ajList.length ? '<div class="note">Ajustes: ' + r.ajList.map(a => esc(a.tipo) + ' ' + (signo(a) < 0 ? '−' : '+') + soles(Math.abs(a.monto)) + ' (' + esc(a.motivo) + ')').join(' · ') + '</div>' : '') +
-    '<div class="scroll"><table class="stack"><thead><tr><th>PLACA</th><th>OT</th><th>F. SALIDA</th><th>SEDE</th><th>TRABAJO</th><th>CANTIDAD</th><th>TARIFA</th><th>MONTO</th></tr></thead><tbody>' + r.lineas.slice().sort((a, b) => String(a.f_salida).localeCompare(String(b.f_salida))).map(l => '<tr><td class="nw"><b>' + esc(l.placa) + '</b></td><td>' + esc(l.ot) + '</td><td class="nw">' + fmt(l.f_salida) + '</td><td>' + esc(l.sede || '') + ' <span class="motivo">' + esc(l.grupo) + '</span></td><td>' + esc(l.trabajo) + '</td><td class="n">' + nfmt(l.cantidad) + '</td><td class="n">' + soles(l.tarifa) + '</td><td class="n">' + soles(l.monto) + '</td></tr>').join('') + '</tbody></table></div>' +
-    '<button class="btn" style="margin-top:12px" id="bLdetXls" data-i="' + i + '">Exportar detalle a Excel</button>';
+    '<div class="scroll"><table class="stack"><thead><tr><th>PLACA</th><th>OT</th><th>PC</th><th>F. SALIDA</th><th>SEDE</th><th>TRABAJO</th><th>CANTIDAD</th><th>TARIFA C/IGV</th><th>MONTO</th></tr></thead><tbody>' + r.lineas.slice().sort((a, b) => String(a.f_salida).localeCompare(String(b.f_salida))).map(l => '<tr><td class="nw"><b>' + esc(l.placa) + '</b></td><td>' + esc(l.ot) + '</td><td>' + esc(l.pc || '') + '</td><td class="nw">' + fmt(l.f_salida) + '</td><td>' + esc(l.sede || '') + ' <span class="motivo">' + esc(l.grupo) + '</span></td><td>' + esc(l.trabajo) + '</td><td class="n">' + nfmt(l.cantidad) + '</td><td class="n">' + soles(l.tarifa) + '</td><td class="n">' + soles(l.monto) + '</td></tr>').join('') + '</tbody></table></div>' +
+    '<div class="fx" style="margin-top:12px;gap:8px"><button class="btn" id="bLdetXls" data-i="' + i + '">Exportar detalle a Excel</button><button class="btn p" data-lbol="' + i + '">Boleta de pago (PDF)</button></div>';
   $('#dr').classList.add('on');
 }
+// boleta de pago del contratista (PDF), igual que la hoja BOLETA del Excel de administración pero con el detalle de carros
+function liqBoleta(i) {
+  const r = S.liqRows && S.liqRows.rows[i]; if (!r) return;
+  if (!window.jspdf) return toast('No se pudo cargar el generador de PDF. Revisa tu conexión.');
+  const p = S.liqRows.p, v = liqVal(r), c = contratista(r.contratista), g = r.guardada, a = v.aj || {}, u = r.tipo === 'PLANCHADO' ? 'HORAS' : 'PAÑOS';
+  const W = 210, M = 14, doc = new window.jspdf.jsPDF({orientation:'portrait', unit:'mm', format:'a4'});
+  doc.setFillColor(13, 27, 62); doc.rect(0, 0, W, 26, 'F'); doc.setFillColor(41, 171, 226); doc.rect(0, 26, W, 1.6, 'F');
+  doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.text('BOLETA DE PAGO · CONTRATISTA', M, 12);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text('LENOIR S.A.C.  ·  RUC 20605445781  ·  Av. Los Faisanes 348, Chorrillos - Lima', M, 20);
+  doc.setFontSize(9); doc.text(g && g.estado === 'CERRADA' ? 'CERRADO ' + fmtTs(g.cerrado_ts) : 'BORRADOR', W - M, 12, {align:'right'});
+  // datos del contratista
+  let y = 36; doc.setDrawColor(210, 218, 228); doc.setFillColor(244, 247, 251); doc.roundedRect(M, y - 6, W - 2 * M, 25, 2, 2, 'FD');
+  const dato = (l, t, x, yy) => { doc.setTextColor(110, 120, 135); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.text(l, x, yy); doc.setTextColor(20, 25, 35); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.text(String(t || '—'), x, yy + 5); };
+  dato('CONTRATISTA', c.nombre, M + 4, y); dato('RUC', c.ruc || '—', 140, y);
+  dato('CARGO', r.tipo === 'PLANCHADO' ? 'PLANCHADOR' : 'PINTOR', M + 4, y + 11); dato('PERIODO', fmt(p.desde) + ' al ' + fmt(p.hasta), 80, y + 11); dato('PRODUCCIÓN', nfmt(v.cantidad) + ' ' + u.toLowerCase(), 140, y + 11);
+  // detalle de carros
+  const L = r.lineas.slice().sort((x, z) => String(x.f_salida).localeCompare(String(z.f_salida)) || String(x.placa).localeCompare(String(z.placa)));
+  doc.autoTable({startY:y + 24, head:[['PLACA', 'OT', 'PC', 'F. SALIDA', 'SEDE', u, 'TARIFA C/IGV', 'MONTO']], body:L.map(l => [l.placa, l.ot || '', l.pc || '', fmt(l.f_salida), l.sede || '', nfmt(l.cantidad), s2(l.tarifa), s2(l.monto)]),
+    foot:[['', '', '', '', 'TOTAL', nfmt(v.cantidad), '', s2(v.monto)]], theme:'plain', margin:{left:M, right:M}, styles:{fontSize:8.5, cellPadding:1.6, halign:'center'},
+    headStyles:{fillColor:[13, 27, 62], textColor:255, fontStyle:'bold'}, footStyles:{fontStyle:'bold', fillColor:[244, 247, 251]}, alternateRowStyles:{fillColor:[250, 251, 253]}, columnStyles:{0:{fontStyle:'bold'}, 7:{halign:'right'}}});
+  // resumen
+  const R = [['Producción', nfmt(v.cantidad) + ' ' + u.toLowerCase()], ['Importe neto (sin IGV)', 'S/ ' + s2(v.base)], ['IGV 18%', 'S/ ' + s2(v.igv)], ['Monto a facturar', 'S/ ' + s2(v.monto)],
+    ['Detracción (-)', v.detraccion ? '- S/ ' + s2(v.detraccion) : '—']].concat(+a.SCTR ? [['Seguro SCTR (-)', '- S/ ' + s2(a.SCTR)]] : [], +a.DESCUENTO ? [['Descuento (-)', '- S/ ' + s2(a.DESCUENTO)]] : [], +a.ADELANTO ? [['Adelanto (-)', '- S/ ' + s2(a.ADELANTO)]] : [], +a.BONO ? [['Bono / otros (+)', '+ S/ ' + s2(a.BONO)]] : [], [['TOTAL A TRANSFERIR', 'S/ ' + s2(v.neto)]]);
+  let yy = doc.lastAutoTable.finalY + 8; if (yy > 230) { doc.addPage(); yy = 20; }
+  doc.autoTable({startY:yy, body:R, theme:'plain', margin:{left:W - M - 90, right:M}, tableWidth:90, styles:{fontSize:10, cellPadding:1.8}, columnStyles:{1:{halign:'right'}},
+    didParseCell:d => { if (d.row.index === R.length - 1) { d.cell.styles.fontStyle = 'bold'; d.cell.styles.fontSize = 12; d.cell.styles.fillColor = [13, 27, 62]; d.cell.styles.textColor = 255; } }});
+  if (r.ajList && r.ajList.length) { doc.setFontSize(8); doc.setTextColor(110, 120, 135); doc.setFont('helvetica', 'normal'); doc.text(doc.splitTextToSize('Ajustes: ' + r.ajList.map(x => x.tipo + ' S/ ' + s2(Math.abs(x.monto)) + ' (' + x.motivo + ')').join(' · '), W - 2 * M), M, doc.lastAutoTable.finalY + 6); }
+  const fy = Math.min(275, doc.lastAutoTable.finalY + 30); doc.setDrawColor(150, 155, 165); doc.line(M + 10, fy, M + 70, fy); doc.line(W - M - 70, fy, W - M - 10, fy);
+  doc.setFontSize(8.5); doc.setTextColor(90, 95, 105); doc.text('LENOIR S.A.C.', M + 40, fy + 5, {align:'center'}); doc.text(c.nombre, W - M - 40, fy + 5, {align:'center'});
+  doc.text('Emitido el ' + fmt(hoyS()) + ' · Lenoir · Control de Vehículos', W / 2, 290, {align:'center'});
+  saveFile('Boleta_' + r.contratista.replace(/\s+/g, '_') + '_' + p.desde + '_al_' + p.hasta + '.pdf', doc.output('blob'));
+}
+// ---------- facturación a Gildemeister (N° de factura por OT) ----------
+const NOFACT = ['RECLAMO', 'INTERNO', 'INCIDENTE', 'INCIDENTE TALLER'];
+const facNo = o => NOFACT.includes(String(o.cia || '').toUpperCase().trim());
+async function facView() {
+  const box = $('#facBox'), {p} = liqPer(), F = S.facF || (S.facF = {est:'por', cia:'', ant:true, q:''});
+  if (!S.facts) { box.innerHTML = '<div class="card motivo">Cargando…</div>'; const d = await soft(q(sb.from('facturacion').select('*'))); S.facts = new Map((d || []).map(r => [r.orden_id, r])); }
+  // los pendientes de cortes anteriores se cuentan desde que la facturación se controla en la app (antes ya se facturaba con el Excel)
+  const d0 = new Date(p.desde + 'T12:00:00'); d0.setDate(d0.getDate() - 90); const ant = [d0.toISOString().slice(0, 10), S.cfg.facDesde || '2026-12-01'].sort()[1];
+  const OS = [...S.ord.values()].filter(o => { if (o.estado !== 'ENTREGADO') return false; const sd = salD(o); if (!sd || sd > p.hasta) return false;
+    return sd >= p.desde || (F.ant && sd >= ant && !S.facts.has(o._id) && !facNo(o)); });
+  const ids = OS.map(o => o._id), key = p.desde + '|' + p.hasta + '|' + F.ant + '|' + ids.join(',').length;
+  if (S.facKey !== key) { S.facKey = key; box.innerHTML = '<div class="card motivo">Cargando…</div>';
+    const parte = (t, cols) => { const L = []; for (let i = 0; i < ids.length; i += 120) L.push(soft(q(sb.from(t).select(cols).in('orden_id', ids.slice(i, i + 120))))); return Promise.all(L).then(x => x.flat()); };
+    const [cab, lin] = ids.length ? await Promise.all([parte('ot_ordenes', 'orden_id,estado,f_cierre'), parte('ot_mano_obra', 'orden_id,codigo,cantidad,precio,dscto,costo_total')]) : [[], []];
+    if (S.facKey !== key) return;
+    S.facCab = new Map(cab.map(r => [r.orden_id, r])); S.facLin = new Map(); lin.forEach(l => { (S.facLin.get(l.orden_id) || S.facLin.set(l.orden_id, []).get(l.orden_id)).push(l); }); }
+  const rows = OS.map(o => { const L = S.facLin.get(o._id) || [], ts = (S.trab && S.trab.get(o._id)) || [], sd = salD(o); let monto = null;
+    if (L.length) monto = r2(L.reduce((s, l) => s + otLinea(l).sub, 0)); else { const ms = ts.map(t => S.montos && S.montos.get(t._id)).filter(Boolean); if (ms.length) monto = r2(ms.reduce((s, m) => s + (+m.valor || 0), 0)); }
+    const c = S.facCab.get(o._id), nof = facNo(o);
+    return {o, f:S.facts.get(o._id) || null, c, cerr:!!(c && c.estado === 'CERRADA'), monto, nof, sd, ant:sd < p.desde, falta:[!o.pc && !nof && 'sin PC', (!String(o.ot || '').trim() || o.otProvisional) && 'sin OT'].filter(Boolean)}; });
+  const per = rows.filter(r => !r.ant && !r.nof), sm = L => r2(L.reduce((s, r) => s + (r.monto || 0), 0));
+  const fac = per.filter(r => r.f), por = rows.filter(r => !r.f && !r.nof);
+  const cias = [...new Set(rows.map(r => r.o.cia || '—'))].sort();
+  const vis = rows.filter(r => (!F.cia || (r.o.cia || '—') === F.cia) && (F.est === 'todas' || (F.est === 'fact' ? r.f : !r.f && !r.nof)) && (!F.q || norm(r.o.placa).includes(norm(F.q)) || String(r.o.ot || '').includes(F.q) || String(r.o.pc || '').includes(F.q)))
+    .sort((a, b) => String(a.sd).localeCompare(String(b.sd)) || norm(a.o.placa).localeCompare(norm(b.o.placa)));
+  S.facRows = vis; S.facSel = new Set([...(S.facSel || [])].filter(id => vis.some(r => r.o._id === id && !r.f)));
+  const est = (k, t) => '<button type="button" class="chipal' + (F.est === k ? ' on' : '') + '" data-facest="' + k + '">' + t + '</button>';
+  let h = '<div class="cqtop"><div class="otfil">' + est('por', 'Por facturar (' + por.length + ')') + est('fact', 'Facturadas (' + fac.length + ')') + est('todas', 'Todas') + '</div>' +
+    '<label class="cqr">Aseguradora<select id="facCia"><option value="">Todas</option>' + cias.map(c => '<option' + (c === F.cia ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select></label>' +
+    '<label class="cqr">Buscar<input id="facQ" placeholder="Placa, OT o PC" value="' + esc(F.q) + '"></label>' +
+    '<label class="facant"><input type="checkbox" id="facAnt"' + (F.ant ? ' checked' : '') + '> Incluir pendientes de cortes anteriores</label>' +
+    '<div class="fx" style="gap:8px;margin-left:auto"><button class="btn p" type="button" id="facReg"' + (S.facSel.size ? '' : ' disabled') + '>Registrar factura' + (S.facSel.size ? ' (' + S.facSel.size + ')' : '') + '</button><button class="btn" type="button" id="facXls">Exportar a Excel</button></div></div>';
+  h += '<div class="cqhero"><div><b>' + per.length + '</b><span>OT entregadas en el corte</span></div><div><b>S/ ' + s2(sm(per)) + '</b><span>valor sin IGV del corte</span></div><div><b>S/ ' + s2(r2(sm(per) * (1 + IGV_F))) + '</b><span>total con IGV del corte</span></div><div class="cqok"><b>' + fac.length + '</b><span>facturadas · S/ ' + s2(sm(fac)) + ' sin IGV</span></div><div class="' + (por.length ? 'cqno' : '') + '"><b>' + por.length + '</b><span>por facturar · S/ ' + s2(sm(por)) + ' sin IGV</span></div><div class="' + (por.filter(r => r.falta.length).length ? 'cqno' : '') + '"><b>' + por.filter(r => r.falta.length).length + '</b><span>por facturar sin PC u OT</span></div></div>';
+  const sel = vis.filter(r => !r.f && !r.nof);
+  h += vis.length ? '<div class="fchead"><label><input type="checkbox" id="facAll"' + (sel.length && sel.every(r => S.facSel.has(r.o._id)) ? ' checked' : '') + (sel.length ? '' : ' disabled') + '> Marcar todas las que se pueden facturar</label></div><div class="cqlist">' + vis.map(r => { const o = r.o;
+    return '<div class="fcrow' + (r.f ? ' ok' : r.nof ? ' nf' : '') + '"><div class="fcck">' + (!r.f && !r.nof ? '<input type="checkbox" data-facsel="' + esc(o._id) + '"' + (S.facSel.has(o._id) ? ' checked' : '') + ' aria-label="Marcar ' + esc(o.placa) + '">' : '') + '</div>' +
+      '<div class="cqpl"><b>' + esc(o.placa) + '</b><span>' + esc([o.marca, o.modelo].filter(Boolean).join(' ')) + '</span></div>' +
+      '<div class="cqot"><b>' + (o.ot && !o.otProvisional ? 'OT ' + esc(o.ot) : '<span class="cqbad">' + (o.ot ? 'OT ' + esc(o.ot) + ' provisional' : 'sin OT') + '</span>') + '</b><span>' + (o.pc ? 'PC ' + esc(o.pc) : r.nof ? 'no se factura' : '<span class="cqbad">sin PC</span>') + '</span></div>' +
+      '<div class="cqw"><b>' + esc(o.cia || '—') + '</b><span>' + esc(o.sede || '') + (o.asesorAgp ? ' · ' + esc(o.asesorAgp) : '') + '</span></div>' +
+      '<div class="cqs"><b>' + fmt(r.sd) + '</b><span>' + (r.ant ? '<span style="color:var(--nara);font-weight:700">corte anterior</span>' : 'salió') + '</span></div>' +
+      '<div class="cqs"><span class="pill" style="background:' + (r.cerr ? 'var(--verde)' : 'var(--rojo)') + '">' + (r.cerr ? 'CERRADA' : 'POR CERRAR') + '</span></div>' +
+      '<div class="cqs"><b>' + (r.monto != null ? 'S/ ' + s2(r.monto) : '—') + '</b><span>' + (r.monto != null ? 'sin IGV · IGV ' + s2(r2(r.monto * IGV_F)) : 'sin IGV') + '</span></div>' +
+      '<div class="cqs fctot"><b>' + (r.monto != null ? 'S/ ' + s2(r2(r.monto * (1 + IGV_F))) : '—') + '</b><span>total con IGV</span></div>' +
+      '<div class="fcf">' + (r.f ? '<b>Factura ' + esc(r.f.n_factura) + '</b><span>' + fmt(r.f.f_factura) + '</span><button class="btn s" type="button" data-facdel="' + esc(o._id) + '">Quitar</button>' : r.nof ? '<span class="sm">' + esc(o.cia) + '</span>' : '<span class="pill" style="background:var(--nara)">POR FACTURAR</span>') + '</div></div>'; }).join('') + '</div>'
+    : '<div class="card motivo" style="text-align:center">No hay OT para mostrar con estos filtros.</div>';
+  h += '<p class="motivo">Salen las OT ENTREGADAS con salida en el corte (salida del chofer o F. salida). Marca las que entran en una factura y toca «Registrar factura». RECLAMO, INTERNO e INCIDENTE no se facturan. El valor es lo que se cobra sin IGV (Mano de obra de la orden, o el valor del Excel); la factura lleva además el IGV 18 %.</p>';
+  box.innerHTML = h;
+}
+// contador del botón sin redibujar la lista
+function facSelUI() { const b = $('#facReg'), n = S.facSel.size, R = (S.facRows || []).filter(r => !r.f && !r.nof); if (b) { b.disabled = !n; b.textContent = 'Registrar factura' + (n ? ' (' + n + ')' : ''); } const a = $('#facAll'); if (a) a.checked = R.length > 0 && R.every(r => S.facSel.has(r.o._id)); }
+async function facGuardar(form) {
+  const fd = new FormData(form), n = String(fd.get('n') || '').trim().toUpperCase(), f = fd.get('f') || hoyS(), obs = String(fd.get('obs') || '').trim() || null;
+  if (!n) return toast('Escribe el N° de factura.');
+  const R = (S.facRows || []).filter(r => S.facSel.has(r.o._id)); if (!R.length) return toast('Marca al menos una OT.');
+  await guard(async () => { const rows = R.map(r => ({orden_id:r.o._id, n_factura:n, f_factura:f, monto:r.monto, obs}));
+    const d = await q(sb.from('facturacion').upsert(rows, {onConflict:'orden_id'}).select('*')); d.forEach(x => S.facts.set(x.orden_id, x));
+    S.facSel = new Set(); $('#mdFac').classList.remove('on'); form.reset(); saved('Factura ' + n + ' registrada en ' + d.length + ' OT.'); facView(); });
+}
+async function facQuitar(id) {
+  const f = S.facts.get(id); if (!f || !confirm('¿Quitar la factura ' + f.n_factura + ' de esta OT? Volverá a «Por facturar».')) return;
+  await guard(async () => { await q(sb.from('facturacion').delete().eq('orden_id', id)); S.facts.delete(id); saved('Factura quitada.'); facView(); });
+}
+function facXls() { const R = S.facRows || [], {p} = liqPer();
+  xls('Facturacion_' + p.desde + '_al_' + p.hasta + '.xlsx', ['PLACA','MARCA','MODELO','OT','PC','ASEGURADORA','SEDE','ASESOR AGP','F. SALIDA','VALOR SIN IGV','IGV','TOTAL CON IGV','ORDEN','N° FACTURA','F. FACTURA'],
+    R.map(r => { const m = r.monto != null ? r.monto : ''; return [r.o.placa, r.o.marca || '', r.o.modelo || '', r.o.ot || '', r.o.pc || '', r.o.cia || '', r.o.sede || '', r.o.asesorAgp || '', fmt(r.sd), m, m !== '' ? r2(m * IGV_F) : '', m !== '' ? r2(m * (1 + IGV_F)) : '', r.cerr ? 'CERRADA' : 'POR CERRAR', r.f ? r.f.n_factura : (r.nof ? 'NO SE FACTURA' : 'POR FACTURAR'), r.f ? fmt(r.f.f_factura) : '']; })); }
+const IGV_F = 0.18;
 async function liqGuardar(i, cerrar) {
   const r = S.liqRows.rows[i], p = S.liqRows.p; if (!r || (r.guardada && r.guardada.estado === 'CERRADA')) return;
   await guard(async () => {
-    const row = {desde:p.desde, hasta:p.hasta, contratista:r.contratista, tipo:r.tipo, cantidad:r.cantidad, tarifa:r.cantidad ? r2(r.monto / r.cantidad) : 0, monto:r.monto, descuento_pct:r.descuento_pct, ajustes:r.ajustes, neto:r.neto, detalle:{lineas:r.lineas, ajustes:r.ajList.map(a => ({id:a.id, tipo:a.tipo, monto:a.monto, motivo:a.motivo}))}, estado:'BORRADOR'};
+    const row = {desde:p.desde, hasta:p.hasta, contratista:r.contratista, tipo:r.tipo, cantidad:r.cantidad, tarifa:r.cantidad ? r2(r.monto / r.cantidad) : 0, monto:r.monto, descuento_pct:r.descuento_pct, detraccion:r.detraccion, ajustes:r.ajustes, neto:r.neto, detalle:{base:r.base, igv:r.igv, aj:r.aj, lineas:r.lineas, ajustes:r.ajList.map(a => ({id:a.id, tipo:a.tipo, monto:a.monto, motivo:a.motivo}))}, estado:'BORRADOR'};
     const d = await q(sb.from('liquidaciones').upsert(row, {onConflict:'desde,hasta,contratista,tipo'}).select('*')); const g = d[0];
     if (cerrar) {
       if (r.ajList.length) await q(sb.from('ajustes').update({liquidacion_id:g.id}).in('id', r.ajList.map(a => a.id)));
@@ -1260,7 +1388,7 @@ async function liqGuardar(i, cerrar) {
       r.ajList.forEach(a => { a.liquidacion_id = g.id; });
     }
     const k = S.liqs.findIndex(l => l.id === g.id); if (k >= 0) S.liqs[k] = g; else S.liqs.push(g);
-    saved(cerrar ? 'Liquidación de ' + r.contratista + ' cerrada. Ya no se puede cambiar.' : 'Borrador guardado.');
+    saved(cerrar ? 'Pago de ' + r.contratista + ' cerrado. Ya no se puede cambiar.' : 'Borrador guardado.');
   });
 }
 async function guardarAjuste(form) {
@@ -1275,7 +1403,7 @@ async function guardarTarifa(form) {
   await guard(async () => { const d = await q(sb.from('tarifas').upsert(row, {onConflict:'grupo,tipo,vigente_desde'}).select('*')); S.tarifas = S.tarifas.filter(t => t.id !== d[0].id).concat(d); form.reset(); saved('Tarifa guardada.'); });
 }
 async function setSedeGrupo(sede, grupo) { await guard(async () => { await q(sb.from('sede_grupo').upsert({sede, grupo}, {onConflict:'sede'})); S.sedeGrupo = S.sedeGrupo.filter(x => x.sede !== sede).concat([{sede, grupo}]); saved('Grupo de ' + sede + ': ' + grupo + '.'); }); }
-async function guardarDesc() { const v = Math.max(0, Math.min(100, +$('#lDesc').value || 0)); await guard(async () => { const data = Object.assign({}, S.cfg, {descLiq:v}); await q(sb.from('config').upsert({id:'app', data, editado:new Date().toISOString()})); S.cfg = data; saved('Descuento guardado: ' + v + '%.'); }); }
+async function guardarDesc() { const v = Math.max(0, Math.min(100, +$('#lDesc').value || 0)), u = Math.max(0, +$('#lUmbral').value || 0); await guard(async () => { const data = Object.assign({}, S.cfg, {descLiq:v, detUmbral:u}); await q(sb.from('config').upsert({id:'app', data, editado:new Date().toISOString()})); S.cfg = data; saved('Detracción guardada: ' + v + '% cuando el monto pasa de S/ ' + u + '.'); }); }
 
 /* ---------- catálogos editables ---------- */
 // Listas: trabajadores (nombre en el taller + nombre completo de RENIEC) y otras listas
@@ -2655,9 +2783,10 @@ document.addEventListener('click', ev => {
     ['PLANCHADO', 'PINTURA'].forEach(esp => { sh.push(['Producción ' + esp.toLowerCase(), [esp === 'PLANCHADO' ? 'PLANCHADOR' : 'PINTOR', 'ENTREGADO', 'EN PROCESO', 'TOTAL'], produccion(p, esp).map(([n, r]) => [n, r2(r.ent), r2(r.pro), r2(r.ent + r.pro)])]);
       sh.push(['Asignación ' + esp.toLowerCase(), [esp === 'PLANCHADO' ? 'PLANCHADOR' : 'PINTOR', ...ASIG_COLS.map(c => c[0] + ' ' + c[1]), 'TOTAL ASIGNADO', 'TOTAL ENTREGADO', 'TOTAL GENERAL'], asignacion(m, esp).map(([n, v]) => [n, ...v.map(r2), r2(ASIG_ASIGNADO.reduce((s, k) => s + v[k], 0)), r2(v.slice(0, 5).reduce((s, x) => s + x, 0)), r2(v.reduce((s, x) => s + x, 0))])]); });
     return xlsMulti('Asignacion_Lenoir_' + m + (qn !== 'mes' ? '_Q' + qn : '') + '.xlsx', sh); }
-  if ((t.id === 'bLqXls' || t.id === 'bLdetXls') && S.liqRows) { const {p, rows} = S.liqRows, sel = t.id === 'bLdetXls' ? [rows[+t.dataset.i]] : rows;
-    return xlsMulti('Liquidacion_Lenoir_' + p.desde + '_' + p.hasta + '.xlsx', [['Resumen', ['CONTRATISTA','TIPO','CANTIDAD','BRUTO CON IGV','DESCUENTO %','DESCUENTO','AJUSTES','NETO','ESTADO'], sel.map(r => [r.contratista, r.tipo, r.cantidad, r.monto, r.descuento_pct, r.descuento, r.ajustes, r.neto, r.guardada ? r.guardada.estado : 'SIN GUARDAR'])],
-      ['Detalle', ['CONTRATISTA','TIPO','PLACA','OT','F. SALIDA','SEDE','GRUPO','TRABAJO','CANTIDAD','TARIFA CON IGV','MONTO'], sel.flatMap(r => r.lineas.map(l => [r.contratista, r.tipo, l.placa, l.ot, l.f_salida, l.sede, l.grupo, l.trabajo, l.cantidad, l.tarifa, l.monto]))]]); }
+  if ((t.id === 'bLqXls' || t.id === 'bLdetXls') && S.liqRows && !(t.id === 'bLqXls' && S.admTab === 'fac')) { const {p, rows} = S.liqRows, sel = t.id === 'bLdetXls' ? [rows[+t.dataset.i]] : rows;
+    return xlsMulti('Pago_contratistas_' + p.desde + '_al_' + p.hasta + '.xlsx', [['General', ['DESDE','HASTA','CARGO','CONTRATISTA','NOMBRE COMPLETO','RUC','PRODUCCION','U.M.','IMPORTE NETO','IGV','MONTO A FACTURAR','DETRACCION','SCTR','DESCUENTO','ADELANTO','BONO / OTROS','TOTAL A TRANSFERIR','ESTADO'],
+      sel.map(r => { const v = liqVal(r), a = v.aj || {}, c = contratista(r.contratista); return [fmt(p.desde), fmt(p.hasta), r.tipo === 'PLANCHADO' ? 'PLANCHADOR' : 'PINTOR', r.contratista, c.nombre, c.ruc, v.cantidad, r.tipo === 'PLANCHADO' ? 'HORAS' : 'PAÑOS', v.base, v.igv, v.monto, v.detraccion, +a.SCTR || 0, +a.DESCUENTO || 0, +a.ADELANTO || 0, +a.BONO || 0, v.neto, r.guardada ? (r.guardada.estado === 'CERRADA' ? 'CERRADO' : 'BORRADOR') : 'SIN GUARDAR']; })],
+      ['Detalle', ['CONTRATISTA','CARGO','PLACA','OT','PC','F. SALIDA','SEDE','GRUPO','TRABAJO','CANTIDAD','TARIFA CON IGV','MONTO CON IGV'], sel.flatMap(r => r.lineas.map(l => [r.contratista, r.tipo === 'PLANCHADO' ? 'PLANCHADOR' : 'PINTOR', l.placa, l.ot, l.pc || '', fmt(l.f_salida), l.sede, l.grupo, l.trabajo, l.cantidad, l.tarifa, l.monto]))]]); }
 
 });
 document.addEventListener('keydown', ev => {
@@ -2690,7 +2819,29 @@ $('#mDia').addEventListener('input', movView);
 $('#atQ').addEventListener('input', atencion);
 ['#mtMes'].forEach(s => $(s).addEventListener('input', metaView));
 ['#asMes','#asQ'].forEach(s => $(s).addEventListener('input', asigView));
-['#lqMes','#lqQ','#lDesc'].forEach(s => $(s).addEventListener('input', liqView));
+['#lqMes','#lqQ','#lDesc','#lUmbral','#lqD','#lqH'].forEach(s => $(s).addEventListener('input', () => { S.facKey = null; liqView(); }));
+// administración: pestañas, boleta y facturación
+document.addEventListener('click', ev => { const t = ev.target; if (!t.closest('#v-liq') && !t.closest('#dr')) return;
+  const tb = t.closest('[data-admtab]'); if (tb) { S.admTab = tb.dataset.admtab; liqView(); return; }
+  const bo = t.closest('[data-lbol]'); if (bo) { liqBoleta(+bo.dataset.lbol); return; }
+  if (!t.closest('#v-liq')) return;
+  if (t.id === 'bLqXls' && S.admTab === 'fac') { facXls(); return; }
+  const fe = t.closest('[data-facest]'); if (fe) { S.facF.est = fe.dataset.facest; facView(); return; }
+  if (t.closest('#facXls')) { facXls(); return; }
+  if (t.closest('#facReg')) { const R = (S.facRows || []).filter(r => S.facSel.has(r.o._id)); if (!R.length) return toast('Marca las OT de la factura.');
+    const vs = r2(R.reduce((s, r) => s + (r.monto || 0), 0)), vi = r2(vs * IGV_F);
+    $('#facInfo').innerHTML = '<b>' + R.length + ' OT</b><div class="factot"><span>Valor sin IGV</span><b>S/ ' + s2(vs) + '</b><span>IGV 18 %</span><b>S/ ' + s2(vi) + '</b><span>Total de la factura</span><b class="ftb">S/ ' + s2(r2(vs + vi)) + '</b></div>' + (R.some(r => r.falta.length) ? '<div class="cqbad" style="margin-top:4px">Ojo: ' + R.filter(r => r.falta.length).map(r => esc(r.o.placa) + ' (' + r.falta.join(', ') + ')').join(', ') + '</div>' : '');
+    if (!$('#fFac [name=f]').value) $('#fFac [name=f]').value = hoyS(); $('#mdFac').classList.add('on'); setTimeout(() => $('#fFac [name=n]').focus(), 50); return; }
+  const fd = t.closest('[data-facdel]'); if (fd) { facQuitar(fd.dataset.facdel); return; }
+});
+document.addEventListener('change', ev => { const t = ev.target; if (!t.closest || !t.closest('#v-liq')) return;
+  if (t.id === 'facCia') { S.facF.cia = t.value; facView(); return; }
+  if (t.id === 'facAnt') { S.facF.ant = t.checked; S.facKey = null; facView(); return; }
+  if (t.dataset && t.dataset.facsel) { if (t.checked) S.facSel.add(t.dataset.facsel); else S.facSel.delete(t.dataset.facsel); facSelUI(); return; }
+  if (t.id === 'facAll') { (S.facRows || []).filter(r => !r.f && !r.nof).forEach(r => { if (t.checked) S.facSel.add(r.o._id); else S.facSel.delete(r.o._id); }); document.querySelectorAll('#facBox [data-facsel]').forEach(c => { c.checked = S.facSel.has(c.dataset.facsel); }); facSelUI(); return; }
+});
+let facQT; document.addEventListener('input', ev => { if (ev.target.id !== 'facQ') return; clearTimeout(facQT); const v = ev.target.value; facQT = setTimeout(() => { S.facF.q = v.trim(); facView().then(() => { const i = $('#facQ'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }); }, 350); });
+document.addEventListener('submit', ev => { if (ev.target.id === 'fFac') { ev.preventDefault(); facGuardar(ev.target); } });
 $('#bqQ').addEventListener('input', buscarPlaca);
 /* ---------- instalación como app ---------- */
 let deferredInstall = null;
