@@ -1767,31 +1767,91 @@ async function guardarCfg() {
 async function setPerf(id, patch, msg) { await guard(async () => { await q(sb.from('perfiles').update(patch).eq('id', id)); const p = S.perf.get(id); if (p) S.perf.set(id, Object.assign({}, p, patch)); saved(msg); }); }
 
 /* ---------- llegada / salida con fotos (chofer y supervisión) ---------- */
+// íconos del formulario del chofer (trazo simple, heredan el color)
+const ICO = {
+  recojo:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>',
+  llegada:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 4l9 6.5V20H3z"/><path d="M8 14h8M13 11l3 3-3 3"/></svg>',
+  salida:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 4l9 6.5V20H3z"/><path d="M16 14H8M11 11l-3 3 3 3"/></svg>',
+  cam:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+  gal:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/></svg>'};
+// qué pasó con el carro: título y explicación corta, para que no se confundan recojo / llegada / salida
+const MVT = {RECOJO:['Recogí en sede', 'Lo recogí de la sede o del cliente. Todavía no llega al taller.', 'recojo'],
+  LLEGADA:['Llegó al taller', 'El carro ya está dentro del taller.', 'llegada'],
+  SALIDA:['Salió del taller', 'Me lo llevo del taller a la sede o al cliente.', 'salida']};
 function movFormHTML(placa) {
   const ch = catL('CHOFER'), me = (S.persona || '').toUpperCase();
   if (me && !ch.includes(me) && (S.role === 'CHOFER' || S.esChofer)) ch.unshift(me);
-  return '<form id="fMov" autocomplete="off">' +
-    '<div class="stp">1 · ¿Qué vas a registrar?</div><div class="seg seg3" role="group" aria-label="Tipo de registro"><button type="button" data-tipo="RECOJO" class="' + (S.movTipo === 'RECOJO' ? 'on' : '') + '" aria-pressed="' + (S.movTipo === 'RECOJO') + '">RECOGÍ EN SEDE</button><button type="button" data-tipo="LLEGADA" class="' + (S.movTipo === 'LLEGADA' ? 'on' : '') + '" aria-pressed="' + (S.movTipo === 'LLEGADA') + '">LLEGA AL TALLER</button><button type="button" data-tipo="SALIDA" class="' + (S.movTipo === 'SALIDA' ? 'on' : '') + '" aria-pressed="' + (S.movTipo === 'SALIDA') + '">SALE DEL TALLER</button></div>' +
-    '<div class="stp">2 · Placa</div><input class="big" name="placa" id="mvPlaca" value="' + esc(placa || '') + '" placeholder="ABC-123" required autocapitalize="characters" aria-label="Placa"><div class="sugg" id="mvSugg"></div><div id="mvInfo" class="motivo" style="margin-top:6px"></div>' +
-    '<div class="stp">3 · Chofer</div><select name="chofer" style="width:100%" aria-label="Chofer">' + opts(ch, ch.includes(me) ? me : '', 'Elige el chofer') + '</select>' +
-    '<div class="stp">4 · Fotos del carro</div><div class="foto-dos"><label class="foto-in"><input type="file" accept="image/*" capture="environment" id="mvFotos"><span>📷 Tomar foto</span></label><label class="foto-in"><input type="file" accept="image/*" multiple id="mvFotosG"><span>🖼 Elegir de la galería</span></label></div><div class="motivo" id="mvCnt"></div><div class="thumbs" id="mvPrev"></div>' +
-    '<div class="stp">Observación (opcional)</div><textarea name="obs" placeholder="Ej. llegó en grúa, rayón en la puerta"></textarea>' +
-    '<button class="btn p" style="width:100%;margin-top:14px;min-height:58px;font-size:19px" id="mvBtn">Registrar ' + TIPOW[S.movTipo] + '</button><div id="mvMsg"></div></form>';
+  S.movTipo = null; S.mvEst = null; S.mvForzar = false;
+  return '<form id="fMov" class="mvform" autocomplete="off">' +
+    '<div class="stp"><b>1</b> Placa del carro</div><input class="big" name="placa" id="mvPlaca" value="' + esc(placa || '') + '" placeholder="ABC-123" required autocapitalize="characters" aria-label="Placa"><div class="sugg" id="mvSugg"></div><div id="mvEstado"></div>' +
+    '<div class="stp"><b>2</b> ¿Qué pasó con el carro?</div><div class="mvtipos" role="group" aria-label="Tipo de registro">' +
+      Object.entries(MVT).map(([k, [t, d, ic]]) => '<button type="button" class="mvtp" data-tipo="' + k + '" aria-pressed="false"><i>' + ICO[ic] + '</i><span><b>' + t + '</b><small>' + d + '</small></span><em class="mvlock"></em></button>').join('') +
+    '</div><div id="mvInfo" style="margin-top:8px"></div>' +
+    '<div class="stp"><b>3</b> Chofer</div><select name="chofer" style="width:100%" aria-label="Chofer">' + opts(ch, ch.includes(me) ? me : '', 'Elige el chofer') + '</select>' +
+    '<div class="stp"><b>4</b> Fotos del carro <span class="mvreq" id="mvReq"></span></div><div class="foto-dos"><label class="foto-in"><input type="file" accept="image/*" capture="environment" id="mvFotos"><i>' + ICO.cam + '</i><span>Tomar foto</span></label><label class="foto-in"><input type="file" accept="image/*" multiple id="mvFotosG"><i>' + ICO.gal + '</i><span>Elegir de la galería</span></label></div><div class="mvcnt" id="mvCnt"></div><div class="mvthumbs" id="mvPrev"></div>' +
+    '<div class="stp">Observación <span class="mvreq">opcional</span></div><textarea name="obs" placeholder="Ej. llegó en grúa, rayón en la puerta"></textarea>' +
+    '<button class="btn p mvgo" id="mvBtn" disabled>Escribe la placa y elige qué pasó</button><div id="mvMsg"></div></form>';
 }
-function movPrev() { const cn = $('#mvCnt'); if (cn) cn.textContent = S.movFiles.length ? S.movFiles.length + ' foto(s) listas · máximo ' + FOTOS_MAX : ''; const el = $('#mvPrev'); if (!el) return; el.querySelectorAll('img').forEach(i => URL.revokeObjectURL(i.src)); el.innerHTML = S.movFiles.map((f, i) => '<span style="position:relative;display:inline-block"><img src="' + URL.createObjectURL(f) + '" alt="Foto ' + (i + 1) + '"><button type="button" class="btn s" data-rmf="' + i + '" style="position:absolute;top:2px;right:2px;min-height:26px;padding:0 7px" aria-label="Quitar foto ' + (i + 1) + '">×</button></span>').join(''); }
-function setTipo(t) { S.movTipo = t; document.querySelectorAll('#fMov [data-tipo]').forEach(b => { const on = b.dataset.tipo === t; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); const b = $('#mvBtn'); if (b) b.textContent = 'Registrar ' + TIPOW[t]; movSugg(true); }
-const TIPOW = {RECOJO:'recojo en sede', LLEGADA:'llegada', SALIDA:'salida'};
+function movPrev() {
+  const cn = $('#mvCnt'); if (cn) cn.textContent = S.movFiles.length ? S.movFiles.length + (S.movFiles.length === 1 ? ' foto lista' : ' fotos listas') + ' · toca una para verla, × para quitarla' : '';
+  const el = $('#mvPrev'); if (!el) return; el.querySelectorAll('img').forEach(i => URL.revokeObjectURL(i.src));
+  el.innerHTML = S.movFiles.map((f, i) => { const u = URL.createObjectURL(f); return '<span class="mvth"><img src="' + u + '" data-zoom="' + u + '" alt="Foto ' + (i + 1) + '"><b>' + (i + 1) + '</b><button type="button" data-rmf="' + i + '" aria-label="Quitar foto ' + (i + 1) + '">×</button></span>'; }).join('');
+  movBoton();
+}
+// estado del carro según sus órdenes abiertas: dentro del taller, en camino (ya recogido), esperando que llegue o fuera
+function mvEstado(ab) {
+  const llego = x => x.llegada_ts || x.f_ingreso, salio = x => x.salida_ts || x.f_salida;
+  const den = ab.find(x => llego(x) && !salio(x)); if (den) return {k:'dentro', o:den};
+  const cam = ab.find(x => x.origen === 'Chofer' && !llego(x)); if (cam) return {k:'camino', o:cam};
+  const esp = ab.find(x => x.ot && !llego(x)); if (esp) return {k:'espera', o:esp};
+  return {k:'fuera', o:ab[0] || null};
+}
+// qué tipos tienen sentido para ese estado (el resto queda bloqueado, con el motivo)
+function mvPermitidos(e) {
+  const f = e && e.o ? e.o : {}, cuando = f.llegada_ts ? fmtTs(f.llegada_ts) : f.f_ingreso ? fmt(f.f_ingreso) : '';
+  if (!e) return {};
+  if (e.k === 'dentro') return {sug:'SALIDA', no:{RECOJO:'Ya está en el taller', LLEGADA:'Ya llegó' + (cuando ? ' (' + cuando + ')' : '')}};
+  if (e.k === 'camino') return {sug:'LLEGADA', no:{RECOJO:'Ya registraste el recojo', SALIDA:'Todavía no llega al taller'}};
+  return {sug:null, no:{SALIDA:'No está en el taller'}};
+}
+function mvPintar() {
+  const e = S.mvEst, P = S.mvForzar ? {} : mvPermitidos(e), no = P.no || {};
+  document.querySelectorAll('#fMov [data-tipo]').forEach(b => { const k = b.dataset.tipo, bl = !!no[k], on = S.movTipo === k;
+    b.classList.toggle('on', on); b.classList.toggle('bl', bl); b.setAttribute('aria-pressed', on); b.setAttribute('aria-disabled', bl);
+    b.querySelector('.mvlock').textContent = bl ? no[k] : (P.sug === k && !on ? 'Sugerido' : ''); b.classList.toggle('sug', P.sug === k); });
+  const r = $('#mvReq'); if (r) r.textContent = S.movTipo === 'LLEGADA' ? 'obligatorio: al menos 1' : 'opcional';
+  movBoton();
+}
+const plFmt = v => { const n = norm(v); return n.length === 6 ? n.slice(0, 3) + '-' + n.slice(3) : String(v || '').toUpperCase(); };
+function movBoton() {
+  const b = $('#mvBtn'); if (!b || movBusy) return; const pl = ($('#mvPlaca') || {}).value || '', ok = norm(pl).length >= 5 && S.movTipo;
+  b.disabled = !ok; b.innerHTML = !norm(pl) || norm(pl).length < 5 ? 'Escribe la placa del carro' : !S.movTipo ? 'Elige qué pasó con el carro' :
+    '<span>Registrar <b>' + MVT[S.movTipo][0].toUpperCase() + '</b> · ' + esc(plFmt(pl)) + '</span>' + (S.movTipo === 'LLEGADA' && !S.movFiles.length ? '<small>falta tomar al menos una foto</small>' : '');
+}
+function setTipo(t) {
+  const no = (S.mvForzar ? {} : mvPermitidos(S.mvEst).no) || {};
+  if (no[t]) return toast(no[t] + '. Revisa qué pasó con el carro.');
+  S.movTipo = t; mvPintar(); movSugg(true);
+}
 let mvT = 0;
 function movSugg(now) {
   clearTimeout(mvT); const inp = $('#mvPlaca'); if (!inp) return; const v = inp.value, n = norm(v);
-  if (n.length < 2) { $('#mvSugg').innerHTML = ''; $('#mvInfo').textContent = ''; return; }
+  if (n.length < 5) { S.mvEst = null; S.mvForzar = false; $('#mvEstado').innerHTML = ''; $('#mvInfo').innerHTML = ''; mvPintar(); }
+  if (n.length < 2) { $('#mvSugg').innerHTML = ''; return; }
   mvT = setTimeout(async () => { try { const d = await q(sb.rpc('buscar_placa', {p_placa:v})); if (!$('#mvPlaca') || $('#mvPlaca').value !== v) return;
-    const exact = d.find(x => norm(x.placa) === n);
+    const ab = d.filter(x => norm(x.placa) === n), exact = ab[0];
     $('#mvSugg').innerHTML = exact ? '' : d.slice(0, 5).map(x => '<button type="button" data-pick="' + esc(x.placa) + '"><b>' + esc(x.placa) + '</b> · ' + esc([x.modelo, x.color].filter(Boolean).join(' ') || 'sin modelo') + ' · ' + esc(x.etapa || x.estado || '') + '</button>').join('');
-    $('#mvInfo').innerHTML = S.movTipo === 'SALIDA' ? (exact ? '<div class="note ok" style="margin:0">Está en el taller: <b>' + esc([exact.modelo, exact.color].filter(Boolean).join(' · ') || exact.placa) + '</b> · ' + esc(exact.etapa || exact.estado || '') + (exact.llegada_ts ? ' · llegó ' + fmtTs(exact.llegada_ts) : '') + '</div>'
-        : n.length >= 5 ? '<div class="note warn" style="margin:0">No hay una orden abierta con esa placa. Revisa que esté bien escrita.</div>' : '')
-      : n.length >= 5 ? movOpciones(d.filter(x => norm(x.placa) === n)) : '';
-  } catch (e) { $('#mvInfo').textContent = ''; } }, now ? 0 : 300);
+    if (n.length < 5) return;
+    const e = mvEstado(ab), cambio = !S.mvEst || S.mvEst.k !== e.k || (S.mvEst.o || {}).orden_id !== (e.o || {}).orden_id; S.mvEst = e;
+    if (cambio) { S.mvForzar = false; const P = mvPermitidos(e); if ((P.no || {})[S.movTipo]) S.movTipo = null; if (P.sug && !S.movTipo) S.movTipo = P.sug; }
+    const o = e.o, auto = o ? [o.marca, o.modelo, o.color].filter(Boolean).join(' · ') : '';
+    const TX = {dentro:['En el taller', 'Llegó ' + (o && o.llegada_ts ? fmtTs(o.llegada_ts) : o && o.f_ingreso ? fmt(o.f_ingreso) : '') + (o && o.ot ? ' · OT ' + o.ot : '') + (o && o.etapa ? ' · ' + o.etapa : '')],
+      camino:['En camino al taller', 'Ya se registró el recojo. Falta la llegada.'], espera:['Esperando que llegue', 'Tiene la OT ' + (o ? o.ot : '') + ' abierta, todavía no llega.'], fuera:['No está en el taller', 'No tiene una orden abierta en el taller.']};
+    $('#mvEstado').innerHTML = '<div class="mvcar ' + e.k + '"><div><b class="pl">' + esc(n.length === 6 ? n.slice(0, 3) + '-' + n.slice(3) : v.toUpperCase()) + '</b>' + (auto ? '<span>' + esc(auto) + '</span>' : '') + '</div><div class="st"><b>' + TX[e.k][0] + '</b><span>' + esc(TX[e.k][1]) + '</span></div>' +
+      (e.k === 'dentro' || e.k === 'camino' ? '<button type="button" class="lnk" data-mvforzar>' + (S.mvForzar ? 'Volver a lo sugerido' : '¿No es así? Elegir otro') + '</button>' : '') + '</div>';
+    $('#mvInfo').innerHTML = S.movTipo && S.movTipo !== 'SALIDA' ? movOpciones(ab) : '';
+    mvPintar();
+  } catch (e) { $('#mvEstado').innerHTML = ''; } }, now ? 0 : 300);
 }
 // llegada/recojo: un carro que llega es un INGRESO NUEVO sin OT, salvo que la persona elija una orden que sigue abierta
 function movOpciones(abiertas) {
@@ -1828,6 +1888,7 @@ async function registrarMov(form) {
   if (movBusy) return;
   const fd = new FormData(form), placa = (fd.get('placa') || '').trim().toUpperCase(), chofer = fd.get('chofer'), obs = (fd.get('obs') || '').trim() || null, tipo = S.movTipo;
   if (norm(placa).length < 5) return toast('Escribe la placa completa.');
+  if (!tipo) return toast('Elige qué pasó con el carro: recogí, llegó o salió.');
   if (!chofer) return toast('Elige el chofer.');
   if (tipo === 'LLEGADA' && !S.movFiles.length) return toast('Toma al menos una foto del carro al llegar.');
   movBusy = true; const btn = $('#mvBtn'); btn.disabled = true; btn.textContent = 'Guardando…';
@@ -1844,25 +1905,66 @@ async function registrarMov(form) {
     const o = S.ord.get(r.orden_id) || {_id:r.orden_id, placa, ot:''};
     try { await addHist(o, 'movimiento', '', tipo + ' · chofer ' + chofer + (ok ? ' · ' + ok + ' foto(s)' : ''), obs || ''); } catch (e) {}
     const hora = fmtTs(new Date().toISOString()).slice(11);
-    S.movFiles = []; form.reset(); movPrev(); $('#mvSugg').innerHTML = ''; $('#mvInfo').innerHTML = '';
+    S.movFiles = []; form.reset(); S.movTipo = null; S.mvEst = null; S.mvForzar = false; movPrev(); $('#mvSugg').innerHTML = ''; $('#mvInfo').innerHTML = ''; $('#mvEstado').innerHTML = ''; mvPintar();
     if (S.persona) { const sel = form.elements.chofer; if (sel && [...sel.options].some(x => x.value === S.persona)) sel.value = S.persona; }
     $('#mvMsg').innerHTML = '<div class="note ok"><b>' + ({RECOJO:'Recojo en sede registrado', LLEGADA:'Llegada registrada', SALIDA:'Salida registrada'})[tipo] + ' a las ' + hora + '</b> · ' + esc(placa) + (r.nuevo ? '<br>Ingreso nuevo <b>sin OT</b>: ' + (can('erp') ? 'ábrele su orden de trabajo.' : 'el asesor abrirá la orden de trabajo.') : '') + (ok ? '<br>' + ok + ' foto(s) guardada(s).' : '') + (fail ? '<br><b style="color:var(--nara)">' + fail + ' foto(s) no se subieron.</b> Revisa la señal e inténtalo desde la ficha del carro.' : '') + '</div>';
     if (r.nuevo && can('erp')) $('#mvMsg').insertAdjacentHTML('beforeend', '<div style="margin-top:8px">' + abrirOtBtn(r.orden_id, placa) + '</div>');
     await loadMovs(); schedule();
   } catch (e) { const m = (e && e.message) || String(e); $('#mvMsg').innerHTML = '<div class="note warn">' + esc(/Tu rol|No hay una orden|Placa|chofer/i.test(m) ? m : 'No se pudo registrar: ' + m) + '</div>'; }
-  finally { movBusy = false; btn.disabled = false; btn.textContent = 'Registrar ' + TIPOW[S.movTipo]; }
+  finally { movBusy = false; movBoton(); if ($('#mvHoy')) mvHoyRender(); }
 }
 function openMov(placa) {
-  S.movFiles = []; S.movTipo = 'LLEGADA'; S.ficha = null; S.movDrawer = true;
-  $('#drIn').innerHTML = '<div class="dhead fx"><h1 class="sp">Registrar llegada o salida</h1><button class="btn" id="fClose">← Volver</button></div><div class="chofer">' + movFormHTML(placa) + '</div>';
+  S.movFiles = []; S.movTipo = null; S.ficha = null; S.movDrawer = true;
+  $('#drIn').innerHTML = '<div class="dhead fx"><h1 class="sp">Registrar recojo, llegada o salida</h1><button class="btn" id="fClose">← Volver</button></div><div class="chofer">' + movFormHTML(placa) + mvHoyHTML() + '</div>'; mvHoyRender(); mvPintar();
   $('#dr').classList.add('on'); if (placa) movSugg(true);
 }
-function choferView() {
-  if (!$('#fMov')) $('#chWrap').innerHTML = '<h1>Registrar recojo, llegada o salida</h1><div class="sub">Queda con la fecha, la hora y tu nombre. No se puede borrar.</div>' + movFormHTML('') + '<h3 style="margin-top:26px">Mis últimos registros</h3><div class="cards" id="chHist"></div>';
-  const el = $('#chHist'); if (!el) return;
-  const L = S.movs.filter(m => m.uid === S.me).slice(0, 20);
-  el.innerHTML = L.length ? L.map(m => '<div class="vc" style="--k:' + (MVL[m.tipo] || ['', 'var(--ink)'])[1] + '"><div class="r"><h3>' + esc(m.placa || m.ordenId) + '</h3><b>' + esc((MVL[m.tipo] || [m.tipo])[0]) + '</b></div><div class="r"><span>' + fmtTs(m.ts) + '</span><span>' + esc(m.chofer) + '</span></div>' + (m.obs ? '<div class="motivo">' + esc(m.obs) + '</div>' : '') + '</div>').join('') : '<div class="motivo">Todavía no registraste carros.</div>';
+// lo que registró hoy quien está usando la app, con la hora: para no repetir y revisar las fotos
+const mvHoyHTML = () => '<div class="mvhoy"><h3>Hoy registraste <span id="mvHoyN"></span></h3><div id="mvHoy"></div></div>';
+function mvHoyRender() {
+  const el = $('#mvHoy'); if (!el) return; const h = hoyS();
+  const L = (S.movs || []).filter(m => m.uid === S.me && dOf(m.ts) === h);
+  $('#mvHoyN').textContent = L.length ? '(' + L.length + ')' : '';
+  el.innerHTML = L.length ? L.map(m => { const t = MVT[m.tipo] || [m.tipo, '', 'llegada'];
+    return '<div class="mvrow ' + String(m.tipo).toLowerCase() + '"><span class="hr">' + esc(fmtTs(m.ts).slice(11)) + '</span><i>' + ICO[t[2]] + '</i><div class="mi"><b>' + esc(m.placa || '') + '</b><span>' + esc(t[0]) + ' · ' + esc(m.chofer || '') + (m.obs ? ' · ' + esc(m.obs) : '') + '</span></div>' +
+      '<button type="button" class="btn s" data-movfotos="' + esc(m._id) + '">Fotos</button></div>'; }).join('')
+    : '<div class="motivo" style="text-align:center">Todavía no registraste nada hoy.</div>';
 }
+async function verFotosMov(id) {
+  try { const d = await q(sb.from('fotos').select('ruta,tipo,ts').eq('movimiento_id', id).order('id'));
+    if (!d.length) return toast('Este registro no tiene fotos.');
+    const {data} = await sb.storage.from('fotos').createSignedUrls(d.map(f => f.ruta), 3600);
+    visor((data || []).map(x => x.signedUrl).filter(Boolean), 0);
+  } catch (e) { toast('No se pudieron abrir las fotos.'); }
+}
+function choferView() {
+  if (!$('#fMov')) { $('#chWrap').innerHTML = '<div class="mvtit"><h1>Registrar recojo, llegada o salida</h1><div class="sub">Queda con la fecha, la hora y tu nombre. No se puede borrar.</div></div>' + movFormHTML('') + mvHoyHTML(); mvPintar(); }
+  mvHoyRender();
+}
+
+/* ---------- VISOR DE FOTOS: lupa, acercar con la rueda o con dos dedos, arrastrar y pasar a la siguiente ---------- */
+const VZ = {urls:[], i:0, z:1, x:0, y:0};
+function visor(urls, i) { VZ.urls = urls; VZ.i = i || 0; visorIr(0); $('#zoom').classList.add('on'); }
+function visorIr(d) { VZ.i = (VZ.i + d + VZ.urls.length) % VZ.urls.length; VZ.z = 1; VZ.x = VZ.y = 0; const im = $('#zoomImg'); im.src = VZ.urls[VZ.i]; visorAplicar();
+  $('#zCnt').textContent = VZ.urls.length > 1 ? (VZ.i + 1) + ' de ' + VZ.urls.length : ''; document.querySelectorAll('#zoom .znav').forEach(b => b.style.display = VZ.urls.length > 1 ? '' : 'none'); }
+function visorAplicar() { VZ.z = Math.min(6, Math.max(1, VZ.z)); if (VZ.z === 1) VZ.x = VZ.y = 0; $('#zoomImg').style.transform = 'translate(' + VZ.x + 'px,' + VZ.y + 'px) scale(' + VZ.z + ')'; $('#zPct').textContent = Math.round(VZ.z * 100) + '%'; $('#zoom').classList.toggle('zin', VZ.z > 1); }
+function visorZoom(f, cx, cy) { const im = $('#zoomImg'), r = im.getBoundingClientRect(), z0 = VZ.z; VZ.z = Math.min(6, Math.max(1, VZ.z * f));
+  if (cx != null && VZ.z !== z0) { const ox = cx - (r.left + r.width / 2), oy = cy - (r.top + r.height / 2), k = VZ.z / z0; VZ.x = VZ.x * k - ox * (k - 1); VZ.y = VZ.y * k - oy * (k - 1); } visorAplicar(); }
+function visorCerrar() { $('#zoom').classList.remove('on'); $('#zoomImg').removeAttribute('src'); }
+(function visorEventos() {
+  const box = $('#zoom'); if (!box) return; let drag = null, pinch = null;
+  box.addEventListener('wheel', e => { e.preventDefault(); visorZoom(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX, e.clientY); }, {passive:false});
+  box.addEventListener('dblclick', e => { if (e.target.id === 'zoomImg') { if (VZ.z > 1) { VZ.z = 1; visorAplicar(); } else visorZoom(2.5, e.clientX, e.clientY); } });
+  box.addEventListener('pointerdown', e => { if (e.target.id !== 'zoomImg' || VZ.z === 1 || e.pointerType === 'touch') return; drag = {x:e.clientX - VZ.x, y:e.clientY - VZ.y}; e.target.setPointerCapture(e.pointerId); });
+  box.addEventListener('pointermove', e => { if (!drag) return; VZ.x = e.clientX - drag.x; VZ.y = e.clientY - drag.y; visorAplicar(); });
+  box.addEventListener('pointerup', () => { drag = null; });
+  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  box.addEventListener('touchstart', e => { if (e.touches.length === 2) pinch = {d:dist(e.touches), z:VZ.z}; else if (e.touches.length === 1 && VZ.z > 1) drag = {x:e.touches[0].clientX - VZ.x, y:e.touches[0].clientY - VZ.y, t:1}; else if (e.touches.length === 1) drag = {sx:e.touches[0].clientX, t:2}; }, {passive:true});
+  box.addEventListener('touchmove', e => { if (pinch && e.touches.length === 2) { e.preventDefault(); VZ.z = pinch.z * dist(e.touches) / pinch.d; visorAplicar(); } else if (drag && drag.t === 1) { e.preventDefault(); VZ.x = e.touches[0].clientX - drag.x; VZ.y = e.touches[0].clientY - drag.y; visorAplicar(); } }, {passive:false});
+  box.addEventListener('touchend', e => { if (drag && drag.t === 2 && e.changedTouches[0] && VZ.urls.length > 1) { const dx = e.changedTouches[0].clientX - drag.sx; if (Math.abs(dx) > 60) visorIr(dx < 0 ? 1 : -1); } if (e.touches.length < 2) pinch = null; if (!e.touches.length) drag = null; });
+  box.addEventListener('click', e => { const b = e.target.closest('[data-z]'); if (b) { e.stopPropagation(); const a = b.dataset.z; if (a === 'mas') visorZoom(1.5); else if (a === 'menos') visorZoom(1 / 1.5); else if (a === 'fit') { VZ.z = 1; visorAplicar(); } else if (a === 'sig') visorIr(1); else if (a === 'ant') visorIr(-1); else if (a === 'cerrar') visorCerrar(); return; }
+    if (e.target === box && VZ.z === 1) visorCerrar(); });
+  document.addEventListener('keydown', e => { if (!box.classList.contains('on')) return; if (e.key === 'Escape') visorCerrar(); else if (e.key === 'ArrowRight') visorIr(1); else if (e.key === 'ArrowLeft') visorIr(-1); else if (e.key === '+' || e.key === '=') visorZoom(1.5); else if (e.key === '-') visorZoom(1 / 1.5); });
+})();
 
 /* ---------- ORDEN DE TRABAJO (abrir órdenes en la app: datos generales, mano de obra, personal asignado) ---------- */
 const otTit = c => ((OT_COD[c] || ['Otro'])[0]).toUpperCase();
@@ -2750,14 +2852,16 @@ async function authSubmit(f) {
 
 /* ---------- eventos ---------- */
 document.addEventListener('click', ev => {
-  const t = ev.target, b = t.closest('[data-tipo],[data-pick],[data-rmf],[data-zoom],[data-tedit],[data-movp],[data-go],[data-at],[data-apr],[data-rec],[data-recib],[data-ldet],[data-lsave],[data-lclose],[data-ajdel],th[data-s]') || t;
+  const t = ev.target, b = t.closest('[data-tipo],[data-pick],[data-rmf],[data-zoom],[data-movfotos],[data-mvforzar],[data-tedit],[data-movp],[data-go],[data-at],[data-apr],[data-rec],[data-recib],[data-ldet],[data-lsave],[data-lclose],[data-ajdel],th[data-s]') || t;
   if (t.dataset.auth) { ev.preventDefault(); showAuth(t.dataset.auth); return; }
   if (t.id === 'bOut') { ev.preventDefault(); sb.auth.signOut().then(() => location.reload()); return; }
   if (t.id === 'bRecheck') { sb.auth.getSession().then(({data}) => handleSession(data.session)); return; }
   if (t.id === 'bOut2') { sb.auth.signOut().then(() => location.reload()); return; }
   if (t.id === 'bInstall' || t.id === 'bInstall2') { ev.preventDefault(); installApp(); return; }
   if (t.id === 'zoom' || t.id === 'zoomImg') { $('#zoom').classList.remove('on'); return; }
-  if (b.dataset.zoom) { $('#zoomImg').src = b.dataset.zoom; $('#zoom').classList.add('on'); return; }
+  if (b.dataset.zoom) { const g = [...(b.parentElement.closest('.thumbs,.mvthumbs') || b.parentElement).querySelectorAll('[data-zoom]')].map(x => x.dataset.zoom); visor(g.length ? g : [b.dataset.zoom], Math.max(0, g.indexOf(b.dataset.zoom))); return; }
+  if (b.dataset.movfotos) { verFotosMov(b.dataset.movfotos); return; }
+  if (b.dataset.mvforzar != null) { S.mvForzar = !S.mvForzar; if (!S.mvForzar) { const P = mvPermitidos(S.mvEst); if ((P.no || {})[S.movTipo]) S.movTipo = P.sug || null; } movSugg(true); return; }
   if (b.dataset.tipo) { setTipo(b.dataset.tipo); return; }
   const aot = t.closest && t.closest('[data-abrirot]'); if (aot) { ev.preventDefault(); abrirOtDe(aot.dataset.abrirot, aot.dataset.placa); return; }
   if (b.dataset.pick) { $('#mvPlaca').value = b.dataset.pick; movSugg(true); return; }
