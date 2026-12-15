@@ -492,6 +492,11 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
 .fcrow{display:grid;grid-template-columns:30px 1.05fr .95fr 1fr .7fr .8fr .95fr .85fr 1.1fr;gap:10px;align-items:center;padding:10px 14px;border:1px solid var(--line);border-left:5px solid var(--nara);border-radius:12px;background:var(--card)}
 .fctot b{color:var(--c01)}.factot{display:grid;grid-template-columns:auto auto;justify-content:space-between;gap:4px 16px;margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line)}.factot b{text-align:right}.factot .ftb{font-size:17px}
 .oting{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;padding:12px 14px;margin:0 0 14px;border:1px solid var(--line);border-left:4px solid var(--rev);border-radius:0 10px 10px 0;background:var(--panel)}.oting.ok{border-left-color:var(--verde)}.oting label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--mute)}.oting input{min-width:170px}.oting p{flex:1 1 100%;margin:0;font-size:13px;color:var(--mute)}.oting p b{color:var(--ink)}
+.rfil{display:grid;grid-template-columns:minmax(220px,2fr) repeat(4,minmax(140px,1fr)) auto;gap:8px;align-items:center;margin:10px 0}.rfil input,.rfil select{min-height:42px;width:100%}
+.rsels{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}.rsel{display:flex;flex-direction:column;gap:2px;text-align:left;min-width:150px;flex:1 1 150px;max-width:220px}
+.rsel span{font:700 10px Barlow;color:var(--mute);text-transform:uppercase;letter-spacing:.4px}.rsel select{min-height:36px;padding:4px 8px;font:600 13px Barlow;border-radius:8px;width:100%}
+.rsel select:disabled{opacity:.5}
+@media(max-width:900px){.rfil{grid-template-columns:1fr 1fr}.rfil input{grid-column:1/-1}}
 .fcrow.ok{border-left-color:var(--verde)}.fcrow.nf{border-left-color:var(--line);opacity:.75}
 .fcck input{width:18px;height:18px}.fcrow .pill,.adrow .pill{color:#fff!important;display:inline-block;width:auto}.fcf{display:flex;flex-direction:column;align-items:flex-end;gap:3px}.fcf b{font-size:14px}.fcf span{color:var(--mute);font-size:12.5px}
 @media(max-width:900px){.adrow{grid-template-columns:1fr 1fr}.adpl{grid-column:1/-1}.ade{grid-column:1/-1;flex-direction:row;justify-content:space-between;align-items:center}
@@ -704,6 +709,11 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
     <div class="tbbar">
       <label class="daynav" style="font-weight:600">Ronda del <input type="date" id="rDia"></label>
       <button class="btn" id="bRopt" type="button">Sede y fecha <span class="cnt blue hide" id="rCnt">0</span></button>
+    </div>
+    <div class="rfil" role="search" aria-label="Filtros de la ronda">
+      <input type="search" id="rQ" placeholder="Buscar placa, modelo, asesor o trabajador" aria-label="Buscar en la ronda">
+      <select id="rEt" aria-label="Etapa"></select><select id="rEs" aria-label="Estado general"></select><select id="rPer" aria-label="Trabajador"></select><select id="rAs" aria-label="Asesor Gildemeister"></select>
+      <button class="btn s hide" type="button" id="rFclr">Limpiar filtros</button>
     </div>
     <div class="fchips" id="rChips"></div>
     <div class="scroll tbwrap"><table class="tbl" id="rTable"><thead><tr><th class="bar"></th><th>PLACA</th><th>SEDE Y ASESOR</th><th>PLANCHADO · PINTURA</th><th>ETAPA</th><th>INGRESO</th><th>FIN TRAB.</th><th>F. GILDE</th><th title="Cuándo suele salir un carro con esas horas y paños">SUGERIDA</th><th>SITUACIÓN</th></tr></thead><tbody id="rBody"></tbody></table></div>

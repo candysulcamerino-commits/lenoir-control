@@ -155,6 +155,10 @@ function fillFilters() {
   set('#fSede', uniq('sede'), 'Todas las sedes'); set('#fCia', uniq('cia'), 'Todas las aseguradoras'); set('#fEtapa', uniq('etapa'), 'Todas las etapas'); set('#fEstado', uniq('estado'), 'Todos los estados');
   const v = $('#fAl').value; $('#fAl').innerHTML = '<option value="">Todas las alertas</option>' + Object.keys(NIV).map(k => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + NIV[k].t + '</option>').join('');
   const rs = $('#rSede').value; $('#rSede').innerHTML = opts(uniq('sede'), rs, 'Todas las sedes');
+  if ($('#rEt')) { const a = $('#rEt').value, b = $('#rEs').value, c = $('#rPer').value, d = $('#rAs').value; const act = activos();
+    $('#rAs').innerHTML = opts([...new Set(act.map(o => asesorCanon(o.asesorAgp)).filter(Boolean))].sort(), d, 'Todos los asesores Gilde');
+    $('#rEt').innerHTML = opts([...new Set(act.map(o => o.etapa).filter(Boolean))].sort(), a, 'Todas las etapas'); $('#rEs').innerHTML = opts([...new Set(act.map(o => o.estado).filter(Boolean))].sort(), b, 'Todos los estados');
+    $('#rPer').innerHTML = opts([...new Set(act.flatMap(o => [o.planchador, o.pintor]).filter(x => x && x !== 'S/P'))].sort(), c, 'Todos los trabajadores'); }
 }
 const sortVal = (x, k) => k === 'dias' ? x.e.dias : k === 'prio' ? x.e.prio : x.o[k];
 function cmp(a, b, k, dir) { const A = sortVal(a, k), B = sortVal(b, k); const na = A == null || A === '', nb = B == null || B === '';
@@ -249,11 +253,21 @@ function atencion() {
 }
 
 /* ---------- ronda ---------- */
+// asesor Gildemeister con nombre y apellido (el Excel a veces trae «M CORO», «M. CORO» o solo el nombre)
+const ASESOR_ALIAS = {'M CORO':'MIGUEL CORO','M. CORO':'MIGUEL CORO','C ROMERO':'CARLOS ROMERO','C. ROMERO':'CARLOS ROMERO','D MONTERO':'DAVID MONTERO','D. MONTERO':'DAVID MONTERO','CATPO':'CHRISTIAN CATPO','DIEGO':'DIEGO CHACON','QUITO':'EDMUNDO QUITO','E. QUITO':'EDMUNDO QUITO','EDAR':'EDAR NAIRA','JANN':'JANN PIERRE','MARINO':'MARINO RODRIGUEZ','SAMUEL':'SAMUEL ESPINOZA','AYLLIN':'AILLYN'};
+const asesorCanon = v => { const k = String(v || '').trim().toUpperCase().replace(/\s+/g, ' '); return ASESOR_ALIAS[k] || k; };
 function rondaList() {
   const dia = $('#rDia').value || hoyS(), t = $('#rTipo').value, sd = $('#rSede').value, ff = $('#rFecha').value;
   let L = activos().map(o => ({o, e:evalO(o, dia)}));
   if (sd) L = L.filter(x => x.o.sede === sd);
   if (ff) L = L.filter(x => x.o.fGilde === ff);
+  // filtros rápidos de la ronda: buscar (placa, modelo, asesor, trabajador), etapa, estado y trabajador
+  const rq = norm(($('#rQ') || {}).value || ''), ret = ($('#rEt') || {}).value || '', res = ($('#rEs') || {}).value || '', rpe = ($('#rPer') || {}).value || '', ras = ($('#rAs') || {}).value || '';
+  if (rq) L = L.filter(x => [x.o.placa, x.o.modelo, x.o.color, x.o.asesorAgp, x.o.asesorLenoir, x.o.planchador, x.o.pintor, x.o.sede, x.o.ot].some(v => norm(v).includes(rq)));
+  if (ret) L = L.filter(x => x.o.etapa === ret);
+  if (res) L = L.filter(x => x.o.estado === res);
+  if (rpe) L = L.filter(x => x.o.planchador === rpe || x.o.pintor === rpe);
+  if (ras) L = L.filter(x => asesorCanon(x.o.asesorAgp) === ras);
   if (t === 'atrasados') L = L.filter(x => x.e.nivel === 'roja');
   if (t === 'atencion') L = L.filter(x => ['roja','naranja','paralizado','amarilla'].includes(x.e.nivel));
   L.sort((a, b) => String(a.o.sede).localeCompare(String(b.o.sede)) || String(a.o.fGilde || '9').localeCompare(String(b.o.fGilde || '9')));
@@ -284,7 +298,7 @@ const rSec = r => r[17] ? 3 : r[13] === 'ATRASADO' ? 0 : r[13] === 'HOY SE ENTRE
 const porAbrir = os => os.every(o => o.otProvisional || !String(o.ot || '').trim()) && (os.every(o => !(+o.horas) && !(+o.panos)) || os.every(o => norm(o.etapa) === 'SININFO'));
 function rondaAgrupar(L, dia) {
   const G = new Map(); L.forEach(x => { const k = norm(x.o.placa); if (!G.has(k)) G.set(k, []); G.get(k).push(x); });
-  const rows = [], niv = [], ids = [];
+  const rows = [], niv = [], ids = [], inf = [];
   G.forEach(xs => {
     xs.sort((a, b) => String(a.o.ot || '').localeCompare(String(b.o.ot || '')));
     const w = xs.slice().sort((a, b) => (NIV[b.e.nivel] || {r:0}).r - (NIV[a.e.nivel] || {r:0}).r)[0], o = w.o;
@@ -295,18 +309,41 @@ function rondaAgrupar(L, dia) {
     const es = estEntrega(xs.map(x => x.o), dia);
     rows.push([o.placa, '', o.modelo || '', o.color || '', uno(x => x.sede), uno(x => x.asesorAgp), uno(x => x.planchador), suma(x => x.horas), uno(x => x.pintor), suma(x => x.panos),
       ult(x => x.fTerm), ult(x => x.fGilde), (porAbrir(xs.map(x => x.o)) ? 'FALTA ABRIR OT' : uno(x => x.etapa)), sitEntrega(o, w.e, dia), NIV[w.e.nivel].t, es ? fmt(es.f) : '', es && es.tarde ? 1 : 0, porAbrir(xs.map(x => x.o)) ? 1 : 0, xs.map(x => x.o.fIngreso).filter(Boolean).sort()[0] || '']);
-    niv.push(w.e.nivel); ids.push(o._id);
+    niv.push(w.e.nivel); ids.push(o._id); inf.push({ids:xs.map(x => x.o._id), et:[...new Set(xs.map(x => x.o.etapa || ''))], es:[...new Set(xs.map(x => x.o.estado || ''))]});
   });
   const ix = rows.map((r, i) => i).sort((a, b) => rSec(rows[a]) - rSec(rows[b]) || String(rows[a][18] || '9').localeCompare(String(rows[b][18] || '9')) || a - b);  // en cada sección, del que entró primero
-  return {rows:ix.map(i => rows[i]), niv:ix.map(i => niv[i]), ids:ix.map(i => ids[i])};
+  return {rows:ix.map(i => rows[i]), niv:ix.map(i => niv[i]), ids:ix.map(i => ids[i]), inf:ix.map(i => inf[i])};
 }
-function rRow(r, niv, id) { // r = fila de 15 columnas, igual que el PDF
+// etapa y estado general del carro, para cambiarlos desde la misma fila (todas sus OT a la vez)
+function rSelHTML(inf, placa) {
+  if (!inf || !can('et')) return '';
+  const etapas = (S.cfg.etapas || DEF_ET).map(x => x.n), ids = esc(inf.ids.join(','));
+  const sel = (vals, lista, campo, tit) => { const v = vals.length === 1 ? vals[0] : ''; const L = v && !lista.includes(v) ? [v].concat(lista) : lista;
+    return '<label class="rsel"><span>' + tit + '</span><select data-rcambio="' + campo + '" data-ids="' + ids + '" data-placa="' + esc(placa) + '" aria-label="' + tit + ' de ' + esc(placa) + '">' + (v ? '' : '<option value="" selected disabled>Varias: ' + esc(vals.join(' / ')) + '</option>') + L.map(x => '<option' + (x === v ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></label>'; };
+  return '<div class="rsels">' + sel(inf.et, etapas, 'etapa', 'Etapa') + (can('est') ? sel(inf.es, ESTADOS, 'estado', 'Estado') : '') + '</div>';
+}
+async function rondaCambiar(sel) {
+  const campo = sel.dataset.rcambio, val = sel.value, placa = sel.dataset.placa, ids = sel.dataset.ids.split(',').filter(Boolean); if (!val) return;
+  if (campo === 'estado' && ['ENTREGADO','RECHAZADO','PERDIDA','DEVOLUCION','FUERA DE TALLER'].includes(val) && !confirm(placa + ' pasa a ' + val + ' y sale de la ronda. ¿Seguro?')) { ronda(); return; }
+  sel.disabled = true;
+  await guard(async () => {
+    const now = new Date().toISOString(), hoy = hoyS();
+    for (const id of ids) { const o = S.ord.get(id); if (!o || o[campo] === val) continue;
+      const up = {ultimaAct:now, ultimoUid:S.me}, et = campo === 'etapa' ? val : o.etapa, es = campo === 'estado' ? val : o.estado;
+      if (campo === 'etapa') { up.etapa = val; up.etapaDesde = hoy; } else { up.estado = val; if (val === 'ENTREGADO' && !o.fSalida) up.fSalida = hoy; }
+      await updOrden(id, up);
+      await addHist(o, 'cambio', [o.estado, o.etapa].join(' / '), [es, et].join(' / '), 'Desde la ronda', {estadoAnt:o.estado, estadoNuevo:es, etapaAnt:o.etapa, etapaNueva:et}); }
+    saved(placa + ': ' + (campo === 'etapa' ? 'etapa' : 'estado') + ' ' + val + (ids.length > 1 ? ' (sus ' + ids.length + ' OT)' : '') + '.');
+  });
+  if (S.view === 'ronda') ronda();
+}
+function rRow(r, niv, id, inf) { // r = fila de 15 columnas, igual que el PDF
   const sit = r[13];
   return '<tr class="row"' + (id ? ' data-id="' + esc(id) + '"' : '') + '><td class="bar" style="background:' + (NIV[niv] || NIV.revisar).c + '"></td>' +
     '<td class="c-pl"><b>' + esc(r[0]) + '</b><div class="sm">' + esc([r[2], r[3]].filter(Boolean).join(' · ') || '—') + '</div></td>' +
     '<td class="c-x">' + esc(r[4]) + '<div class="sm">' + esc(r[5]) + '</div></td>' +
     '<td class="c-x">' + (r[6] ? esc(r[6]) + ' · ' + esc(r[7]) + ' h' : '<span class="motivo">—</span>') + '<div class="sm">' + (r[8] ? esc(r[8]) + ' · ' + esc(r[9]) + ' paños' : '') + '</div></td>' +
-    '<td class="c-et"><span>' + esc(r[12]) + '</span>' + (r[17] && id ? '<div style="margin-top:6px">' + abrirOtBtn(id, r[0]) + '</div>' : '<div class="sm r-pp">' + esc([r[6], r[8]].filter(Boolean).join(' / ')) + '</div>') + '</td>' +
+    '<td class="c-et">' + (inf && can('et') && !r[17] ? rSelHTML(inf, r[0]) : '<span>' + esc(r[12]) + '</span>') + (r[17] && id ? '<div style="margin-top:6px">' + abrirOtBtn(id, r[0]) + '</div>' : '<div class="sm r-pp">' + esc([r[6], r[8]].filter(Boolean).join(' / ')) + '</div>') + '</td>' +
     '<td class="nw c-fi">' + (r[18] ? esc(fmt(r[18])) : '<span class="motivo">—</span>') + '</td>' +
     '<td class="c-x nw">' + esc(r[10]) + '</td><td class="nw c-fg">' + (esc(r[11]) || '<span class="motivo">sin fecha</span>') + '</td>' +
     '<td class="nw c-sg"' + (r[16] ? ' style="color:var(--rojo);font-weight:700" title="Según lo que suele tardar, no llega a la F. Gilde"' : '') + '>' + (r[15] ? esc(r[15]) : '<span class="motivo">—</span>') + '</td>' +
@@ -316,9 +353,9 @@ function ronda() {
   if (!S.estTab) estCargar().then(() => { if (S.view === 'ronda' && !S.rondaVer) ronda(); });
   const R = S.rondaVer, t = $('#rTipo').value, sd = $('#rSede').value, ff = $('#rFecha').value;
   $('#rVer').innerHTML = R ? '<div class="note fx" style="margin-top:0"><span class="sp">Estás viendo la ronda guardada del <b>' + fmt(R.dia) + '</b> (generada ' + fmtTs(R.ts) + '). No cambia aunque cambien los carros.</span><button class="btn s" id="bRhoy">Volver a la ronda de hoy</button></div>' : '';
-  let rows, niv, ids, base;
+  let rows, niv, ids, inf = [], base;
   if (R) { rows = R.rows; niv = R.niv; ids = []; base = R.rows.map((r, i) => ({sit:r[13], niv:R.niv[i]})); }
-  else { const {dia, L} = rondaList(); ({rows, niv, ids} = rondaAgrupar(L, dia));
+  else { const {dia, L} = rondaList(); ({rows, niv, ids, inf} = rondaAgrupar(L, dia));
     const A = rondaAgrupar(activos().map(o => ({o, e:evalO(o, dia)})), dia); base = A.rows.map((r, i) => ({sit:r[13], niv:A.niv[i]})); }  // se cuenta por carro, no por OT
   const cnt = f => base.filter(f).length;
   $('#rHero').innerHTML = '<div class="tot"><b>' + rows.length + '</b><span>vehículos en esta ronda</span></div><div class="chipsal" role="group" aria-label="Tipo de ronda">' +
@@ -327,10 +364,11 @@ function ronda() {
         .map(([k, l, n, c]) => '<button type="button" class="chipal' + (t === k ? ' on' : '') + '" data-rt="' + k + '" aria-pressed="' + (t === k) + '"><i style="background:' + c + '"></i>' + l + ' <b>' + n + '</b></button>').join('')) + '</div>';
   $('#rChips').innerHTML = R ? '' : (sd ? '<span class="fchip">Sede: ' + esc(sd) + '<button type="button" data-rclr="rSede" aria-label="Quitar sede">×</button></span>' : '') + (ff ? '<span class="fchip">Salen el ' + fmt(ff) + '<button type="button" data-rclr="rFecha" aria-label="Quitar fecha">×</button></span>' : '');
   const nf = (sd ? 1 : 0) + (ff ? 1 : 0); $('#rCnt').textContent = nf; $('#rCnt').classList.toggle('hide', !nf);
+  const nq = ['#rQ', '#rEt', '#rEs', '#rPer', '#rAs'].filter(x => $(x) && $(x).value).length; if ($('#rFclr')) $('#rFclr').classList.toggle('hide', !nq);
   $('#rSub').textContent = R ? 'Ronda guardada del ' + fmt(R.dia) : 'Ronda del ' + fmt($('#rDia').value || hoyS()) + ' · se arma sola con los datos de la app.';
   let sec = -1;
   $('#rBody').innerHTML = rows.length ? rows.map((r, i) => { const k = rSec(r), cab = k !== sec ? (sec = k, '<tr class="rsec" style="--k:' + RSEC[k][1] + '"><td colspan="10"><b>' + RSEC[k][0] + '</b><span>' + rows.filter(x => rSec(x) === k).length + '</span></td></tr>') : '';
-    return cab + rRow(r, niv[i], ids[i]); }).join('') : '<tr><td colspan="10"><div class="empty">No hay vehículos para esta ronda.</div></td></tr>';
+    return cab + rRow(r, niv[i], ids[i], inf[i]); }).join('') : '<tr><td colspan="10"><div class="empty">No hay vehículos para esta ronda.</div></td></tr>';
 }
 
 /* ---------- llegadas y salidas ---------- */
@@ -2873,6 +2911,7 @@ document.addEventListener('click', ev => {
   if (b.matches && b.matches('th[data-s]')) { const k = b.dataset.s; S.sort = S.sort && S.sort.k === k ? (S.sort.d > 0 ? {k, d:-1} : null) : {k, d:k === 'prio' ? -1 : 1}; tablero(); return; }
   const mvr = t.closest('tr[data-mvo]'); if (mvr && !t.closest('button')) { movDet(mvr.dataset.mvo); return; }
   const mmf = t.closest('[data-mmficha]'); if (mmf) { $('#mdMov').classList.remove('on'); ficha(mmf.dataset.mmficha); return; }
+  if (t.closest('tr.row') && t.closest('.rsels,select,input,label.rsel')) return;  // las listas de etapa/estado de la ronda no abren la ficha
   const row = t.closest('tr.row,a.lnk'); if (row && row.dataset.id && !t.closest('button')) { ev.preventDefault(); if (S.ord.has(row.dataset.id)) ficha(row.dataset.id); return; }
   if (t.id === 'fClose' || t.id === 'dr') { closeF(); return; }
   const otf = t.closest('[data-otficha]'); if (otf) { const id = otf.dataset.otficha; closeF(); S.ot = null; otAbrir(id); return; }
@@ -2937,6 +2976,7 @@ document.addEventListener('click', ev => {
   if (t.closest('#bRopt')) { $('#mdRopt').classList.add('on'); return; }
   if (t.id === 'bRguard') { rondaHistSel(); $('#mdRguard').classList.add('on'); return; }
   if (t.id === 'bRclr') { $('#rSede').value = ''; $('#rFecha').value = ''; return ronda(); }
+  if (t.id === 'rFclr') { ['#rQ', '#rEt', '#rEs', '#rPer', '#rAs'].forEach(x => $(x).value = ''); return ronda(); }
   if (t.id === 'bAsXls' && S.asigP) { const {m, p, qn} = S.asigP, sh = [];
     ['PLANCHADO', 'PINTURA'].forEach(esp => { sh.push(['Producción ' + esp.toLowerCase(), [esp === 'PLANCHADO' ? 'PLANCHADOR' : 'PINTOR', 'ENTREGADO', 'EN PROCESO', 'TOTAL'], produccion(p, esp).map(([n, r]) => [n, r2(r.ent), r2(r.pro), r2(r.ent + r.pro)])]);
       sh.push(['Asignación ' + esp.toLowerCase(), [esp === 'PLANCHADO' ? 'PLANCHADOR' : 'PINTOR', ...ASIG_COLS.map(c => c[0] + ' ' + c[1]), 'TOTAL ASIGNADO', 'TOTAL ENTREGADO', 'TOTAL GENERAL'], asignacion(m, esp).map(([n, v]) => [n, ...v.map(r2), r2(ASIG_ASIGNADO.reduce((s, k) => s + v[k], 0)), r2(v.slice(0, 5).reduce((s, x) => s + x, 0)), r2(v.reduce((s, x) => s + x, 0))])]); });
@@ -2968,7 +3008,9 @@ document.addEventListener('input', ev => { const t = ev.target;
 });
 document.addEventListener('toggle', ev => { const d = ev.target; if (d.matches && d.matches('details.sec[data-k]')) { if (d.open) S.openSec.add(d.dataset.k); else S.openSec.delete(d.dataset.k); } }, true);
 ['#fQ','#fSede','#fCia','#fEtapa','#fEstado','#fAl','#fD1','#fD2','#fEnt','#fGrp','#fCols'].forEach(s => $(s).addEventListener('input', tablero));
-['#rDia','#rTipo','#rSede','#rFecha'].forEach(s => $(s).addEventListener('input', () => { S.rondaVer = null; ronda(); }));
+['#rDia','#rTipo','#rSede','#rFecha','#rEt','#rEs','#rPer','#rAs'].forEach(s => $(s).addEventListener('input', () => { S.rondaVer = null; ronda(); }));
+let rQT = 0; $('#rQ').addEventListener('input', () => { clearTimeout(rQT); rQT = setTimeout(() => { S.rondaVer = null; ronda(); }, 200); });
+document.addEventListener('change', e => { const s = e.target.closest && e.target.closest('[data-rcambio]'); if (s) rondaCambiar(s); });
 ['#rpQ','#rpEst'].forEach(s => $(s).addEventListener('input', repuestos));
 ['#hQ','#hTipo'].forEach(s => $(s).addEventListener('input', historial));
 ['#misQ','#misEnt'].forEach(s => $(s).addEventListener('input', misView));
