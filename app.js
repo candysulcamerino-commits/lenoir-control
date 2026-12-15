@@ -34,7 +34,7 @@ delete ROLES.ASESOR.rep;  // los repuestos los agrega y recibe almacén (y jefe,
 const ROL_LIST = ['PENDIENTE','DEVELOPER','JEFE','ADMINISTRADOR','ASESOR','CONTROL DE CALIDAD','SUPERVISOR','ALMACEN','PANTALLA','TRABAJADOR','CHOFER','INACTIVO'];
 const VIEWS_ED = ['tablero','atencion','mov','ronda','prod','ot','pre','repuestos','meta','asig','tper','dashboard','historial','config'];
 const viewsOf = r => viewsOf0(r).filter(v => v !== 'config' || !!(ROLES[r] || {}).sis);
-const viewsOf0 = r => r === 'SUPERVISOR' ? ['tablero','atencion','ronda','prod'] : r === 'ALMACEN' ? ['repuestos'] : r === 'PANTALLA' ? ['tv'] : ROLES[r] && ROLES[r].ver ? VIEWS_ED.filter(v => ((v !== 'ot' && v !== 'pre') || ROLES[r].erp) && (v !== 'tper' || ROLES[r].cfg)).flatMap(v => v === 'dashboard' && ROLES[r].liq ? ['liq', v] : [v]) : r === 'TRABAJADOR' ? ['mis','buscar'] : r === 'CHOFER' ? ['chofer','buscar'] : [];
+const viewsOf0 = r => r === 'SUPERVISOR' ? ['tablero','atencion','ronda','prod'] : r === 'ALMACEN' ? ['repuestos'] : r === 'PANTALLA' ? ['tv'] : ROLES[r] && ROLES[r].ver ? VIEWS_ED.filter(v => ((v !== 'ot' && v !== 'pre') || ROLES[r].erp) && (v !== 'tper' || ROLES[r].cfg)).flatMap(v => v === 'dashboard' && ROLES[r].liq ? ['liq', v] : [v]) : r === 'TRABAJADOR' ? (S.esChofer ? ['mis','chofer','buscar'] : ['mis','buscar']) : r === 'CHOFER' ? ['chofer','buscar'] : [];
 const TIPOS_T = ['ORIGINAL','AMPLIACION','INTERNO','RECLAMO','REPROCESO'];
 const RESP_T = ['PLANCHADOR','PINTOR','MECANICO','OTRO'];
 const DEF_ET = [
@@ -1769,7 +1769,7 @@ async function setPerf(id, patch, msg) { await guard(async () => { await q(sb.fr
 /* ---------- llegada / salida con fotos (chofer y supervisión) ---------- */
 function movFormHTML(placa) {
   const ch = catL('CHOFER'), me = (S.persona || '').toUpperCase();
-  if (me && !ch.includes(me) && S.role === 'CHOFER') ch.unshift(me);
+  if (me && !ch.includes(me) && (S.role === 'CHOFER' || S.esChofer)) ch.unshift(me);
   return '<form id="fMov" autocomplete="off">' +
     '<div class="stp">1 · ¿Qué vas a registrar?</div><div class="seg seg3" role="group" aria-label="Tipo de registro"><button type="button" data-tipo="RECOJO" class="' + (S.movTipo === 'RECOJO' ? 'on' : '') + '" aria-pressed="' + (S.movTipo === 'RECOJO') + '">RECOGÍ EN SEDE</button><button type="button" data-tipo="LLEGADA" class="' + (S.movTipo === 'LLEGADA' ? 'on' : '') + '" aria-pressed="' + (S.movTipo === 'LLEGADA') + '">LLEGA AL TALLER</button><button type="button" data-tipo="SALIDA" class="' + (S.movTipo === 'SALIDA' ? 'on' : '') + '" aria-pressed="' + (S.movTipo === 'SALIDA') + '">SALE DEL TALLER</button></div>' +
     '<div class="stp">2 · Placa</div><input class="big" name="placa" id="mvPlaca" value="' + esc(placa || '') + '" placeholder="ABC-123" required autocapitalize="characters" aria-label="Placa"><div class="sugg" id="mvSugg"></div><div id="mvInfo" class="motivo" style="margin-top:6px"></div>' +
@@ -1963,7 +1963,7 @@ async function otAbrir(id) {
     lin:lin.map(l => ({codigo:l.codigo, descripcion:l.descripcion || '', moneda:l.moneda || 'S', costo_total:l.costo_total ?? 0, cantidad:l.cantidad ?? 0, precio:l.precio ?? 0, dscto:l.dscto ?? 0,
       trabajador:l.trabajador || '', costo_hora:l.costo_hora ?? '', horas:l.horas ?? 0, minutos:l.minutos ?? 0, pago:l.pago ?? ''}))};
   const T = S.ot;  // esta apertura; si se abre otra orden (o la misma otra vez) mientras carga, no se mezclan las líneas
-  if (!cab && id) { // orden que vino del Excel/ERP: mano de obra desde el detalle del ERP (o, si no hay, su planchador y pintor)
+  if ((!cab || !lin.length) && id) { // orden que vino del Excel/ERP (o solo marcada como cerrada, sin líneas): mano de obra desde el detalle del ERP (o, si no hay, su planchador y pintor)
     const E = o.ot ? (await soft(q(sb.rpc('erp_detalle_de', {p_placas:[norm(o.placa)], p_ots:[String(o.ot)]})))).filter(e => String(e.ot) === String(o.ot)).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo)) || a.seq - b.seq) : [];
     if (S.ot !== T) return;
     T.lin = [];
@@ -2724,9 +2724,12 @@ async function handleSession(session) {
   let p = null; try { const d = await q(sb.from('perfiles').select('*').eq('id', S.me).limit(1)); p = d[0]; } catch (e) {}
   if (!p) { showAuth('pend', 'No se encontró tu perfil. Si acabas de crear la cuenta, espera unos segundos y pulsa "Ya me aprobaron".'); return; }
   if (!setPerfil(p)) return;
-  if (S.started) return; S.started = true; navRole();
+  if (S.started) return; S.started = true;
+  // un trabajador que también está en la lista de Choferes registra llegadas y salidas
+  if (S.role === 'TRABAJADOR') { try { S.esChofer = (await q(sb.rpc('soy_chofer'))) === true; } catch (e) { S.esChofer = false; } }
+  navRole();
   if (isEd()) { await loadAll(); subscribe(); }
-  else if (S.role === 'TRABAJADOR') await loadMis();
+  else if (S.role === 'TRABAJADOR') { await loadMis(); if (S.esChofer) { setCat(await soft(q(sb.from('catalogos').select('lista,valor,orden,activo').eq('lista', 'CHOFER').order('orden')))); await loadMovs(); renderAll(); } }
   else if (S.role === 'CHOFER') await loadChofer();
   else if (S.role === 'PANTALLA') { try { S.tvArea = localStorage.getItem('lenoirTvArea') || 'gen'; } catch (e) {} document.body.classList.add('tvmode'); await loadTV(); }
 }

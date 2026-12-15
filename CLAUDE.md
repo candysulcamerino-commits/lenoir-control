@@ -16,7 +16,7 @@ La desarrolla Candy (rol DEVELOPER). Responder siempre en **español**, simple y
 - Nunca poner la llave secreta (`sb_secret_…`) en el código.
 - No tocar el Excel ni el Google Sheets originales de la jefa.
 - Lo que se registra en la app (llegadas, fotos, historial, cambios hechos en la app) nunca se pisa con datos del Excel.
-- Roles: DEVELOPER (Candy, ve Configuración), ADMINISTRADOR (ve Liquidaciones), SUPERVISOR, CONTROL DE CALIDAD, TRABAJADOR (Mis trabajos + Buscar placa, sin montos), CHOFER (Registrar llegada/salida + Buscar placa), ALMACEN (solo Repuestos: agrega, edita y marca Recibido), PANTALLA (TVs del taller: solo «Pantalla del taller», sin montos ni F. Gilde).
+- Roles: DEVELOPER (Candy, ve Configuración), ADMINISTRADOR (ve Liquidaciones), SUPERVISOR, CONTROL DE CALIDAD, TRABAJADOR (Mis trabajos + Buscar placa, sin montos; si su «nombre en el taller» está en la lista de Choferes, también «Registrar» llegada/salida: `soy_chofer()`, `S.esChofer`, migración `trabajador_que_es_chofer`), CHOFER (Registrar llegada/salida + Buscar placa), ALMACEN (solo Repuestos: agrega, edita y marca Recibido), PANTALLA (TVs del taller: solo «Pantalla del taller», sin montos ni F. Gilde).
 
 ## Carga del Excel de la ronda
 Se pasa el Excel a CSV, se sube a `stg_ordenes`, `stg_trabajos` y `stg_repuestos`, y se ejecuta `select * from lenoir_importar();`.
