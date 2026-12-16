@@ -1632,7 +1632,7 @@ function ficha(id, keep) {
     (can('repro') ? '<details class="tadd"><summary>+ Registrar reproceso</summary><form class="f" id="fRepro"><label>¿En qué visita se hizo mal?<select name="origen">' + vis.map(x => '<option value="' + esc(x._id) + '">' + esc((x.ot ? 'OT ' + x.ot : 'sin OT') + (x.fIngreso ? ' · ' + fmt(x.fIngreso) : '') + (x._id === id ? ' (esta)' : '')) + '</option>').join('') + '</select></label><label>Responsable<select name="rtipo">' + opts(RESP_T, 'PLANCHADOR') + '</select></label><label>Nombre<input name="resp" list="lPers2" required></label><label>Falla<select name="falla" required>' + opts(catL('FALLA'), '', 'Elige la falla') + '</select></label><label class="w">Detalle<textarea name="detalle" placeholder="Qué se encontró"></textarea></label><label class="ck w"><input type="checkbox" name="crear" checked> Agregar un trabajo REPROCESO sin pago</label><div class="w"><button class="btn p">Registrar reproceso</button></div></form></details>' : ''));
 
   // llegadas, salidas y fotos
-  h += sec('mov', 'Llegadas, salidas y fotos (' + movs.length + ')', (movs.length ? '<div class="tl">' + movs.slice().sort((a, b) => String(b.ts).localeCompare(String(a.ts))).map(m => '<div><small>' + fmtTs(m.ts) + '</small><br><b>' + esc(m.tipo) + '</b> · chofer ' + esc(m.chofer) + (m.obs ? ' <i>«' + esc(m.obs) + '»</i>' : '') + '</div>').join('') + '</div>' : '<div class="motivo">Sin registros del chofer. ' + (o.fIngreso ? 'Según el Excel ingresó el ' + fmt(o.fIngreso) + '.' : '') + '</div>') + '<div id="fFotos">' + fotosHTML() + '</div>' +
+  h += sec('mov', 'Llegadas, salidas y fotos (' + movs.length + ')', (movs.length ? '<div class="tl">' + movs.slice().sort((a, b) => String(b.ts).localeCompare(String(a.ts))).map(m => '<div><small>' + fmtTs(m.ts) + '</small><br><b>' + esc(m.tipo) + '</b> · chofer ' + esc(m.chofer) + (m.obs ? ' <i>«' + esc(m.obs) + '»</i>' : '') + (puedeFotos() ? ' <button type="button" class="btn s" data-movmas="' + esc(m._id) + '">+ Agregar fotos</button>' : '') + '</div>').join('') + '</div>' : '<div class="motivo">Sin registros del chofer. ' + (o.fIngreso ? 'Según el Excel ingresó el ' + fmt(o.fIngreso) + '.' : '') + '</div>') + '<div id="fFotos">' + fotosHTML() + '</div>' +
     (can('mov') ? '<button class="btn" type="button" data-movp="' + esc(o.placa) + '">Registrar llegada o salida</button>' : ''));
 
   if (can('fecha')) h += sec('fecha', 'Cambiar fecha programada', '<div class="motivo">' + (S.role === 'DEVELOPER' ? 'La fecha programada nunca cambia sola. Solo el asesor, control de calidad y el jefe la reprograman, siempre con su motivo.' : 'Pon la nueva fecha y el motivo.') + '</div><form class="f" id="fFecha"><label>Fecha<select name="campo"><option value="f_gilde">F. GILDE (entrega)</option><option value="f_term">Fin de trabajos</option></select></label><label>Nueva fecha<input type="date" name="nuevo" required></label><label class="w">Motivo (obligatorio)<input name="motivo" required></label><div class="w"><button class="btn p">' + (can('fecha') ? 'Cambiar fecha' : 'Solicitar cambio') + '</button></div></form>');
@@ -1979,8 +1979,32 @@ function mvHoyRender() {
   $('#mvHoyN').textContent = L.length ? '(' + L.length + ')' : '';
   el.innerHTML = L.length ? L.map(m => { const t = MVT[m.tipo] || [m.tipo, '', 'llegada'];
     return '<div class="mvrow ' + String(m.tipo).toLowerCase() + '"><span class="hr">' + esc(fmtTs(m.ts).slice(11)) + '</span><i>' + ICO[t[2]] + '</i><div class="mi"><b>' + esc(m.placa || '') + '</b><span>' + esc(t[0]) + ' · ' + esc(m.chofer || '') + (m.obs ? ' · ' + esc(m.obs) : '') + '</span></div>' +
-      '<button type="button" class="btn s" data-movfotos="' + esc(m._id) + '">Fotos</button></div>'; }).join('')
+      '<span class="mvbt"><button type="button" class="btn s" data-movfotos="' + esc(m._id) + '">Fotos</button>' + (puedeFotos() ? '<button type="button" class="btn s" data-movmas="' + esc(m._id) + '">+ Fotos</button>' : '') + '</span></div>'; }).join('')
     : '<div class="motivo" style="text-align:center">Todavía no registraste nada hoy.</div>';
+}
+// subir fotos después, desde la galería, a un registro ya hecho (p. ej. las del recojo que no se subieron)
+const puedeFotos = () => ['DEVELOPER','JEFE','ADMINISTRADOR','ASESOR','SUPERVISOR','CONTROL DE CALIDAD','CHOFER'].includes(S.role) || !!S.esChofer;
+let fotosBusy = false;
+function agregarFotosMov(id) {
+  const m = (S.movs || []).find(x => String(x._id) === String(id)); if (!m) return toast('No se encontró el registro.');
+  if (fotosBusy) return toast('Espera, se están subiendo fotos.');
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = true;
+  inp.onchange = async () => {
+    const files = [...inp.files].slice(0, FOTOS_MAX), tot = files.length; if (!tot) return;
+    fotosBusy = true; let ok = 0, fail = 0, next = 0; const base = Date.now();
+    toast('Subiendo fotos… 0 de ' + tot);
+    const subir = async () => { while (next < tot) { const i = next++;
+      try { const blob = await comprimir(files[i]), path = m.ordenId + '/' + m._id + '-x' + (i + 1) + '-' + base + '.jpg';
+        const {error} = await sb.storage.from('fotos').upload(path, blob, {contentType:'image/jpeg'}); if (error) throw error;
+        await q(sb.from('fotos').insert({orden_id:m.ordenId, movimiento_id:m._id, ruta:path, tipo:m.tipo})); ok++; } catch (e) { fail++; }
+      toast('Subiendo fotos… ' + (ok + fail) + ' de ' + tot); } };
+    try { await Promise.all([subir(), subir(), subir()]);
+      const o = S.ord.get(m.ordenId); if (o && ok) { try { await addHist(o, 'movimiento', '', 'Fotos agregadas después a ' + m.tipo + ' · ' + ok + ' foto(s)', ''); } catch (e) {} }
+      toast(ok + ' foto(s) agregada(s) a ' + (m.placa || '') + (fail ? ' · ' + fail + ' no se subieron, inténtalo otra vez' : '') + '.');
+      if (S.ficha === m.ordenId) { loadFotos(m.ordenId); loadFichaHist(m.ordenId); }
+    } finally { fotosBusy = false; }
+  };
+  inp.click();
 }
 async function verFotosMov(id) {
   try { const d = await q(sb.from('fotos').select('ruta,tipo,ts').eq('movimiento_id', id).order('id'));
@@ -2914,6 +2938,7 @@ document.addEventListener('click', ev => {
   if (t.id === 'zoom' || t.id === 'zoomImg') { $('#zoom').classList.remove('on'); return; }
   if (b.dataset.zoom) { const g = [...(b.parentElement.closest('.thumbs,.mvthumbs') || b.parentElement).querySelectorAll('[data-zoom]')].map(x => x.dataset.zoom); visor(g.length ? g : [b.dataset.zoom], Math.max(0, g.indexOf(b.dataset.zoom))); return; }
   if (b.dataset.movfotos) { verFotosMov(b.dataset.movfotos); return; }
+  if (b.dataset.movmas) { agregarFotosMov(b.dataset.movmas); return; }
   if (b.dataset.mvforzar != null) { S.mvForzar = !S.mvForzar; if (!S.mvForzar) { const P = mvPermitidos(S.mvEst); if ((P.no || {})[S.movTipo]) S.movTipo = P.sug || null; } movSugg(true); return; }
   if (b.dataset.tipo) { setTipo(b.dataset.tipo); return; }
   const aot = t.closest && t.closest('[data-abrirot]'); if (aot) { ev.preventDefault(); abrirOtDe(aot.dataset.abrirot, aot.dataset.placa); return; }
