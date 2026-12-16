@@ -491,7 +491,7 @@ function repuestos() {
     const prox = pe.map(x => x.it.fEsperada).filter(f => f && f >= hoy).sort()[0], peor = PEOR[g.peor];
     return '<tr class="row rprow" data-rppl="' + esc(g.xs[0].k) + '" tabindex="0" role="button" aria-label="Ver repuestos de ' + esc(o.placa) + '"><td class="bar" style="background:' + (SEMC[peor] || 'var(--rev)') + '"></td>' +
       '<td class="c-pl"><b>' + esc(o.placa) + '</b><div class="sm">' + esc([o.modelo, o.color].filter(Boolean).join(' · ') || '—') + '</div></td>' +
-      '<td class="nw c-fi">' + (fmt(g.fi) || '—') + '</td><td class="c-ot nw">' + g.os.map(otTxt).join('<br>') + '</td>' +
+      '<td class="nw c-fi">' + (fmt(g.fi) || '—') + '</td><td class="c-ot nw">' + g.os.map(otTxt).join('<br>') + '<div class="sm">' + esc(rpQuien(g.os) || '') + '</div></td>' +
       '<td class="c-et"><b>' + (pe.length ? pe.length + ' pendiente' + (pe.length > 1 ? 's' : '') : 'Todo recibido') + '</b><span class="sm"> de ' + g.xs.length + ' repuesto' + (g.xs.length > 1 ? 's' : '') + '</span>' +
         '<div class="sm">' + ['ATRASADO', 'HOY SE RECIBE', 'EN FECHA', ''].filter(k => cnt[k]).map(k => cnt[k] + ' ' + SEMN[k]).join(' · ') + (prox ? (pe.length ? ' · ' : '') + 'próximo llega ' + fmt(prox) : '') + '</div></td>' +
       '<td class="c-al">' + (peor ? '<span class="pill" style="background:' + SEMC[peor] + '">' + peor + '</span>' : '') + '<span class="rpver">Ver repuestos ›</span></td></tr>'; }).join('')
@@ -508,7 +508,7 @@ function repuestos() {
     else { const o = (xs[0] ? xs[0].os : osP)[0], pe = xs.filter(x => !isRec(x)).sort((a, b) => (ord[a.s] ?? 3) - (ord[b.s] ?? 3) || String(a.it.fEsperada || '9').localeCompare(String(b.it.fEsperada || '9'))), rr = xs.filter(isRec);
       const osL = xs[0] ? xs[0].os : osP;
       $('#mdRepT').innerHTML = esc(o.placa) + ' <span class="rpsub">' + esc([o.modelo, o.color].filter(Boolean).join(' · ')) + ' · ' + osL.map(x => x.ot ? 'OT ' + x.ot : 'sin OT').join(', ') + (fiDe(osL) ? ' · ingresó ' + fmt(fiDe(osL)) : '') + '</span>';
-      $('#mdRepB').innerHTML = '<h3 class="rph">Pendientes (' + pe.length + ')</h3><div class="rplist">' + (pe.length ? pe.map(item).join('') : '<div class="motivo">No hay repuestos pendientes.</div>') + '</div>' +
+      $('#mdRepB').innerHTML = rpTrabajoHTML(osL) + '<h3 class="rph">Pendientes (' + pe.length + ')</h3><div class="rplist">' + (pe.length ? pe.map(item).join('') : '<div class="motivo">No hay repuestos pendientes.</div>') + '</div>' +
         (rr.length ? '<details class="rprec"><summary>Recibidos (' + rr.length + ')</summary><div class="rplist">' + rr.map(item).join('') + '</div></details>' : '') + rpFormHTML(); } }
   $('#rpMore').textContent = P.length > MAX ? 'Se muestran ' + MAX + ' de ' + P.length + ' carros. Usa la búsqueda para encontrar el resto.' : '';
 }
@@ -652,6 +652,21 @@ function misView() {
 
 /* ---------- detalle de la orden traído del ERP (reporte 17. Detalle de Ordenes) ---------- */
 const ERPA = {'01':['Planchado',' h','var(--c01)'],'02':['Pintura',' paños','var(--c02)'],'03':['Terceros','','#785c34'],'04':['Mecánica','','#4a6a8a'],'05':['Repuestos','','var(--mute)']};
+// quién trabaja el carro (planchador y pintor de sus OT abiertas), sin montos
+const rpQuien = os => { const u = f => [...new Set(os.map(f).filter(x => x && x !== 'S/P'))].join(' / ');
+  return [u(o => o.planchador) && 'Planchado: ' + u(o => o.planchador), u(o => o.pintor) && 'Pintura: ' + u(o => o.pintor)].filter(Boolean).join(' · '); };
+// trabajo de cada OT del carro: etapa, quién lo trabaja y lo que hay que hacer (planchado, pintura, terceros, mecánica)
+function rpTrabajoHTML(os) {
+  const sinCargar = os.some(o => o.ot && !(S.erpOt && S.erpOt.has(String(o.ot))));
+  if (sinCargar) erpLoad(os.map(o => o.placa), os.map(o => o.ot)).then(() => { if (S.rpModal && $('#mdRep').classList.contains('on')) repuestos(); });
+  return '<details class="rptrab" open><summary>Trabajo del carro</summary>' + os.map(o => {
+    const L = ((o.ot && S.erpOt && S.erpOt.get(String(o.ot))) || []).filter(r => r.codigo !== '05' && r.descripcion);
+    const per = [['Planchado', o.planchador], ['Pintura', o.pintor], ['Terceros', o.tercero], ['Mecánica', o.mecanica]].filter(x => x[1] && x[1] !== 'S/P' && isNaN(+x[1]));
+    return '<div class="rptot"><div class="rpth"><b>' + (o.ot ? 'OT ' + esc(o.ot) : 'Sin OT') + '</b><span class="pill" style="background:' + (ESTC[o.estado] || '#5b6573') + '">' + esc(o.estado || '—') + '</span><span>' + esc(o.etapa || '') + '</span>' + (llegD(o) ? '<span class="sm">llegó ' + esc(fmt(dOf(llegD(o)))) + '</span>' : '<span class="sm">todavía no llega</span>') + '</div>' +
+      '<div class="rpper">' + (per.length ? per.map(([k, v]) => '<span><small>' + k + '</small><b>' + esc(v) + '</b></span>').join('') : '<span class="motivo">Sin trabajadores asignados todavía.</span>') + '</div>' +
+      (L.length ? '<div class="rpdesc">' + L.map(r => '<div><i style="background:' + ((OT_COD[r.codigo] || [])[1] || 'var(--mute)') + '"></i><b>' + esc((OT_COD[r.codigo] || [ERPW[r.codigo] || r.codigo])[0]) + '</b><span>' + esc(String(r.descripcion).replace(/^(PLANCHADO|PINTURA|TERCEROS|MECANICA)\s*/i, '')) + '</span></div>').join('') + '</div>'
+        : '<div class="motivo">' + (sinCargar ? 'Cargando el trabajo…' : 'Esta OT no tiene el detalle del trabajo.') + '</div>') + '</div>'; }).join('') + '</details>';
+}
 const ERPW = {'01':'PLANCHADO','02':'PINTURA','03':'TERCEROS','04':'MECANICA','05':'REPUESTOS'};
 async function erpLoad(placas, ots) {
   if (!sb) return; S.erp = S.erp || new Map(); S.erpOt = S.erpOt || new Map();

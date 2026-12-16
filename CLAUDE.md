@@ -56,6 +56,7 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 ## Repuestos
 - Lista por placa: una fila por carro (placa, INGRESO, OT, cuántos pendientes y de qué semáforo, el peor semáforo), ordenada por INGRESO del más antiguo al más reciente. Al tocar la fila se abre el cuadro `#mdRep` solo con los repuestos de esa placa (`S.rpModal`): pendientes como tarjetas `.rpit` y «Recibidos (n)» plegado. No abre la ficha del carro. En el cuadro del carro, pestaña Repuestos, mismo diseño.
 - Rol ALMACEN (migración `rol_almacen`): `es_almacen()` = DEVELOPER/JEFE/ADMINISTRADOR/ALMACEN; ve `ordenes` y ve/crea/edita `repuestos`. En la app solo ve Repuestos. `can('rep')` (agregar, editar, Recibido) = DEVELOPER, JEFE, ADMINISTRADOR, ALMACEN; el ASESOR solo mira.
+- Trabajo del carro (v81): en la lista, debajo de la OT, quién lo trabaja (`rpQuien`); en el cuadro de la placa, arriba, «Trabajo del carro» (`rpTrabajoHTML`): por OT etapa, estado, si llegó, planchador/pintor/terceros/mecánica y lo que hay que hacer (01–04 de `erp_detalle_de`, sin repuestos ni montos). Lo ven ALMACEN y todos los que ven Repuestos.
 - «+ Agregar repuesto» (arriba: pide la placa de un carro en taller) y en el cuadro de la placa; «Editar» en cada repuesto (`rpFormHTML`, `guardarRepNuevo`). Los repuestos creados en la app tienen `fila` nula: la carga del Excel no los borra.
 
 ## TV del taller y Trabajos por persona
