@@ -324,13 +324,23 @@ function rSelHTML(inf, placa) {
 }
 async function rondaCambiar(sel) {
   const campo = sel.dataset.rcambio, val = sel.value, placa = sel.dataset.placa, ids = sel.dataset.ids.split(',').filter(Boolean); if (!val) return;
-  if (campo === 'estado' && ['ENTREGADO','RECHAZADO','PERDIDA','DEVOLUCION','FUERA DE TALLER'].includes(val) && !confirm(placa + ' pasa a ' + val + ' y sale de la ronda. ¿Seguro?')) { ronda(); return; }
+  if (campo === 'estado' && ['RECHAZADO','PERDIDA','DEVOLUCION','FUERA DE TALLER'].includes(val) && !confirm(placa + ' pasa a ' + val + ' y sale de la ronda. ¿Seguro?')) { ronda(); return; }
+  // ENTREGADO: la fecha de salida es el día que salió (la del chofer si la registró), no el día que se marca
+  let fSal = null;
+  if (campo === 'estado' && val === 'ENTREGADO') {
+    const ch = ids.map(i => S.ord.get(i)).filter(o => o && o.salidaTs).map(o => dOf(o.salidaTs)).sort().pop();
+    const r = prompt('¿Qué día salió ' + placa + ' del taller? (dd/mm/aaaa)', (d => { const x = pd(d); return pad(x.getDate()) + '/' + pad(x.getMonth() + 1) + '/' + x.getFullYear(); })(ch || hoyS())); if (r === null) { ronda(); return; }
+    const m = r.trim().match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
+    if (!m) { alert('Fecha no válida. Escríbela como 15/12/2026.'); ronda(); return; }
+    fSal = (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+    if (fSal > hoyS()) { alert('La fecha de salida no puede ser después de hoy.'); ronda(); return; }
+  }
   sel.disabled = true;
   await guard(async () => {
     const now = new Date().toISOString(), hoy = hoyS();
     for (const id of ids) { const o = S.ord.get(id); if (!o || o[campo] === val) continue;
       const up = {ultimaAct:now, ultimoUid:S.me}, et = campo === 'etapa' ? val : o.etapa, es = campo === 'estado' ? val : o.estado;
-      if (campo === 'etapa') { up.etapa = val; up.etapaDesde = hoy; } else { up.estado = val; if (val === 'ENTREGADO' && !o.fSalida) up.fSalida = hoy; }
+      if (campo === 'etapa') { up.etapa = val; up.etapaDesde = hoy; } else { up.estado = val; if (val === 'ENTREGADO') up.fSalida = fSal || o.fSalida || hoy; }
       await updOrden(id, up);
       await addHist(o, 'cambio', [o.estado, o.etapa].join(' / '), [es, et].join(' / '), 'Desde la ronda', {estadoAnt:o.estado, estadoNuevo:es, etapaAnt:o.etapa, etapaNueva:et}); }
     saved(placa + ': ' + (campo === 'etapa' ? 'etapa' : 'estado') + ' ' + val + (ids.length > 1 ? ' (sus ' + ids.length + ' OT)' : '') + '.');
