@@ -2359,6 +2359,8 @@ async function otGuardar() {
     const id = await q(sb.rpc('guardar_ot', {p:{orden_id:S.ot.id, gen, lineas:S.ot.lin.map((l, i) => Object.assign({}, l, {item:i + 1}))}}));
     S.ot.id = id; S.ot.dirty = false;
     const fr = await soft(q(sb.from('ordenes').select('*').eq('id', id))); if (fr[0]) { S.ord.set(id, fromRow(fr[0])); S.ot.gen.ot = fr[0].ot || ''; S.ot.vehPlaca = norm(fr[0].placa); }
+    // los trabajos de la orden (planchador/pintor) también: si se cambió o quitó a alguien, sale de su lista al instante
+    { const tr = await soft(q(sb.from('trabajos').select('*').eq('orden_id', id))); for (const [k, t] of [...S.trabRows]) if (t.ordenId === id) S.trabRows.delete(k); tr.forEach(t => S.trabRows.set(String(t.id), fromRow(t))); groupTrab(); }
     otCorrelativo();  // que se vea al instante en Carros en taller
     if (S.ot.fromPre) { try { await q(sb.rpc('proforma_estado', {p_id:S.ot.fromPre, p_estado:'APROBADO', p_orden:id})); S.preLista = null; } catch (e) {} S.ot.fromPre = null; }
     toast('Orden guardada. Ya está en Carros en taller.'); otEditor();
