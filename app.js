@@ -320,27 +320,48 @@ function rSelHTML(inf, placa) {
   const etapas = (S.cfg.etapas || DEF_ET).map(x => x.n), ids = esc(inf.ids.join(','));
   const sel = (vals, lista, campo, tit) => { const v = vals.length === 1 ? vals[0] : ''; const L = v && !lista.includes(v) ? [v].concat(lista) : lista;
     return '<label class="rsel"><span>' + tit + '</span><select data-rcambio="' + campo + '" data-ids="' + ids + '" data-placa="' + esc(placa) + '" aria-label="' + tit + ' de ' + esc(placa) + '">' + (v ? '' : '<option value="" selected disabled>Varias: ' + esc(vals.join(' / ')) + '</option>') + L.map(x => '<option' + (x === v ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></label>'; };
-  return '<div class="rsels">' + sel(inf.et, etapas, 'etapa', 'Etapa') + (can('est') ? sel(inf.es, ESTADOS, 'estado', 'Estado') : '') + '</div>';
+  return '<div class="rsels">' + sel(inf.et, etapas, 'etapa', 'Etapa') + (can('est') ? sel(inf.es, ESTADOS, 'estado', 'Estado') + '<button type="button" class="btn s rsalbtn" data-salida="' + ids + '" data-placa="' + esc(placa) + '">' + ICO_SAL + ' Salida</button>' : '') + '</div>';
+}
+/* ---------- Salida del vehículo: elegir en el calendario el día que salió ---------- */
+const CERR_SAL = ['ENTREGADO','RECHAZADO','PERDIDA','DEVOLUCION','FUERA DE TALLER'];
+const ICO_SAL = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px"><path d="M14 4h5v16h-5"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h11"/></svg>';
+function salidaAbrir(ids, placa) {
+  ids = (Array.isArray(ids) ? ids : String(ids).split(',')).filter(Boolean);
+  const os = ids.map(i => S.ord.get(i)).filter(o => o && !CERR_SAL.includes(o.estado)); if (!os.length) return toast('Ese carro ya no tiene órdenes abiertas.');
+  const hoy = hoyS(), ch = os.filter(o => o.salidaTs).map(o => dOf(o.salidaTs)).sort().pop(), d0 = ch || hoy;
+  const ayer = (() => { const d = pd(hoy); d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10); })();
+  S.salIds = os.map(o => o._id);
+  $('#mdSalT').textContent = 'Salida de ' + placa;
+  $('#mdSalB').innerHTML = '<p class="motivo" style="margin:0 0 12px">Elige el <b>día que salió</b> (o sale hoy) del taller. Las órdenes marcadas pasan a <b>ENTREGADO</b> con esa fecha.</p>' +
+    (ch ? '<div class="salch">El chofer registró la salida el <b>' + esc(fmtTs(os.find(o => o.salidaTs && dOf(o.salidaTs) === ch).salidaTs)) + '</b>.</div>' : '') +
+    '<div class="salcal"><label><span>Fecha de salida</span><input type="date" id="salF" value="' + d0 + '" max="' + hoy + '"></label>' +
+    '<div class="salq"><button type="button" class="chip" data-salq="' + hoy + '">Hoy</button><button type="button" class="chip" data-salq="' + ayer + '">Ayer</button>' + (ch && ch !== hoy && ch !== ayer ? '<button type="button" class="chip" data-salq="' + ch + '">Día del chofer</button>' : '') + '</div></div>' +
+    '<div class="salots">' + os.map(o => '<label class="ck"><input type="checkbox" data-salot="' + esc(o._id) + '" checked> <b>' + (o.ot ? 'OT ' + esc(o.ot) : 'sin OT') + '</b> <span class="motivo">' + esc([o.etapa, o.estado].filter(Boolean).join(' · ')) + '</span></label>').join('') + '</div>' +
+    '<div class="fx" style="justify-content:flex-end;gap:10px;margin-top:16px"><button type="button" class="btn" data-close>Cancelar</button><button type="button" class="btn p" id="salOk">Registrar salida</button></div>';
+  { const m = $('#mdSal'); if (m.parentNode !== document.body) document.body.appendChild(m); m.classList.add('on'); }
+}
+async function salidaGuardar() {
+  const f = $('#salF').value, hoy = hoyS(); if (!f) return toast('Elige la fecha de salida.');
+  if (f > hoy) return toast('La fecha no puede ser después de hoy.');
+  const ids = [...document.querySelectorAll('[data-salot]')].filter(c => c.checked).map(c => c.dataset.salot); if (!ids.length) return toast('Marca al menos una orden.');
+  await guard(async () => { const now = new Date().toISOString();
+    for (const id of ids) { const o = S.ord.get(id); if (!o) continue;
+      await updOrden(id, {estado:'ENTREGADO', fSalida:f, ultimaAct:now, ultimoUid:S.me});
+      await addHist(o, 'cambio', [o.estado, o.etapa].join(' / '), ['ENTREGADO', o.etapa].join(' / '), 'Salida del taller: ' + fmt(f), {estadoAnt:o.estado, estadoNuevo:'ENTREGADO', etapaAnt:o.etapa, etapaNueva:o.etapa}); }
+    $('#mdSal').classList.remove('on'); saved('Salida registrada el ' + fmt(f) + (ids.length > 1 ? ' (' + ids.length + ' OT)' : '') + '.');
+  });
+  if (S.view === 'ronda') ronda(); if (S.ficha && ids.includes(S.ficha)) ficha(S.ficha, true);
 }
 async function rondaCambiar(sel) {
   const campo = sel.dataset.rcambio, val = sel.value, placa = sel.dataset.placa, ids = sel.dataset.ids.split(',').filter(Boolean); if (!val) return;
   if (campo === 'estado' && ['RECHAZADO','PERDIDA','DEVOLUCION','FUERA DE TALLER'].includes(val) && !confirm(placa + ' pasa a ' + val + ' y sale de la ronda. ¿Seguro?')) { ronda(); return; }
-  // ENTREGADO: la fecha de salida es el día que salió (la del chofer si la registró), no el día que se marca
-  let fSal = null;
-  if (campo === 'estado' && val === 'ENTREGADO') {
-    const ch = ids.map(i => S.ord.get(i)).filter(o => o && o.salidaTs).map(o => dOf(o.salidaTs)).sort().pop();
-    const r = prompt('¿Qué día salió ' + placa + ' del taller? (dd/mm/aaaa)', (d => { const x = pd(d); return pad(x.getDate()) + '/' + pad(x.getMonth() + 1) + '/' + x.getFullYear(); })(ch || hoyS())); if (r === null) { ronda(); return; }
-    const m = r.trim().match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
-    if (!m) { alert('Fecha no válida. Escríbela como 15/12/2026.'); ronda(); return; }
-    fSal = (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
-    if (fSal > hoyS()) { alert('La fecha de salida no puede ser después de hoy.'); ronda(); return; }
-  }
+  if (campo === 'estado' && val === 'ENTREGADO') { ronda(); salidaAbrir(ids, placa); return; }
   sel.disabled = true;
   await guard(async () => {
     const now = new Date().toISOString(), hoy = hoyS();
     for (const id of ids) { const o = S.ord.get(id); if (!o || o[campo] === val) continue;
       const up = {ultimaAct:now, ultimoUid:S.me}, et = campo === 'etapa' ? val : o.etapa, es = campo === 'estado' ? val : o.estado;
-      if (campo === 'etapa') { up.etapa = val; up.etapaDesde = hoy; } else { up.estado = val; if (val === 'ENTREGADO') up.fSalida = fSal || o.fSalida || hoy; }
+      if (campo === 'etapa') { up.etapa = val; up.etapaDesde = hoy; } else { up.estado = val; }
       await updOrden(id, up);
       await addHist(o, 'cambio', [o.estado, o.etapa].join(' / '), [es, et].join(' / '), 'Desde la ronda', {estadoAnt:o.estado, estadoNuevo:es, etapaAnt:o.etapa, etapaNueva:et}); }
     saved(placa + ': ' + (campo === 'etapa' ? 'etapa' : 'estado') + ' ' + val + (ids.length > 1 ? ' (sus ' + ids.length + ' OT)' : '') + '.');
@@ -1603,7 +1624,7 @@ function ficha(id, keep) {
   const tot = k => Math.round(ts.filter(t => !t.sinPago).reduce((s, t) => s + (+t[k] || 0), 0) * 100) / 100;
   const valorT = money ? ts.reduce((s, t) => s + (+((S.montos.get(t._id) || {}).valor) || 0), 0) : 0;
 
-  let h = '<div class="dhead fx"><div class="sp"><h1>' + esc(o.placa) + ' <span style="color:var(--celD)">' + (o.ot ? 'OT ' + esc(o.ot) : 'sin OT') + '</span>' + (o.otProvisional ? '<span class="tag w">OT PROVISIONAL</span>' : '') + (o.pcPendiente ? '<span class="tag w">PC PENDIENTE</span>' : '') + '</h1><div class="sub">' + esc([o.marca, o.modelo, o.color].filter(Boolean).join(' · ')) + ' · ' + esc(o.sede || '') + ' · ' + esc(o.cia || '') + '</div><div class="fsub">' + alHTML(e) + estHTML(o.estado) + '<span class="motivo">etapa <b>' + esc(o.etapa || '—') + '</b>' + (o.fGilde ? ' · entrega ' + fmt(o.fGilde) : '') + '</span></div></div>' + (can('erp') ? '<button class="btn" type="button" data-otficha="' + esc(id) + '">Orden de trabajo</button>' : '') + '<button class="btn" id="fClose">← Volver</button></div>';
+  let h = '<div class="dhead fx"><div class="sp"><h1>' + esc(o.placa) + ' <span style="color:var(--celD)">' + (o.ot ? 'OT ' + esc(o.ot) : 'sin OT') + '</span>' + (o.otProvisional ? '<span class="tag w">OT PROVISIONAL</span>' : '') + (o.pcPendiente ? '<span class="tag w">PC PENDIENTE</span>' : '') + '</h1><div class="sub">' + esc([o.marca, o.modelo, o.color].filter(Boolean).join(' · ')) + ' · ' + esc(o.sede || '') + ' · ' + esc(o.cia || '') + '</div><div class="fsub">' + alHTML(e) + estHTML(o.estado) + '<span class="motivo">etapa <b>' + esc(o.etapa || '—') + '</b>' + (o.fGilde ? ' · entrega ' + fmt(o.fGilde) : '') + '</span></div></div>' + (can('est') && !CERR_SAL.includes(o.estado) ? '<button class="btn" type="button" data-salida="' + esc([id].concat(otras.filter(x => !CERR_SAL.includes(x.estado)).map(x => x._id)).join(',')) + '" data-placa="' + esc(o.placa) + '">' + ICO_SAL + ' Salida</button>' : '') + (can('erp') ? '<button class="btn" type="button" data-otficha="' + esc(id) + '">Orden de trabajo</button>' : '') + '<button class="btn" id="fClose">← Volver</button></div>';
   h += '<div class="note" style="border-left-color:' + NIV[e.nivel].c + (e.mot.length || e.proy ? '' : ';display:none') + '">' + (e.mot.length ? '<ul style="margin:0;padding-left:18px">' + e.mot.map(m => '<li>' + esc(m) + '</li>').join('') + '</ul>' : '') +
     (e.proy ? '<div' + (e.mot.length ? ' style="margin-top:6px"' : '') + '>Según su etapa, saldría alrededor del <b>' + fmt(e.proy) + '</b>' + (o.fGilde ? (e.proy > o.fGilde ? ' — <b style="color:var(--nara)">después</b> de su F. GILDE (' + fmt(o.fGilde) + ')' : ' — antes o en su F. GILDE (' + fmt(o.fGilde) + ')') : '') + '.</div>' : '') + '</div>';
   if (otras.length) h += '<div class="motivo">Esta placa tiene otras visitas u OT: ' + otras.map(x => '<a href="#" class="lnk" data-id="' + esc(x._id) + '">' + esc(x.ot || 'sin OT') + ' (' + esc(x.estado || '') + (x.fIngreso ? ', ' + fmt(x.fIngreso) : '') + ')</a>').join(', ') + '. Cada una lleva su propio seguimiento.</div>';
@@ -1707,10 +1728,11 @@ async function guardarCambio(form, soloAv) {
   const et = soloAv ? o.etapa : fd.get('etapa'), es = soloAv || !can('est') ? o.estado : fd.get('estado'), obs = (fd.get('obs') || '').trim();
   if (soloAv && !obs) return toast('Escribe el avance en la observación.');
   if (!soloAv && et === o.etapa && es === o.estado && !obs) return toast('No hay cambios.');
+  if (es === 'ENTREGADO' && o.estado !== 'ENTREGADO') { salidaAbrir([o._id], o.placa); return toast('Elige el día que salió el carro.'); }
   await guard(async () => {
     const up = {ultimaAct:now, ultimoUid:S.me};
     if (et !== o.etapa) { up.etapa = et; up.etapaDesde = hoy; }
-    if (es !== o.estado) { up.estado = es; if (es === 'ENTREGADO' && !o.fSalida) up.fSalida = hoy; }
+    if (es !== o.estado) { up.estado = es; }
     await updOrden(o._id, up);
     if (et !== o.etapa || es !== o.estado) await addHist(o, 'cambio', [o.estado, o.etapa].join(' / '), [es, et].join(' / '), obs, {estadoAnt:o.estado, estadoNuevo:es, etapaAnt:o.etapa, etapaNueva:et});
     else await addHist(o, 'avance', '', o.etapa, obs);
@@ -1849,7 +1871,7 @@ function movFormHTML(placa) {
     '<div class="stp"><b>1</b> Placa del carro</div><input class="big" name="placa" id="mvPlaca" value="' + esc(placa || '') + '" placeholder="ABC-123" required autocapitalize="characters" aria-label="Placa"><div class="sugg" id="mvSugg"></div><div id="mvEstado"></div>' +
     '<div class="stp"><b>2</b> ¿Qué pasó con el carro?</div><div class="mvtipos" role="group" aria-label="Tipo de registro">' +
       Object.entries(MVT).map(([k, [t, d, ic]]) => '<button type="button" class="mvtp" data-tipo="' + k + '" aria-pressed="false"><i>' + ICO[ic] + '</i><span><b>' + t + '</b><small>' + d + '</small></span><em class="mvlock"></em></button>').join('') +
-    '</div><div id="mvInfo" style="margin-top:8px"></div>' +
+    '</div><div id="mvOjo" style="margin-top:8px"></div><div id="mvInfo" style="margin-top:8px"></div>' +
     '<div class="stp"><b>3</b> Chofer</div><select name="chofer" style="width:100%" aria-label="Chofer">' + opts(ch, ch.includes(me) ? me : '', 'Elige el chofer') + '</select>' +
     '<div class="stp"><b>4</b> Fotos del carro <span class="mvreq" id="mvReq"></span></div><div class="foto-dos"><label class="foto-in"><input type="file" accept="image/*" capture="environment" id="mvFotos"><i>' + ICO.cam + '</i><span>Tomar foto</span></label><label class="foto-in"><input type="file" accept="image/*" multiple id="mvFotosG"><i>' + ICO.gal + '</i><span>Elegir de la galería</span></label></div><div class="mvcnt" id="mvCnt"></div><div class="mvthumbs" id="mvPrev"></div>' +
     '<div class="stp">Observación <span class="mvreq">opcional</span></div><textarea name="obs" placeholder="Ej. llegó en grúa, rayón en la puerta"></textarea>' +
@@ -1874,14 +1896,16 @@ function mvPermitidos(e) {
   const f = e && e.o ? e.o : {}, cuando = f.llegada_ts ? fmtTs(f.llegada_ts) : f.f_ingreso ? fmt(f.f_ingreso) : '';
   if (!e) return {};
   if (e.k === 'dentro') return {sug:'SALIDA', no:{RECOJO:'Ya está en el taller', LLEGADA:'Ya llegó' + (cuando ? ' (' + cuando + ')' : '')}};
-  if (e.k === 'camino') return {sug:'LLEGADA', no:{RECOJO:'Ya registraste el recojo', SALIDA:'Todavía no llega al taller'}};
-  return {sug:null, no:{SALIDA:'No está en el taller'}};
+  // la SALIDA nunca se bloquea: si la app no lo tiene dentro del taller solo se avisa (puede faltar su llegada o ya estar ENTREGADO)
+  if (e.k === 'camino') return {sug:'LLEGADA', no:{RECOJO:'Ya registraste el recojo'}, ojo:{SALIDA:'No figura su llegada'}};
+  return {sug:null, no:{}, ojo:{SALIDA:e.k === 'espera' ? 'No figura su llegada' : 'No figura en el taller'}};
 }
 function mvPintar() {
   const e = S.mvEst, P = S.mvForzar ? {} : mvPermitidos(e), no = P.no || {};
   document.querySelectorAll('#fMov [data-tipo]').forEach(b => { const k = b.dataset.tipo, bl = !!no[k], on = S.movTipo === k;
     b.classList.toggle('on', on); b.classList.toggle('bl', bl); b.setAttribute('aria-pressed', on); b.setAttribute('aria-disabled', bl);
-    b.querySelector('.mvlock').textContent = bl ? no[k] : (P.sug === k && !on ? 'Sugerido' : ''); b.classList.toggle('sug', P.sug === k); });
+    const oj = (P.ojo || {})[k]; b.querySelector('.mvlock').textContent = bl ? no[k] : oj ? '⚠ ' + oj : (P.sug === k && !on ? 'Sugerido' : ''); b.classList.toggle('sug', P.sug === k); });
+  const av = $('#mvOjo'); if (av) { const oj = (P.ojo || {})[S.movTipo]; av.innerHTML = oj && S.movTipo === 'SALIDA' ? '<div class="note warn" style="margin:0"><b>' + esc(oj) + ' en la app.</b> Si el carro de verdad sale, regístralo igual: la salida queda guardada y la oficina lo revisa.</div>' : ''; }
   const r = $('#mvReq'); if (r) r.textContent = S.movTipo === 'LLEGADA' ? 'obligatorio: al menos 1' : 'opcional';
   movBoton();
 }
@@ -2961,6 +2985,9 @@ document.addEventListener('click', ev => {
   if (b.matches && b.matches('th[data-s]')) { const k = b.dataset.s; S.sort = S.sort && S.sort.k === k ? (S.sort.d > 0 ? {k, d:-1} : null) : {k, d:k === 'prio' ? -1 : 1}; tablero(); return; }
   const mvr = t.closest('tr[data-mvo]'); if (mvr && !t.closest('button')) { movDet(mvr.dataset.mvo); return; }
   const mmf = t.closest('[data-mmficha]'); if (mmf) { $('#mdMov').classList.remove('on'); ficha(mmf.dataset.mmficha); return; }
+  { const sb_ = t.closest('[data-salida]'); if (sb_) { salidaAbrir(sb_.dataset.salida, sb_.dataset.placa); return; }
+    const sq = t.closest('[data-salq]'); if (sq) { $('#salF').value = sq.dataset.salq; return; }
+    if (t.closest('#salOk')) { salidaGuardar(); return; } }
   if (t.closest('tr.row') && t.closest('.rsels,select,input,label.rsel')) return;  // las listas de etapa/estado de la ronda no abren la ficha
   const row = t.closest('tr.row,a.lnk'); if (row && row.dataset.id && !t.closest('button')) { ev.preventDefault(); if (S.ord.has(row.dataset.id)) ficha(row.dataset.id); return; }
   if (t.id === 'fClose' || t.id === 'dr') { closeF(); return; }

@@ -506,6 +506,18 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
 .fcck input{width:18px;height:18px}.fcrow .pill,.adrow .pill{color:#fff!important;display:inline-block;width:auto}.fcf{display:flex;flex-direction:column;align-items:flex-end;gap:3px}.fcf b{font-size:14px}.fcf span{color:var(--mute);font-size:12.5px}
 @media(max-width:900px){.adrow{grid-template-columns:1fr 1fr}.adpl{grid-column:1/-1}.ade{grid-column:1/-1;flex-direction:row;justify-content:space-between;align-items:center}
   .fcrow{grid-template-columns:28px 1fr 1fr;gap:8px 10px}.fcck{grid-row:span 4;align-self:start}.fcrow .cqw,.fcrow .cqs{grid-column:span 1}.fcf{grid-column:span 1;align-items:flex-start}}
+#mdSal .box{max-width:480px}
+.salch{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-bottom:12px;font-size:13.5px}
+.salcal{display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.salcal label{display:flex;flex-direction:column;align-items:center;gap:6px;width:100%}
+.salcal label span{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.05em}
+.salcal input[type=date]{font-size:20px;font-weight:700;padding:10px 14px;border:2px solid var(--navy);border-radius:10px;width:100%;max-width:260px;text-align:center;color:var(--navy)}
+.salq{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.salq .chip{border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:5px 14px;font-weight:600;cursor:pointer}
+.salq .chip:hover{border-color:var(--navy)}
+.salots{display:flex;flex-direction:column;gap:6px;margin-top:14px}
+.salots .ck{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
+.rsels .rsalbtn{align-self:flex-end;white-space:nowrap}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -695,6 +707,10 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
       <div class="mhead"><h2 id="mdGrafT">Carros por día · últimos 30 días</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
       <div id="mChart"></div>
       <div class="legend"><span><i style="background:var(--cel)"></i>Llegaron</span><span><i style="background:var(--ink)"></i>Salieron</span></div>
+    </div></div>
+    <div class="modal" id="mdSal" role="dialog" aria-modal="true" aria-labelledby="mdSalT"><div class="box">
+      <div class="mhead"><h2 id="mdSalT">Salida del vehículo</h2><button class="btn s" type="button" data-close>Cerrar</button></div>
+      <div id="mdSalB"></div>
     </div></div>
     <div class="modal" id="mdMov" role="dialog" aria-modal="true" aria-label="Detalle de llegada y salida"><div class="box">
       <div class="mhead"><h2>Llegada y salida</h2><button class="btn s" type="button" data-close>Cerrar</button></div><div id="mmIn"></div>
