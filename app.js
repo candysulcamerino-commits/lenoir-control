@@ -322,6 +322,41 @@ function rSelHTML(inf, placa) {
     return '<label class="rsel"><span>' + tit + '</span><select data-rcambio="' + campo + '" data-ids="' + ids + '" data-placa="' + esc(placa) + '" aria-label="' + tit + ' de ' + esc(placa) + '">' + (v ? '' : '<option value="" selected disabled>Varias: ' + esc(vals.join(' / ')) + '</option>') + L.map(x => '<option' + (x === v ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></label>'; };
   return '<div class="rsels">' + sel(inf.et, etapas, 'etapa', 'Etapa') + (can('est') ? sel(inf.es, ESTADOS, 'estado', 'Estado') + '<button type="button" class="btn s rsalbtn" data-salida="' + ids + '" data-placa="' + esc(placa) + '">' + ICO_SAL + ' Salida</button>' : '') + '</div>';
 }
+/* ---------- Corregir placa mal escrita (solo DEVELOPER) ---------- */
+function corAbrir(id, placa) {
+  if (S.role !== 'DEVELOPER') return;
+  S.corId = id; const o = S.ord.get(id) || {placa};
+  $('#mdCorT').textContent = 'Corregir placa ' + placa;
+  $('#mdCorB').innerHTML = '<p class="motivo" style="margin:0 0 12px">Registro de <b>' + esc(placa) + '</b>' + (o.ot ? ' · OT ' + esc(o.ot) : ' · ingreso del chofer sin OT') + '. Escribe la placa correcta.</p>' +
+    '<label class="corpl"><span>Placa correcta</span><input id="corPl" autocomplete="off" maxlength="8" placeholder="ABC-123"></label><div id="corOps" style="margin-top:12px"></div>' +
+    '<div class="fx" style="justify-content:flex-end;gap:10px;margin-top:16px"><button type="button" class="btn" data-close>Cancelar</button><button type="button" class="btn p" id="corOk" disabled>Corregir</button></div>';
+  { const m = $('#mdCor'); if (m.parentNode !== document.body) document.body.appendChild(m); m.classList.add('on'); }
+  setTimeout(() => $('#corPl').focus(), 50);
+}
+let corT = 0;
+function corBuscar() {
+  clearTimeout(corT); const v = $('#corPl').value, n = norm(v), ops = $('#corOps'), ok = $('#corOk'); ok.disabled = true;
+  if (n.length < 6) { ops.innerHTML = ''; return; }
+  const src = S.ord.get(S.corId) || {}, puedeUnir = !src.ot && src.origen === 'Chofer';
+  corT = setTimeout(async () => { try {
+    const d = (await q(sb.rpc('buscar_placa', {p_placa:v}))).filter(x => norm(x.placa) === n && x.orden_id !== S.corId);
+    if (norm(src.placa) === n) { ops.innerHTML = '<div class="note warn" style="margin:0">Es la misma placa.</div>'; return; }
+    ops.innerHTML = (d.length && puedeUnir ? '<div class="note ok" style="margin:0 0 8px"><b>' + esc(plFmt(v)) + '</b> ya tiene orden abierta. Se pasan ahí el recojo, la llegada y las fotos, y se quita el ingreso mal escrito.</div>' +
+        d.slice(0, 4).map((x, i) => '<label class="mvop"><input type="radio" name="corUnir" value="' + esc(x.orden_id) + '"' + (i ? '' : ' checked') + '><span>Unir a <b>' + (x.ot ? 'OT ' + esc(x.ot) : 'ingreso sin OT') + '</b> · ' + esc([x.modelo, x.etapa].filter(Boolean).join(' · ')) + '</span></label>').join('') +
+        '<label class="mvop"><input type="radio" name="corUnir" value=""><span>No unir · solo cambiar la placa</span></label>'
+      : '<div class="note ok" style="margin:0">' + (d.length ? '<b>' + esc(plFmt(v)) + '</b> tiene otra orden abierta, pero este registro ya tiene OT: solo se cambia la placa.' : 'Se cambia la placa a <b>' + esc(plFmt(v)) + '</b>.') + '</div>');
+    ok.disabled = false;
+  } catch (e) { ops.innerHTML = ''; } }, 300);
+}
+async function corGuardar() {
+  const v = $('#corPl').value, u = (document.querySelector('[name=corUnir]:checked') || {}).value || null;
+  await guard(async () => {
+    const id = await q(sb.rpc('corregir_placa', {p_orden:S.corId, p_placa:v, p_unir:u}));
+    $('#mdCor').classList.remove('on');
+    saved('Placa corregida a ' + plFmt(v) + (u ? ' y unida a su orden.' : '.'));
+    await loadAll(); if (S.view === 'mov' && typeof movView === 'function') movView();
+  });
+}
 /* ---------- Salida del vehículo: elegir en el calendario el día que salió ---------- */
 const CERR_SAL = ['ENTREGADO','RECHAZADO','PERDIDA','DEVOLUCION','FUERA DE TALLER'];
 const ICO_SAL = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px"><path d="M14 4h5v16h-5"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h11"/></svg>';
@@ -451,7 +486,7 @@ function movView() {
     const chofer = m ? m.chofer : (tipo === 'LLEGADA' ? o.llegadaPor : o.salidaPor);
     const rc = tipo === 'LLEGADA' && m ? S.movs.filter(x => x.tipo === 'RECOJO' && os.some(y => y._id === x.ordenId) && String(x.ts) <= String(m.ts) && dOf(x.ts) === d).sort((a, b) => String(b.ts).localeCompare(String(a.ts)))[0] : null;
     return '<tr class="row" data-mvo="' + esc(o._id) + '"><td class="bar" style="background:' + (tipo === 'LLEGADA' ? 'var(--cel)' : 'var(--ink)') + '"></td>' +
-      '<td class="c-pl"><b>' + esc(o.placa) + '</b>' + (os.length > 1 ? '<span class="tag">' + os.length + ' OT</span>' : '') + '<div class="sm">' + esc(mo || '—') + '</div></td><td class="c-ot nw">' + os.map(otTxt).join('<br>') + (tipo === 'LLEGADA' ? os.filter(x => !x.ot).slice(0, 1).map(x => '<div style="margin-top:6px">' + abrirOtBtn(x._id, x.placa) + '</div>').join('') : '') + '</td>' +
+      '<td class="c-pl"><b>' + esc(o.placa) + '</b>' + (os.length > 1 ? '<span class="tag">' + os.length + ' OT</span>' : '') + '<div class="sm">' + esc(mo || '—') + '</div></td><td class="c-ot nw">' + os.map(otTxt).join('<br>') + (tipo === 'LLEGADA' ? os.filter(x => !x.ot).slice(0, 1).map(x => '<div style="margin-top:6px">' + abrirOtBtn(x._id, x.placa) + '</div>').join('') : '') + (S.role === 'DEVELOPER' ? '<div style="margin-top:6px"><button type="button" class="btn s" data-corplaca="' + esc(os[0]._id) + '" data-placa="' + esc(o.placa) + '">✎ Corregir placa</button></div>' : '') + '</td>' +
       '<td class="c-et"><span>' + (chofer ? 'Chofer: <b>' + esc(chofer) + '</b>' : '<span class="motivo">Sin registro del chofer</span>') + '</span><div class="sm">' + esc(o.etapa || '') + '</div></td>' +
       '<td class="n c-di">' + (m ? fmtTs(m.ts).slice(11) : '<span class="motivo">sin hora</span>') + (rc ? '<div class="sm">recogido ' + fmtTs(rc.ts).slice(11) + ' · ' + durTxt(rc.ts, m.ts) + '</div>' : '') + '</td><td class="c-al">' + estHTML(o.estado) + '</td></tr>'; }).join('')
     : '<tr><td colspan="6"><div class="empty">Ningún carro ' + (tipo === 'LLEGADA' ? 'llegó' : 'salió') + ' el ' + fmt(d) + '.</div></td></tr>';
@@ -2837,7 +2872,7 @@ document.addEventListener('click', ev => { const t = ev.target;
   const tpp = t.closest('[data-tpper]'); if (tpp) { S.tpPer = tpp.dataset.tpper; tperView(); return; }
   const tc = t.closest('#v-tper .tpc[data-id]'); if (tc && S.ord.has(tc.dataset.id)) { ficha(tc.dataset.id); return; }
 });
-document.addEventListener('input', ev => { if (ev.target.id === 'tvQ') tvView(); });
+document.addEventListener('input', ev => { if (ev.target.id === 'tvQ') tvView(); if (ev.target.id === 'corPl') corBuscar(); });
 setInterval(() => { if (S.view === 'tv' && S.loaded) { const r = $('#tvReloj'); if (r) { const a = new Date(); r.querySelector('b').textContent = a.toLocaleTimeString('es-PE', {hour:'2-digit', minute:'2-digit'}); } } }, 20000);
 // ===== Cierre de quincena: carros que salieron en un rango de fechas, para cerrar sus órdenes =====
 const qnaRango = (y, m, mitad) => { const mm = String(m).padStart(2, '0'), fin = new Date(y, m, 0).getDate(); return mitad === 1 ? [y + '-' + mm + '-01', y + '-' + mm + '-15'] : [y + '-' + mm + '-16', y + '-' + mm + '-' + fin]; };
@@ -2985,6 +3020,7 @@ document.addEventListener('click', ev => {
   if (b.matches && b.matches('th[data-s]')) { const k = b.dataset.s; S.sort = S.sort && S.sort.k === k ? (S.sort.d > 0 ? {k, d:-1} : null) : {k, d:k === 'prio' ? -1 : 1}; tablero(); return; }
   const mvr = t.closest('tr[data-mvo]'); if (mvr && !t.closest('button')) { movDet(mvr.dataset.mvo); return; }
   const mmf = t.closest('[data-mmficha]'); if (mmf) { $('#mdMov').classList.remove('on'); ficha(mmf.dataset.mmficha); return; }
+  { const cp = t.closest('[data-corplaca]'); if (cp) { corAbrir(cp.dataset.corplaca, cp.dataset.placa); return; } if (t.closest('#corOk')) { corGuardar(); return; } }
   { const sb_ = t.closest('[data-salida]'); if (sb_) { salidaAbrir(sb_.dataset.salida, sb_.dataset.placa); return; }
     const sq = t.closest('[data-salq]'); if (sq) { $('#salF').value = sq.dataset.salq; return; }
     if (t.closest('#salOk')) { salidaGuardar(); return; } }
