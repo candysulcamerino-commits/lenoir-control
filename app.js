@@ -2842,7 +2842,7 @@ async function cierreView() {
     '<label class="cqr">Desde<input type="date" id="cqD" value="' + desde + '"></label><label class="cqr">Hasta<input type="date" id="cqH" value="' + hasta + '"></label><button class="btn" type="button" id="cqXls">Exportar a Excel</button></div>';
   h += '<div class="cqhero"><div><b>' + rows.length + '</b><span>carros salieron</span></div><div class="cqok"><b>' + nC + '</b><span>cerradas</span></div><div class="cqno"><b>' + (rows.length - nC) + '</b><span>por cerrar</span></div><div class="' + (nPC ? 'cqno' : '') + '"><b>' + nPC + '</b><span>sin PC u OT</span></div>' + (money ? '<div><b>S/ ' + s2(tot) + '</b><span>se cobra (sin IGV)</span></div>' : '') + '</div>';
   h += rows.length ? '<div class="cqlist">' + rows.map(r => { const o = r.o;
-    return '<div class="cqrow' + (r.cerr ? ' ok' : '') + '"><div class="cqpl"><b>' + esc(o.placa) + '</b><span>' + esc([o.modelo, o.color].filter(Boolean).join(' · ')) + '</span></div>' +
+    return '<div class="cqrow' + (r.cerr ? ' ok' : '') + '"><div class="cqpl"><b>' + esc(o.placa) + '</b><span>' + esc([o.modelo, o.color].filter(Boolean).join(' · ')) + '</span>' + (o.sede ? '<i class="cqsede">' + esc(o.sede) + '</i>' : '') + '</div>' +
       '<div class="cqot"><b>' + (o.ot ? 'OT ' + esc(o.ot) : '<span class="cqbad">sin OT</span>') + '</b><span>' + (o.pc ? 'PC ' + esc(o.pc) : '<span class="cqbad">sin PC</span>') + '</span></div>' +
       '<div class="cqs"><b>' + fmt(r.s) + '</b><span>salió</span></div>' +
       '<div class="cqw"><span>Se paga</span><b>' + esc(o.planchador || '—') + ' · ' + nfmt(+o.horas || 0) + ' h</b><b>' + esc(o.pintor || '—') + ' · ' + nfmt(+o.panos || 0) + ' paños</b></div>' +
@@ -2854,8 +2854,8 @@ async function cierreView() {
   $('#otBox').innerHTML = h;
 }
 function cierreXls() { const R = S.cqRows || [], money = can('money');
-  xls('Cierre_' + S.cq.desde + '_al_' + S.cq.hasta + '.xlsx', ['PLACA','MODELO','OT','PC','SALIDA','PLANCHADOR','HORAS PAGO','PINTOR','PAÑOS PAGO','HORAS COBRO','PAÑOS COBRO'].concat(money ? ['MONTO SIN IGV'] : []).concat(['ESTADO','F. CIERRE']),
-    R.map(r => [r.o.placa, r.o.modelo || '', r.o.ot || '', r.o.pc || '', fmt(r.s), r.o.planchador || '', +r.o.horas || 0, r.o.pintor || '', +r.o.panos || 0, r.ch ?? '', r.cp ?? ''].concat(money ? [r.monto != null ? Math.round(r.monto * 100) / 100 : ''] : []).concat([r.cerr ? 'CERRADA' : 'POR CERRAR', r.c && r.c.f_cierre ? fmt(r.c.f_cierre) : '']))); }
+  xls('Cierre_' + S.cq.desde + '_al_' + S.cq.hasta + '.xlsx', ['PLACA','MODELO','SEDE','OT','PC','SALIDA','PLANCHADOR','HORAS PAGO','PINTOR','PAÑOS PAGO','HORAS COBRO','PAÑOS COBRO'].concat(money ? ['MONTO SIN IGV'] : []).concat(['ESTADO','F. CIERRE']),
+    R.map(r => [r.o.placa, r.o.modelo || '', r.o.sede || '', r.o.ot || '', r.o.pc || '', fmt(r.s), r.o.planchador || '', +r.o.horas || 0, r.o.pintor || '', +r.o.panos || 0, r.ch ?? '', r.cp ?? ''].concat(money ? [r.monto != null ? Math.round(r.monto * 100) / 100 : ''] : []).concat([r.cerr ? 'CERRADA' : 'POR CERRAR', r.c && r.c.f_cierre ? fmt(r.c.f_cierre) : '']))); }
 document.addEventListener('click', ev => { const t = ev.target; if (!t.closest('#v-ot')) return;
   if (t.closest('#otCierre')) { S.otModo = 'cierre'; S.ot = null; S.cqKey = null; cierreView(); return; }
   if (t.closest('#cqVolver')) { S.otModo = null; otView(); return; }
