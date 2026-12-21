@@ -305,6 +305,7 @@ body{padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}
 .prbar{position:relative;height:10px;border-radius:6px;background:var(--line)}.prbar i{display:block;height:100%;border-radius:6px}.prbar b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--mute)}
 .prtot{border-top:1px dashed var(--line);padding-top:8px;font-size:14px}
 .prcar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.prcar:first-of-type{border-top:0}
+.misent{margin:4px 0 14px}.misent .motivo{margin:4px 2px 0}.misenth{font-size:14px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);margin:6px 2px 8px}
 .prasig{display:flex;align-items:center;gap:6px;margin-top:5px;font-size:13px;color:var(--navy)}.prasig select{padding:4px 8px;border:1px solid var(--line);border-radius:8px;font-size:13px;background:#fbf3e3;color:var(--navy);font-weight:600;max-width:170px}.prasig.tvas{font-size:1.05em}
 .prpaso{display:flex;align-items:center;gap:6px;margin-top:5px;flex-wrap:wrap}.prpet{font-size:11.5px;font-weight:700;letter-spacing:.03em;color:var(--navy);background:#e8edf4;border-radius:6px;padding:3px 7px}.prpaso .btn.s{padding:3px 9px;font-size:12px}
 .prpl{font:800 18px "Barlow Condensed"}
@@ -533,6 +534,15 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
 .rpb{display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
 @media(min-width:761px){.rpit,#mdRep .rpit{grid-template-columns:minmax(0,1fr) 110px 120px minmax(110px,auto)}}
 .rpit.ok.wip{opacity:1}
+.rpfe{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:5px;font-size:12.5px;color:var(--ink)}.rpfe span{display:inline-flex!important;gap:4px;align-items:baseline;color:inherit!important}.rpfe small{font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}
+.rpit.c-imp{background:#fdecec;border-color:#eab4b4;border-left-color:#c62828}.rpit.c-imp .rpd b,.rpit.c-imp .rpd span,.rpit.c-imp .rpestl,.rpit.c-imp .rpf b,.rpit.c-imp .rpf span,.rpit.c-imp .rpfe,.rpit.c-imp .rpfe small{color:#b3261e!important}
+.rpit.c-ent{background:#eaf6ec;border-color:#b9dcc0;border-left-color:#2e7d32;opacity:1}.rpit.c-ent .rpd b,.rpit.c-ent .rpestl{color:#1e6b2a}
+.rpit.c-alm{background:#fbf3e3;border-color:#e8d3a6;border-left-color:#b08d57}.rpit.c-alm .rpd b,.rpit.c-alm .rpestl{color:#7a5a1f}
+.rpit.c-ped{background:#eaf1fb;border-color:#bccfea;border-left-color:#3b6fb6}.rpit.c-ped .rpestl{color:#2c5591}
+.rpit.c-con{background:#f2ecf9;border-color:#d3c2ea;border-left-color:#7b4fb0}.rpit.c-con .rpestl{color:#5c3a8a}
+.rpit.c-mal{background:#f9e1de;border-color:#e2aaa3;border-left-color:#7f1d1d}.rpit.c-mal .rpd b,.rpit.c-mal .rpestl{color:#7f1d1d}
+.rpit.c-pen{background:#f4f5f7;border-left-color:#8a93a0}.rpit.c-otr{background:#f4f5f7;border-left-color:#b6bcc5;opacity:.8}
+
 @media(min-width:761px){.rpit.wip .rpb{grid-column:1/-1;justify-content:flex-start;border-top:1px dashed var(--line);padding-top:8px}}
 .rpit.ok.wip{opacity:1}
 </style>
@@ -969,6 +979,7 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
   <section id="v-mis" class="hide">
     <div class="top"><div><h1>Mis trabajos</h1><div class="sub" id="misSub">Los carros donde estás asignado, con tus horas o paños.</div></div><button class="btn" id="bMisRef">Actualizar</button></div>
     <div class="kpis" id="misKpis"></div>
+    <div id="misEntK" class="misent"></div>
     <div class="filters"><span id="misHoy" class="mishoy"></span><input type="search" id="misQ" placeholder="Buscar placa u OT"><label class="fx" style="font-size:14px"><input type="checkbox" id="misEnt"> Ver también los entregados</label></div>
     <div class="cards" id="misList"></div>
   </section>

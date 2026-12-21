@@ -54,6 +54,22 @@ const RP_EST_INFO = {'POR PEDIR':['Falta pedir', 0], 'PENDIENTE':['Pendiente de 
   'CAMBIAR':['Llegó mal · hay que cambiarlo', -1], 'DEVUELTO':['Devuelto', -1], 'PRESTADO':['Prestado', -1], 'NO REQUIERE':['No se necesita', -1], 'NO APROBADO':['No aprobado', -1]};
 const rpInfo = e => RP_EST_INFO[e] || [e || 'Pendiente de pedir', 0];
 const RP_PASOS = ['Pedir', 'Pedido', 'Almacén', 'Taller', 'Instalado'];
+// color de cada repuesto según su estado: importación en rojo, almacén en dorado, entregado/instalado en verde, etc.
+const rpCol = e => { e = String(e || '').toUpperCase();
+  if (['IMPORT','IMPORTACION','IMPORTACIÓN'].includes(e)) return 'c-imp';
+  if (['ENTREGADO','ENTREGADA','INSTALADO'].includes(e)) return 'c-ent';
+  if (['ALMACEN','EN ALMACEN','EN ALMACÉN'].includes(e)) return 'c-alm';
+  if (e === 'PEDIDO') return 'c-ped';
+  if (e === 'INST. CONCESION') return 'c-con';
+  if (e === 'CAMBIAR') return 'c-mal';
+  if (['DEVUELTO','PRESTADO','NO REQUIERE','NO APROBADO'].includes(e)) return 'c-otr';
+  return 'c-pen'; };
+// fechas del repuesto: ingreso (cuando se pidió / registró), llegada al almacén y entrega al taller (a quién)
+const rpFechasHTML = it => { const ing = it.fInicio || (it.fila == null && it.createdAt ? String(it.createdAt).slice(0, 10) : ''), f = [];
+  f.push('<span><small>Ingreso</small>' + (ing ? fmt(ing) : '—') + '</span>');
+  f.push('<span><small>Llegada</small>' + (it.fLlegada ? fmt(it.fLlegada) + (it.recibidoPor ? ' · ' + esc(it.recibidoPor) : '') : '—') + '</span>');
+  f.push('<span><small>Entrega</small>' + (it.fEntrega || it.entregadoA ? (it.fEntrega ? fmt(it.fEntrega) : '') + (it.entregadoA ? ' · a <b>' + esc(it.entregadoA) + '</b>' : '') : '—') + '</span>');
+  return '<div class="rpfe">' + f.join('') + '</div>'; };
 
 const S = {ord:new Map(), repRows:new Map(), rep:new Map(), hist:[], sol:[], cfg:{etapas:DEF_ET, sinAct:3, feriados:[]}, stats:null, perf:new Map(),
   trabRows:new Map(), trab:new Map(), montos:new Map(), movs:[], repro:[], cat:{}, catRows:[], conteo:[], mis:[], metas:[], sedeGrupo:[], tarifas:[], ajustes:[], liqs:[], rondas:[], rondaVer:null,
@@ -556,8 +572,8 @@ function repuestos() {
     .sort((a, b) => String(a.fi || '9').localeCompare(String(b.fi || '9')) || norm(a.os[0].placa).localeCompare(norm(b.os[0].placa)));
   const PEOR = ['ATRASADO', 'HOY SE RECIBE', 'EN FECHA', '', 'RECIBIDO'], MAX = 150;
   const item = x => { const d = x.it.fEsperada ? hab(hoy, x.it.fEsperada) : null, rec = isRec(x);
-    return '<div class="rpit' + (rec ? ' ok' : '') + (rpInfo(x.it.estado)[1] === 2 ? ' wip' : '') + '" style="--k:' + (SEMC[x.s] || 'var(--rev)') + '"><div class="rpd"><b>' + esc(x.it.descr || '—') + (x.it.cant && +x.it.cant !== 1 ? ' <span class="rpc">× ' + esc(x.it.cant) + '</span>' : '') + '</b>' +
-      '<span>' + esc([x.it.codigo, x.it.tipo ? 'tipo ' + x.it.tipo : ''].filter(Boolean).join(' · ')) + '</span>' + rpPasos(x.it) + '<span class="rpestl">' + esc(rpInfo(x.it.estado)[0]) + (rpInfo(x.it.estado)[1] >= 0 ? ' <small>· paso ' + (rpInfo(x.it.estado)[1] + 1) + ' de 5</small>' : '') + (x.it.entregadoA && rpInfo(x.it.estado)[1] >= 3 ? ' · a ' + esc(x.it.entregadoA) + (x.it.fEntrega ? ' (' + fmt(x.it.fEntrega) + ')' : '') : '') + (x.it.obs ? ' · ' + esc(x.it.obs) : '') + '</span></div>' +
+    return '<div class="rpit ' + rpCol(x.it.estado) + (rec ? ' ok' : '') + (rpInfo(x.it.estado)[1] === 2 ? ' wip' : '') + '" style="--k:' + (SEMC[x.s] || 'var(--rev)') + '"><div class="rpd"><b>' + esc(x.it.descr || '—') + (x.it.cant && +x.it.cant !== 1 ? ' <span class="rpc">× ' + esc(x.it.cant) + '</span>' : '') + '</b>' +
+      '<span>' + esc([x.it.codigo, x.it.tipo ? 'tipo ' + x.it.tipo : ''].filter(Boolean).join(' · ')) + '</span>' + rpPasos(x.it) + '<span class="rpestl">' + esc(rpInfo(x.it.estado)[0]) + (rpInfo(x.it.estado)[1] >= 0 ? ' <small>· paso ' + (rpInfo(x.it.estado)[1] + 1) + ' de 5</small>' : '') + (x.it.obs ? ' · ' + esc(x.it.obs) : '') + '</span>' + rpFechasHTML(x.it) + '</div>' +
       '<div class="rpf">' + (x.it.fEsperada ? '<b>' + fmt(x.it.fEsperada) + '</b><span>' + (rec ? 'recibido' : d < 0 ? (-d) + ' día(s) de atraso' : d === 0 ? 'llega hoy' : 'en ' + d + ' día(s)') + '</span>' : (rec ? '' : '<span>sin fecha</span>')) + '</div>' +
       '<div class="rps">' + (x.s ? '<span class="pill" style="background:' + SEMC[x.s] + '">' + x.s + '</span>' : '') + (x.tarde ? '<span class="tag w">Tarde para la entrega</span>' : '') + '</div>' +
       '<div class="rpb">' + rpAcciones(x.it) + (can('rep') ? '<button class="btn s lnkb" type="button" data-rpedit="' + esc(x.it._id) + '">Editar</button>' : '') + '</div></div>'; };
@@ -616,7 +632,7 @@ async function guardarRepNuevo(f) {
   const xs = S.rep.get(S.rpModal) || [], os = abiertas().filter(o => norm(o.placa) === S.rpModal), o = os[0];
   const row = {descr, codigo:String(fd.get('codigo') || '').trim().toUpperCase() || null, cant:fd.get('cant') === '' ? null : +fd.get('cant'), estado:fd.get('estado') || 'POR PEDIR',
     f_esperada:fd.get('f_esperada') || null, obs:String(fd.get('obs') || '').trim() || null, updated_at:new Date().toISOString()};
-  { const p0 = id ? S.repRows.get(String(id)) || {} : {};
+  { const p0 = id ? S.repRows.get(String(id)) || {} : {}; if (!id) row.f_inicio = hoyS();
     if (row.estado === 'ALMACEN' && !p0.fLlegada) { row.f_llegada = hoyS(); row.recibido_por = S.myName; }
     if (row.estado === 'ENTREGADO' && !p0.fEntrega) { row.f_entrega = hoyS(); } }
   await guard(async () => {
@@ -720,6 +736,18 @@ function misView() {
   const tot = (esp) => Math.round(act.filter(x => x.especialidad === esp && !x.sinPago).reduce((s, x) => s + (+x.cantidad || 0), 0) * 10) / 10;
   $('#misSub').textContent = (S.persona ? 'Asignado como ' + S.persona + '. ' : '') + 'Solo ves tus propios carros, con tus horas o paños.';
   $('#misKpis').innerHTML = kpisHTML([['Carros en proceso', placasDe(act).size, 'var(--cel)'], ['Horas de planchado en proceso', tot('PLANCHADO'), 'var(--cel)'], ['Paños de pintura en proceso', tot('PINTURA'), 'var(--cel)'], ['Atrasados', act.filter(x => x.fGilde && x.fGilde < hoy).length, 'var(--rojo)']]);
+  // lo ENTREGADO (por fecha de salida: la del chofer o la F. salida), como se paga: quincena actual, la anterior y el mes
+  const M3 = ['ene','feb','mar','abr','may','jun','jul','ago','set','oct','nov','dic'], dd = d => +d.slice(8, 10), ult = (y, m) => new Date(y, m, 0).getDate();
+  const y = +hoy.slice(0, 4), m = +hoy.slice(5, 7), mm = hoy.slice(0, 7), q1 = dd(hoy) <= 15;
+  const qAct = q1 ? [mm + '-01', mm + '-15', '1–15 ' + M3[m - 1]] : [mm + '-16', mm + '-' + ult(y, m), '16–' + ult(y, m) + ' ' + M3[m - 1]];
+  const pm = m === 1 ? [y - 1, 12] : [y, m - 1], pmm = pm[0] + '-' + String(pm[1]).padStart(2, '0');
+  const qAnt = q1 ? [pmm + '-16', pmm + '-' + ult(pm[0], pm[1]), '16–' + ult(pm[0], pm[1]) + ' ' + M3[pm[1] - 1]] : [mm + '-01', mm + '-15', '1–15 ' + M3[m - 1]];
+  const ent0 = S.mis.filter(x => x.estado === 'ENTREGADO' && x.fSal && !x.sinPago);
+  const sumE = (esp, a, b) => Math.round(ent0.filter(x => x.especialidad === esp && x.fSal >= a && x.fSal <= b).reduce((s, x) => s + (+x.cantidad || 0), 0) * 100) / 100;
+  const carE = (a, b) => placasDe(ent0.filter(x => x.fSal >= a && x.fSal <= b)).size;
+  const mis = ['PLANCHADO','PINTURA'].filter(k => S.mis.some(x => x.especialidad === k)), U = {PLANCHADO:'Horas', PINTURA:'Paños'};
+  $('#misEntK').innerHTML = mis.length ? '<h3 class="misenth">Entregado (para tu pago)</h3><div class="kpis">' + kpisHTML(mis.flatMap(k => [[U[k] + ' entregadas · ' + qAct[2], sumE(k, qAct[0], qAct[1]), 'var(--verde)'], [U[k] + ' entregadas · ' + qAnt[2], sumE(k, qAnt[0], qAnt[1]), 'var(--navy)'], [U[k] + ' entregadas · ' + M3[m - 1] + ' completo', sumE(k, mm + '-01', mm + '-31'), 'var(--cel)']]).concat([['Carros entregados · ' + qAct[2], carE(qAct[0], qAct[1]), 'var(--verde)']])) + '</div>' +
+    '<p class="motivo">Cuenta los carros que ya salieron del taller, por su fecha de salida.</p>' : '';
   // botón "Pintar hoy" / "Planchar hoy": sus carros que ya están en esa etapa del taller
   const HOYB = {PINTURA:['Pintar hoy', 'var(--cel)', '🎨'], PLANCHADO:['Planchar hoy', 'var(--nara)', '🔨']};
   const tocaHoy = (x, esp) => x.especialidad === esp && !CERR.includes(x.estado) && x.etapa !== 'PINTADO' && (etCfg(x.etapa) || {}).area === esp;
@@ -1584,7 +1612,7 @@ async function guardarDesc() { const v = Math.max(0, Math.min(100, +$('#lDesc').
 
 /* ---------- catálogos editables ---------- */
 // Listas: trabajadores (nombre en el taller + nombre completo de RENIEC) y otras listas
-const CAT_PERS = [['PLANCHADOR', 'Planchadores'], ['PINTOR', 'Pintores'], ['CHOFER', 'Choferes']];
+const CAT_PERS = [['PLANCHADOR', 'Planchadores'], ['PINTOR', 'Pintores'], ['ARMADOR', 'Armadores'], ['CHOFER', 'Choferes']];
 // nombre del taller (EDGAR) a partir del nombre completo (EDGARD SAYO ANAYA) o de un nombre viejo
 const nomCorto = n => { const k = String(n || '').trim().toUpperCase(); if (!k) return ''; const P = ['PLANCHADOR', 'PINTOR', 'CHOFER'], R = S.catRows || [];
   if (R.some(x => P.includes(x.lista) && x.activo !== false && String(x.valor).toUpperCase() === k)) return k;
@@ -1722,7 +1750,7 @@ function ficha(id, keep) {
 
   if (can('fecha')) h += sec('fecha', 'Cambiar fecha programada', '<div class="motivo">' + (S.role === 'DEVELOPER' ? 'La fecha programada nunca cambia sola. Solo el asesor, control de calidad y el jefe la reprograman, siempre con su motivo.' : 'Pon la nueva fecha y el motivo.') + '</div><form class="f" id="fFecha"><label>Fecha<select name="campo"><option value="f_gilde">F. GILDE (entrega)</option><option value="f_term">Fin de trabajos</option></select></label><label>Nueva fecha<input type="date" name="nuevo" required></label><label class="w">Motivo (obligatorio)<input name="motivo" required></label><div class="w"><button class="btn p">' + (can('fecha') ? 'Cambiar fecha' : 'Solicitar cambio') + '</button></div></form>');
   { const it = i => { const sm = semRep(i, hoy), rec = REC.includes(i.estado), d = i.fEsperada ? hab(hoy, i.fEsperada) : null;
-      return '<div class="rpit' + (rec ? ' ok' : '') + (rpInfo(i.estado)[1] === 2 ? ' wip' : '') + '" style="--k:' + (SEMC[sm] || 'var(--rev)') + '"><div class="rpd"><b>' + esc(i.descr || '—') + (i.cant && +i.cant !== 1 ? ' <span class="rpc">× ' + esc(i.cant) + '</span>' : '') + '</b><span>' + esc(i.codigo || '') + '</span>' + rpPasos(i) + '<span class="rpestl">' + esc(rpInfo(i.estado)[0]) + (rpInfo(i.estado)[1] >= 0 ? ' <small>· paso ' + (rpInfo(i.estado)[1] + 1) + ' de 5</small>' : '') + (i.entregadoA && rpInfo(i.estado)[1] >= 3 ? ' · a ' + esc(i.entregadoA) : '') + '</span></div>' +
+      return '<div class="rpit ' + rpCol(i.estado) + (rec ? ' ok' : '') + (rpInfo(i.estado)[1] === 2 ? ' wip' : '') + '" style="--k:' + (SEMC[sm] || 'var(--rev)') + '"><div class="rpd"><b>' + esc(i.descr || '—') + (i.cant && +i.cant !== 1 ? ' <span class="rpc">× ' + esc(i.cant) + '</span>' : '') + '</b><span>' + esc(i.codigo || '') + '</span>' + rpPasos(i) + '<span class="rpestl">' + esc(rpInfo(i.estado)[0]) + (rpInfo(i.estado)[1] >= 0 ? ' <small>· paso ' + (rpInfo(i.estado)[1] + 1) + ' de 5</small>' : '') + '</span>' + rpFechasHTML(i) + '</div>' +
         '<div class="rpf">' + (i.fEsperada ? '<b>' + fmt(i.fEsperada) + '</b><span>' + (rec ? 'recibido' : d < 0 ? (-d) + ' día(s) de atraso' : d === 0 ? 'llega hoy' : 'en ' + d + ' día(s)') + '</span>' : (rec ? '' : '<span>sin fecha</span>')) + '</div>' +
         '<div class="rps">' + (sm ? '<span class="pill" style="background:' + SEMC[sm] + '">' + sm + '</span>' : '') + '</div>' +
         '<div class="rpb">' + rpAcciones(i) + '</div></div>'; };
@@ -1877,7 +1905,7 @@ function rpAcciones(it) {
   if (p === 0) return b('PEDIDO', 'Ya se pidió', 'p');
   if (p === 1) return '<button class="btn s p" type="button" data-recib="' + id + '">Recibido</button>';
   if (p === 2) { const quien = abiertas().filter(o => norm(o.placa) === (it.placaN || norm(it.placa))).flatMap(o => [o.planchador, o.pintor, o.mecanica]).map(x => String(x || '').trim().toUpperCase()).filter(x => x && !NOPERS.includes(x) && isNaN(x));
-    const per = [...new Set([...quien, ...catL('PLANCHADOR'), ...catL('PINTOR')].filter(Boolean))];
+    const per = [...new Set([...quien, ...catL('ARMADOR'), ...catL('PLANCHADOR'), ...catL('PINTOR')].filter(Boolean))];
     return '<span class="rpent"><select data-rpentsel="' + id + '" aria-label="¿A quién se entrega?"><option value="">¿A quién?</option>' + per.map(n => '<option' + (n === quien[0] ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '<option value="OTRO">Otro…</option></select>' + b('ENTREGADO', 'Entregar al taller', 'p') + '</span>' + b('CAMBIAR', 'Llegó mal', 'lnkb'); }
   if (p === 3) return b('INSTALADO', 'Instalado', 'p') + b('CAMBIAR', 'Llegó mal', 'lnkb');
   if (it.estado === 'CAMBIAR') return b('PEDIDO', 'Se pidió de nuevo', 'p');
