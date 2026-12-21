@@ -614,6 +614,10 @@ const rpSinOrdenO = it => ({placa:it.placa, modelo:it.modelo || '', color:'', se
 const placaFmt = v => { const n = norm(v); return n.length === 6 ? n.slice(0, 3) + '-' + n.slice(3) : String(v || '').trim().toUpperCase(); };
 // formulario para agregar o editar un repuesto (almacén)
 const RP_EST = ['POR PEDIR','PEDIDO','IMPORT','ESPERA CONFR','INST. CONCESION','ALMACEN','ENTREGADO','INSTALADO','CAMBIAR','DEVUELTO','NO REQUIERE'];
+// personas a quien se entrega: los que trabajan el carro, armadores, planchadores y pintores
+const rpPersonas = it => { const pn = it.placaN || norm(it.placa || '') || S.rpModal;
+  const quien = abiertas().filter(o => norm(o.placa) === pn).flatMap(o => [o.planchador, o.pintor, o.mecanica]).map(x => String(x || '').trim().toUpperCase()).filter(x => x && !NOPERS.includes(x) && isNaN(x));
+  return [...new Set([...quien, ...catL('ARMADOR'), ...catL('PLANCHADOR'), ...catL('PINTOR')].filter(Boolean))]; };
 function rpFormHTML(it) {
   if (!can('rep')) return '';
   const e = it || {}, ed = !!it;
@@ -624,6 +628,13 @@ function rpFormHTML(it) {
     '<label>Estado<select name="estado">' + [...new Set([...(e.estado ? [e.estado] : []), ...RP_EST])].map(v => '<option value="' + esc(v) + '"' + (v === (e.estado || 'POR PEDIR') ? ' selected' : '') + '>' + esc(rpInfo(v)[0]) + '</option>').join('') + '</select></label>' +
     '<label>Fecha que llega<input name="f_esperada" type="date" value="' + esc(e.fEsperada || '') + '"></label>' +
     '<label class="w">Observación<input name="obs" maxlength="200" value="' + esc(e.obs || '') + '"></label>' +
+    '<div class="w rpfeh">Fechas y entrega <small>(si las dejas vacías, la app pone la de hoy al cambiar el estado)</small></div>' +
+    '<label>Fecha de ingreso<input name="f_inicio" type="date" value="' + esc(e.fInicio || '') + '"></label>' +
+    '<label>Fecha de llegada<input name="f_llegada" type="date" value="' + esc(e.fLlegada || '') + '"></label>' +
+    '<label>Recibido por<input name="recibido_por" maxlength="60" value="' + esc(e.recibidoPor || '') + '" style="text-transform:uppercase"></label>' +
+    '<label>Entregado a<input name="entregado_a" maxlength="60" list="lRpPer" value="' + esc(e.entregadoA || '') + '" placeholder="Elige o escribe" style="text-transform:uppercase"></label>' +
+    '<datalist id="lRpPer">' + rpPersonas(e).map(n => '<option value="' + esc(n) + '">').join('') + '</datalist>' +
+    '<label>Fecha de entrega<input name="f_entrega" type="date" value="' + esc(e.fEntrega || '') + '"></label>' +
     '<div class="w fx">' + (ed ? '<button class="btn" type="button" id="rpEditNo">Cancelar</button>' : '') + '<button class="btn p" type="submit">' + (ed ? 'Guardar cambios' : 'Agregar repuesto') + '</button></div></form></details>';
 }
 async function guardarRepNuevo(f) {
@@ -632,9 +643,14 @@ async function guardarRepNuevo(f) {
   const xs = S.rep.get(S.rpModal) || [], os = abiertas().filter(o => norm(o.placa) === S.rpModal), o = os[0];
   const row = {descr, codigo:String(fd.get('codigo') || '').trim().toUpperCase() || null, cant:fd.get('cant') === '' ? null : +fd.get('cant'), estado:fd.get('estado') || 'POR PEDIR',
     f_esperada:fd.get('f_esperada') || null, obs:String(fd.get('obs') || '').trim() || null, updated_at:new Date().toISOString()};
-  { const p0 = id ? S.repRows.get(String(id)) || {} : {}; if (!id) row.f_inicio = hoyS();
-    if (row.estado === 'ALMACEN' && !p0.fLlegada) { row.f_llegada = hoyS(); row.recibido_por = S.myName; }
-    if (row.estado === 'ENTREGADO' && !p0.fEntrega) { row.f_entrega = hoyS(); } }
+  { const p0 = id ? S.repRows.get(String(id)) || {} : {}, v = k => String(fd.get(k) || '').trim(), pas = rpInfo(row.estado)[1];
+    if (v('f_entrega') && v('f_entrega') > hoyS()) return toast('La fecha de entrega no puede ser después de hoy.');
+    if (v('f_llegada') && v('f_entrega') && v('f_entrega') < v('f_llegada')) return toast('La entrega no puede ser antes de la llegada.');
+    row.f_inicio = v('f_inicio') || (id ? null : hoyS());
+    row.f_llegada = v('f_llegada') || (pas >= 2 && !p0.fLlegada ? hoyS() : null);
+    row.recibido_por = v('recibido_por').toUpperCase() || (pas >= 2 && !p0.recibidoPor ? S.myName : null);
+    row.entregado_a = v('entregado_a').toUpperCase() || null;
+    row.f_entrega = v('f_entrega') || (pas >= 3 && !p0.fEntrega ? hoyS() : null); }
   await guard(async () => {
     let r;
     if (id) { const prev = S.repRows.get(String(id)); r = (await q(sb.from('repuestos').update(row).eq('id', id).select()))[0];
