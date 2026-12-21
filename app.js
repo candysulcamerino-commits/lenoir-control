@@ -536,7 +536,9 @@ const SEMC = {'ATRASADO':'var(--rojo)','HOY SE RECIBE':'var(--nara)','EN FECHA':
 function repuestos() {
   const hoy = hoyS(), qq = $('#rpQ').value.trim().toUpperCase(), qn = norm(qq), fe = $('#rpEst').value, cf = S.rpF || '';
   const actBy = new Map(); abiertas().forEach(o => { const k = norm(o.placa); if (!actBy.has(k)) actBy.set(k, []); actBy.get(k).push(o); });
-  let A = []; for (const [k, items] of S.rep) { const os = actBy.get(k); if (os) items.forEach(it => A.push({k, it, os, s:semRep(it, hoy), tarde:!REC.includes(it.estado) && os.some(o => o.fGilde && it.fEsperada && it.fEsperada >= o.fGilde)})); }
+  let A = []; for (const [k, items] of S.rep) { let os = actBy.get(k);
+    if (!os) { const so = items.filter(it => !it.ordenId && it.fila == null); if (!so.length) continue; os = [rpSinOrdenO(so[0])]; so.forEach(it => A.push({k, it, os, s:semRep(it, hoy), tarde:false})); continue; }
+    if (os) items.forEach(it => A.push({k, it, os, s:semRep(it, hoy), tarde:!REC.includes(it.estado) && os.some(o => o.fGilde && it.fEsperada && it.fEsperada >= o.fGilde)})); }
   const isRec = x => REC.includes(x.it.estado), pend = A.filter(x => !isRec(x));
   const CH = [['pedir','Falta pedir', x => rpInfo(x.it.estado)[1] === 0, 'var(--para)'], ['mal','Llegaron mal', x => x.it.estado === 'CAMBIAR', 'var(--rojo)'], ['alm','En almacén sin entregar', x => rpInfo(x.it.estado)[1] === 2, 'var(--cel)'], ['atr','Atrasados', x => x.s === 'ATRASADO', 'var(--rojo)'], ['hoy','Se reciben hoy', x => x.s === 'HOY SE RECIBE', 'var(--nara)'], ['tarde','Llegan tarde para la entrega', x => x.tarde, 'var(--para)'], ['sinf','Sin fecha', x => !x.s, 'var(--rev)']];
   $('#rpHero').innerHTML = '<div class="tot"><b>' + pend.length + '</b><span>repuestos pendientes · ' + new Set(pend.map(x => x.k)).size + ' carros esperando</span></div><div class="chipsal">' +
@@ -565,7 +567,7 @@ function repuestos() {
     const prox = pe.map(x => x.it.fEsperada).filter(f => f && f >= hoy).sort()[0], peor = PEOR[g.peor];
     return '<tr class="row rprow" data-rppl="' + esc(g.xs[0].k) + '" tabindex="0" role="button" aria-label="Ver repuestos de ' + esc(o.placa) + '"><td class="bar" style="background:' + (SEMC[peor] || 'var(--rev)') + '"></td>' +
       '<td class="c-pl"><b>' + esc(o.placa) + '</b><div class="sm">' + esc([o.modelo, o.color].filter(Boolean).join(' · ') || '—') + '</div></td>' +
-      '<td class="nw c-fi">' + (fmt(g.fi) || '—') + '</td><td class="c-ot nw">' + g.os.map(otTxt).join('<br>') + '<div class="sm">' + esc(rpQuien(g.os) || '') + '</div></td>' +
+      '<td class="nw c-fi">' + (fmt(g.fi) || '—') + '</td><td class="c-ot nw">' + (o.sinOrden ? '<span class="tag w">SIN ORDEN</span><div class="sm">Falta abrir la orden</div>' : g.os.map(otTxt).join('<br>') + '<div class="sm">' + esc(rpQuien(g.os) || '') + '</div>') + '</td>' +
       '<td class="c-et"><b>' + (pe.length ? pe.length + ' pendiente' + (pe.length > 1 ? 's' : '') : 'Todo recibido') + '</b><span class="sm"> de ' + g.xs.length + ' repuesto' + (g.xs.length > 1 ? 's' : '') + '</span>' +
         '<div class="sm">' + ['ATRASADO', 'HOY SE RECIBE', 'EN FECHA', ''].filter(k => cnt[k]).map(k => cnt[k] + ' ' + SEMN[k]).join(' · ') + (prox ? (pe.length ? ' · ' : '') + 'próximo llega ' + fmt(prox) : '') + '</div></td>' +
       '<td class="c-al">' + (peor ? '<span class="pill" style="background:' + SEMC[peor] + '">' + peor + '</span>' : '') + '<span class="rpver">Ver repuestos ›</span></td></tr>'; }).join('')
@@ -575,14 +577,15 @@ function repuestos() {
   const enForm = document.activeElement && document.activeElement.closest && document.activeElement.closest('#mdRepB form');
   if (S.rpModal === '?') {
     if (!enForm) { const pls = [...new Set(abiertas().map(o => o.placa).filter(Boolean))].sort();
-      $('#mdRepT').innerHTML = 'Agregar repuesto <span class="rpsub">Primero escribe la placa del carro (debe tener una orden abierta, aunque todavía no llegue).</span>';
+      $('#mdRepT').innerHTML = 'Agregar repuesto <span class="rpsub">Primero escribe la placa del carro. Si todavía no tiene orden, igual se puede registrar.</span>';
       $('#mdRepB').innerHTML = '<form class="f" id="fRpPlaca"><label class="w">Placa<input name="placa" list="lRpPl" required placeholder="ABC-123" style="text-transform:uppercase" autocomplete="off"></label><datalist id="lRpPl">' + pls.map(p => '<option value="' + esc(p) + '">').join('') + '</datalist><div class="w"><button class="btn p" type="submit">Continuar</button></div></form>'; } }
-  else if (S.rpModal && !enForm) { const xs = A.filter(x => x.k === S.rpModal), osP = abiertas().filter(o => norm(o.placa) === S.rpModal);
+  else if (S.rpModal && !enForm) { const xs = A.filter(x => x.k === S.rpModal); let osP = abiertas().filter(o => norm(o.placa) === S.rpModal);
+    if (!xs.length && !osP.length && S.rpSinOrd && S.rpSinOrd.k === S.rpModal) osP = [rpSinOrdenO(S.rpSinOrd)];
     if (!xs.length && !osP.length) { $('#mdRep').classList.remove('on'); S.rpModal = null; }
     else { const o = (xs[0] ? xs[0].os : osP)[0], pe = xs.filter(x => !isRec(x)).sort((a, b) => (ord[a.s] ?? 3) - (ord[b.s] ?? 3) || String(a.it.fEsperada || '9').localeCompare(String(b.it.fEsperada || '9'))), rr = xs.filter(isRec);
       const osL = xs[0] ? xs[0].os : osP;
-      $('#mdRepT').innerHTML = esc(o.placa) + ' <span class="rpsub">' + esc([o.modelo, o.color].filter(Boolean).join(' · ')) + ' · ' + osL.map(x => x.ot ? 'OT ' + x.ot : 'sin OT').join(', ') + (fiDe(osL) ? ' · ingresó ' + fmt(fiDe(osL)) : '') + '</span>';
-      $('#mdRepB').innerHTML = rpTrabajoHTML(osL) + '<h3 class="rph">Pendientes (' + pe.length + ')</h3><div class="rplist">' + (pe.length ? pe.map(item).join('') : '<div class="motivo">No hay repuestos pendientes.</div>') + '</div>' +
+      $('#mdRepT').innerHTML = esc(o.placa) + ' <span class="rpsub">' + esc([o.modelo, o.color].filter(Boolean).join(' · ')) + ' · ' + (o.sinOrden ? 'todavía sin orden' : osL.map(x => x.ot ? 'OT ' + x.ot : 'sin OT').join(', ')) + (fiDe(osL) ? ' · ingresó ' + fmt(fiDe(osL)) : '') + '</span>';
+      $('#mdRepB').innerHTML = (o.sinOrden ? '<div class="rpsinot"><b>Esta placa todavía no tiene orden.</b> Los repuestos quedan guardados por placa y se pasan solos a la orden cuando el asesor la abra.</div>' : rpTrabajoHTML(osL)) + '<h3 class="rph">Pendientes (' + pe.length + ')</h3><div class="rplist">' + (pe.length ? pe.map(item).join('') : '<div class="motivo">No hay repuestos pendientes.</div>') + '</div>' +
         (() => { const al = rr.filter(x => rpInfo(x.it.estado)[1] === 2), fin = rr.filter(x => rpInfo(x.it.estado)[1] !== 2);
           return (al.length ? '<h3 class="rph">En almacén · por entregar al taller (' + al.length + ')</h3><div class="rplist">' + al.map(item).join('') + '</div>' : '') +
             (fin.length ? '<details class="rprec"><summary>Entregados e instalados (' + fin.length + ')</summary><div class="rplist">' + fin.map(item).join('') + '</div></details>' : ''); })() + rpFormHTML(); } }
@@ -590,6 +593,9 @@ function repuestos() {
 }
 
 
+// carro que todavía no tiene orden: sus repuestos se guardan por placa (orden_id vacío) y la base los une solos a la orden cuando se abre
+const rpSinOrdenO = it => ({placa:it.placa, modelo:it.modelo || '', color:'', sede:it.sede || '', ot:'', fIngreso:'', sinOrden:true});
+const placaFmt = v => { const n = norm(v); return n.length === 6 ? n.slice(0, 3) + '-' + n.slice(3) : String(v || '').trim().toUpperCase(); };
 // formulario para agregar o editar un repuesto (almacén)
 const RP_EST = ['POR PEDIR','PEDIDO','IMPORT','ESPERA CONFR','INST. CONCESION','ALMACEN','ENTREGADO','INSTALADO','CAMBIAR','DEVUELTO','NO REQUIERE'];
 function rpFormHTML(it) {
@@ -617,8 +623,9 @@ async function guardarRepNuevo(f) {
     let r;
     if (id) { const prev = S.repRows.get(String(id)); r = (await q(sb.from('repuestos').update(row).eq('id', id).select()))[0];
       if (o && prev && prev.estado !== row.estado) await addHist(o, 'repuesto', prev.estado, row.estado, descr); }
-    else { if (!o && !xs[0]) return toast('No encontré el carro de esta placa.');
-      const b = o || {}, x0 = xs[0] || {};
+    else { const so = S.rpSinOrd && S.rpSinOrd.k === S.rpModal ? S.rpSinOrd : null;
+      if (!o && !xs[0] && !so) return toast('No encontré el carro de esta placa.');
+      const b = o || {}, x0 = xs[0] || so || {};
       Object.assign(row, {placa:b.placa || x0.placa, placa_n:S.rpModal, modelo:b.modelo || x0.modelo || null, sede:b.sede || x0.sede || null, orden_id:b._id || x0.ordenId || null, f_inicio:hoyS()});
       r = (await q(sb.from('repuestos').insert(row).select()))[0];
       if (o) await addHist(o, 'repuesto', '', row.estado, 'Nuevo repuesto: ' + descr); }
@@ -3162,7 +3169,12 @@ document.addEventListener('keydown', ev => {
 });
 document.addEventListener('submit', ev => { ev.preventDefault(); const f = ev.target;
   if (['fLogin','fSignup','fForgot','fNewPass'].includes(f.id)) return authSubmit(f);
-  ({fOtCorr:() => guardarCorrelativo(f), fPreCorr:() => guardarPreCorr(f), fUpd:() => guardarCambio(f, false), fAsig:() => guardarAsig(f), fFecha:() => guardarFecha(f), fNew:() => registrar(f), fOtpc:() => guardarOtpc(f), fTrab:() => guardarTrab(f), fRepro:() => guardarRepro(f), fMov:() => registrarMov(f), fMeta:() => guardarMeta(f), fAj:() => guardarAjuste(f), fTar:() => guardarTarifa(f), fCat:() => addCat(f), fErpMan:() => guardarErpMan(f), fProd:() => guardarProd(f), fProdPer:() => guardarProdPer(f), fRepNew:() => guardarRepNuevo(f), fRpPlaca:() => { const k = norm(new FormData(f).get('placa')); if (!abiertas().some(o => norm(o.placa) === k)) return toast('Esa placa no tiene una orden abierta. Revisa que esté bien escrita.'); S.rpModal = k; if (document.activeElement) document.activeElement.blur(); repuestos(); const d = $('#rpAdd'); if (d) { d.open = true; $('#fRepNew [name=descr]').focus(); } }}[f.id] || (() => {}))(); });
+  ({fOtCorr:() => guardarCorrelativo(f), fPreCorr:() => guardarPreCorr(f), fUpd:() => guardarCambio(f, false), fAsig:() => guardarAsig(f), fFecha:() => guardarFecha(f), fNew:() => registrar(f), fOtpc:() => guardarOtpc(f), fTrab:() => guardarTrab(f), fRepro:() => guardarRepro(f), fMov:() => registrarMov(f), fMeta:() => guardarMeta(f), fAj:() => guardarAjuste(f), fTar:() => guardarTarifa(f), fCat:() => addCat(f), fErpMan:() => guardarErpMan(f), fProd:() => guardarProd(f), fProdPer:() => guardarProdPer(f), fRepNew:() => guardarRepNuevo(f), fRpPlaca:async () => { const raw = new FormData(f).get('placa'), k = norm(raw); if (k.length < 5) return toast('Escribe la placa completa.');
+      if (!abiertas().some(o => norm(o.placa) === k) && !(S.rep.get(k) || []).some(it => !it.ordenId && it.fila == null)) {
+        if (!confirm('La placa ' + placaFmt(raw) + ' todavía no tiene orden abierta.\n\nRevisa que esté bien escrita. ¿Registrar el repuesto igual? Se pasará solo a la orden cuando la abran.')) return;
+        const v = await otGuardado(k), vv = Array.isArray(v) ? v[0] : v;
+        S.rpSinOrd = {k, placa:placaFmt(raw), placaN:k, modelo:(vv && vv.modelo) || null, sede:null}; }
+      S.rpModal = k; if (document.activeElement) document.activeElement.blur(); repuestos(); const d = $('#rpAdd'); if (d) { d.open = true; $('#fRepNew [name=descr]').focus(); } }}[f.id] || (() => {}))(); });
 document.addEventListener('change', ev => { const t = ev.target; if (t.id === 'erpFile') return cargarErp(t.files[0]); if (t.name === 'codigo' && t.form && t.form.id === 'fErpMan') return erpManPrefill(t);
   if (t.dataset.rid) setPerf(t.dataset.rid, {rol:t.value}, 'Rol actualizado.');
   if (t.dataset.pid) setPerf(t.dataset.pid, {persona:t.value.trim().toUpperCase() || null}, 'Nombre en el taller guardado.');
