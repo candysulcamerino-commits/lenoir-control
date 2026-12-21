@@ -39,7 +39,7 @@ const TIPOS_T = ['ORIGINAL','AMPLIACION','INTERNO','RECLAMO','REPROCESO'];
 const RESP_T = ['PLANCHADOR','PINTOR','MECANICO','OTRO'];
 const DEF_ET = [
 ['POR ABRIR Y ASIG','inicio',9,1,'ADMINISTRACIÓN'],['SIN PC','inicio',9,2,'ADMINISTRACIÓN'],['POR PRESUPUESTAR','inicio',9,1,'ADMINISTRACIÓN'],['EN PRESUPUESTO','inicio',9,2,'ADMINISTRACIÓN'],['PRESUPUESTADO','inicio',9,2,'ADMINISTRACIÓN'],['ESPERA AMP','inicio',8,3,'ADMINISTRACIÓN'],['ESPERA CONFR','inicio',8,2,'ADMINISTRACIÓN'],['SIN INFO','inicio',9,1,'ADMINISTRACIÓN'],['POR INICIAR','inicio',9,1,'PLANCHADO'],['ESPERA DE RPTS','inicio',8,3,'ALMACÉN / REPUESTOS'],['TRABAJO PENDIENTE','inicio',7,2,'PLANCHADO'],['PLANCHADO','inicio',7,3,'PLANCHADO'],['ESPERA PREPARACION','inicio',6,1,'PINTURA'],
-['PREPARACION','media',5,2,'PINTURA'],['MASILLADO','media',5,1,'PINTURA'],['EN BASE','media',5,1,'PINTURA'],['ESPERA PINTURA','media',5,1,'PINTURA'],['PINTURA','media',4,1,'PINTURA'],['PINTADO','media',4,1,'PINTURA'],['ESPERA MECANICA','media',4,1,'MECÁNICA'],['ESP MECANICA','media',4,1,'MECÁNICA'],['MECANICA','media',4,2,'MECÁNICA'],['TERCERO','media',4,3,'TERCEROS'],['RE-PROCESO','media',3,2,'CONTROL DE CALIDAD'],
+['PREPARACION','media',5,2,'PINTURA'],['MASILLADO','media',5,1,'PINTURA'],['EN BASE','media',5,1,'PINTURA'],['LIJADO','media',5,1,'PINTURA'],['ESPERA PINTURA','media',5,1,'PINTURA'],['PINTURA','media',4,1,'PINTURA'],['PINTADO','media',4,1,'PINTURA'],['ESPERA MECANICA','media',4,1,'MECÁNICA'],['ESP MECANICA','media',4,1,'MECÁNICA'],['MECANICA','media',4,2,'MECÁNICA'],['TERCERO','media',4,3,'TERCEROS'],['RE-PROCESO','media',3,2,'CONTROL DE CALIDAD'],
 ['ESPERA PULIDO','final',2,1,'PULIDO'],['PULIDO','final',2,1,'PULIDO'],['ESPERA ARMADO','final',2,1,'ARMADO'],['ARMADO','final',1,1,'ARMADO'],['ESPERA LAVADO','final',1,1,'PATIO'],['LAVADO','final',1,1,'PATIO'],['ESPERA CC','final',1,1,'CONTROL DE CALIDAD'],['CONTROL DE CALIDAD','final',1,1,'CONTROL DE CALIDAD'],['LISTO PARA ENTREGA','final',0,1,'PATIO'],['ESPERA RECOJO','final',0,2,'ASESOR'],
 ['ESPERA GRUA','detenida',null,1,'ADMINISTRACIÓN'],['RECLAMO','detenida',null,2,'ADMINISTRACIÓN'],['INCIDENTE TALLER','detenida',null,1,'ADMINISTRACIÓN'],['EN CARGO','detenida',null,2,'ADMINISTRACIÓN'],['CREDITEX','detenida',null,2,'ADMINISTRACIÓN'],['IMPORT','detenida',null,3,'ALMACÉN / REPUESTOS'],
 ['FINALIZADO','cerrada',null,null,'PATIO'],['SALIÓ DE TALLER','cerrada',null,null,'PATIO'],['SN CERRAR ORDEN','cerrada',null,null,'ADMINISTRACIÓN'],['DEVOLUCION','cerrada',null,null,'ADMINISTRACIÓN'],['PERDIDA','cerrada',null,null,'ADMINISTRACIÓN']
@@ -2710,16 +2710,36 @@ function navRole() {
   document.querySelectorAll('#navl a[data-v]').forEach(a => { const on = a.dataset.v === S.view || (S.view === 'atencion' && a.dataset.v === 'tablero'); a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
 }
 // ===== Producción y pintura (preparación → pintura → pulido, con meta diaria) =====
-const PR_ET = [['PREPARACION','Preparación',['ESPERA PREPARACION','PREPARACION'],'ESPERA PINTURA'],['PINTURA','Pintura',['ESPERA PINTURA','PINTURA'],'ESPERA PULIDO'],['PULIDO','Pulido',['ESPERA PULIDO','PULIDO'],'CONTROL DE CALIDAD']];
+// orden del taller: planchado → espera preparación → preparación → masillado → base → lijado → espera pintura → pintura → espera pulido → pulido → espera armado → armado → control de calidad
+const PREP_PASOS = ['ESPERA PREPARACION','PREPARACION','MASILLADO','EN BASE','LIJADO'];
+const PR_ET = [['PREPARACION','Preparación',PREP_PASOS,'ESPERA PINTURA'],['PINTURA','Pintura',['ESPERA PINTURA','PINTURA'],'ESPERA PULIDO'],['PULIDO','Pulido',['ESPERA PULIDO','PULIDO'],'ESPERA ARMADO']];
+const prPasoHTML = (os, e) => { if (e !== 'PREPARACION') return ''; const et = os[0].etapa, i = PREP_PASOS.indexOf(et), sig = PREP_PASOS[i + 1];
+  return '<div class="prpaso"><span class="prpet">' + esc(et === 'EN BASE' ? 'BASE' : et) + '</span>' + (sig && isEd() ? '<button class="btn s" type="button" data-prpaso="' + esc(os.map(x => x._id).join(',')) + '" data-sig="' + esc(sig) + '">Pasar a ' + ({PREPARACION:'preparación', MASILLADO:'masillado', 'EN BASE':'base', LIJADO:'lijado'}[sig] || sig.toLowerCase()) + ' ›</button>' : '') + '</div>'; };
+async function prPasar(ids, sig) {
+  await guard(async () => { const now = new Date().toISOString(), hoy = hoyS(); let pl = '';
+    for (const id of ids.split(',')) { const o = S.ord.get(id); if (!o || o.etapa === sig) continue; pl = o.placa;
+      await updOrden(id, {etapa:sig, etapaDesde:hoy, ultimaAct:now, ultimoUid:S.me});
+      await addHist(o, 'cambio', [o.estado, o.etapa].join(' / '), [o.estado, sig].join(' / '), 'Producción: siguiente paso', {estadoAnt:o.estado, estadoNuevo:o.estado, etapaAnt:o.etapa, etapaNueva:sig}); }
+    saved((pl ? pl + ': ' : '') + 'pasó a ' + sig + '.'); });
+  if (S.view === 'tv') tvView(); else prodRender();
+}
 const prNom = e => (PR_ET.find(x => x[0] === e) || [e, e])[1];
 const prMetaEd = () => can('cfg') || S.role === 'SUPERVISOR';
+// asignación: quién hará cada etapa del carro (se borra sola al marcar «Terminó» y avanzar). Una asignación más antigua que el ingreso del carro no cuenta.
+const prAsig = (os, e) => { if (!S.prod || !S.prod.asig) return ''; const a = S.prod.asig.get(norm(os[0].placa) + '|' + e); if (!a) return '';
+  const ing = os.map(x => x.fIngreso).filter(Boolean).sort()[0]; return ing && String(a.fecha) < String(ing).slice(0, 10) ? '' : a.persona; };
+const prAsigHTML = (os, e) => { const a = prAsig(os, e);
+  if (!prMetaEd()) return a ? '<div class="prasig">👤 <b>' + esc(a) + '</b></div>' : '';
+  const per = S.prod.per.filter(p => p.etapa === e && p.activo).map(p => p.nombre); if (a && !per.includes(a)) per.push(a);
+  return '<label class="prasig">👤 <select data-prasig="' + esc(os[0]._id) + '" data-pret="' + e + '"><option value="">Sin asignar</option>' + per.map(p => '<option' + (p === a ? ' selected' : '') + '>' + esc(p) + '</option>').join('') + '</select></label>'; };
 async function prodLoad(force) {
   const dia = $('#prDia').value || hoyS(), mes = dia.slice(0, 7);
   if (!force && S.prod && S.prod.mes === mes) return;
   const desde = mes + '-01', h = pd(desde); h.setMonth(h.getMonth() + 1);
   const [metas, per, av] = await Promise.all([soft(q(sb.from('prod_metas').select('*'))), soft(q(sb.from('prod_personal').select('*').order('nombre'))),
     soft(q(sb.from('prod_avance').select('*').gte('fecha', desde).lt('fecha', ymd(h)).order('ts', {ascending:false}).limit(5000)))]);
-  S.prod = {mes, metas:Object.fromEntries(metas.map(m => [m.etapa, m])), per, av};
+  const asig = await soft(q(sb.from('prod_asignacion').select('*')));
+  S.prod = {mes, metas:Object.fromEntries(metas.map(m => [m.etapa, m])), per, av, asig:new Map((asig || []).map(a => [a.placa_n + '|' + a.etapa, a]))};
 }
 async function prodView(force) {
   if (!$('#prDia').value) $('#prDia').value = hoyS();
@@ -2763,7 +2783,7 @@ function prodRender() {
     for (const c of L) {
       const o = c.o, de = c.desde ? hab(dOf(c.desde), hoyS()) : null, tarde = c.fg && c.fg < hoyS();
       h += '<div class="prcar"><div><div class="prpl">' + esc(o.placa) + '</div><div class="motivo">' + esc([o.modelo, o.color].filter(Boolean).join(' · ')) + '</div>' +
-        '<div class="motivo">' + (c.panos ? '<b>' + num(c.panos) + ' paños</b> · ' : '') + (de != null ? (de === 0 ? 'entró hoy' : de + ' día(s) aquí') : '') + (c.fg ? ' · <span style="color:' + (tarde ? 'var(--rojo)' : 'inherit') + '">entrega ' + fmt(c.fg) + '</span>' : '') + '</div></div>' +
+        '<div class="motivo">' + (c.panos ? '<b>' + num(c.panos) + ' paños</b> · ' : '') + (de != null ? (de === 0 ? 'entró hoy' : de + ' día(s) aquí') : '') + (c.fg ? ' · <span style="color:' + (tarde ? 'var(--rojo)' : 'inherit') + '">entrega ' + fmt(c.fg) + '</span>' : '') + '</div>' + prPasoHTML(c.os, e) + prAsigHTML(c.os, e) + '</div>' +
         '<button class="btn s p prfin" type="button" data-prfin="' + esc(c.os.map(x => x._id).join(',')) + '" data-pret="' + e + '">Terminó ✓</button></div>';
     }
     h += '</div>';
@@ -2812,6 +2832,7 @@ function prodFin(ids, e) {
     '<label>Observación (opcional)<input name="obs" maxlength="200"></label>' +
     '<label class="chk"><input type="checkbox" name="avanzar" checked> Pasar el carro a <b>' + (PR_ET.find(x => x[0] === e) || [])[3] + '</b></label>' +
     '<div class="fx"><button class="btn" type="button" data-close>Cancelar</button><button class="btn p" type="submit">Guardar</button></div></form>';
+  const asg = prAsig(os, e), sel = $('#fProd [name=persona]'); if (asg && sel) { if (![...sel.options].some(x => x.value === asg || x.text === asg)) sel.add(new Option(asg, asg)); sel.value = asg; }
   $('#mdProd').classList.add('on');
 }
 async function guardarProd(f) {
@@ -2836,6 +2857,7 @@ $('#v-prod').addEventListener('click', async ev => {
   if (t.closest('#prCfgCerrar')) { $('#prCfgBox').innerHTML = ''; return; }
   if (t.closest('#prHoy')) { $('#prDia').value = hoyS(); return prodView(); }
   const fin = t.closest('[data-prfin]'); if (fin) return prodFin(fin.dataset.prfin, fin.dataset.pret);
+  const pas = t.closest('[data-prpaso]'); if (pas) return prPasar(pas.dataset.prpaso, pas.dataset.sig);
   const del = t.closest('[data-prdel]'); if (del) { if (!confirm('¿Borrar este registro? El carro no regresa de etapa; si hace falta, cámbiala en su cuadro.')) return;
     return guard(async () => { await q(sb.rpc('prod_borrar', {p_id:+del.dataset.prdel})); await prodLoad(true); prodRender(); toast('Registro borrado.'); }); }
   const pp = t.closest('[data-prper]'); if (pp) { const p = S.prod.per.find(x => String(x.id) === pp.dataset.prper); if (!p) return;
@@ -2844,6 +2866,9 @@ $('#v-prod').addEventListener('click', async ev => {
 $('#v-prod').addEventListener('submit', ev => { const f = ev.target.closest('[data-prmeta]'); if (!f) return; ev.preventDefault(); ev.stopPropagation(); const fd = new FormData(f);
   guard(async () => { await q(sb.rpc('prod_guardar_meta', {p_etapa:f.dataset.prmeta, p_meta:+fd.get('meta'), p_minimo:+fd.get('minimo')})); await prodLoad(true); prodRender(); toast('Meta guardada.'); }); });
 $('#prDia').addEventListener('change', () => prodView());
+document.addEventListener('change', ev => { const t = ev.target.closest('[data-prasig]'); if (!t) return;
+  guard(async () => { await q(sb.rpc('prod_asignar', {p_orden:t.dataset.prasig, p_etapa:t.dataset.pret, p_persona:t.value || null})); await prodLoad(true); prodRender();
+    toast(t.value ? prNom(t.dataset.pret) + ' asignada a ' + t.value + '.' : 'Se quitó la asignación.'); }); });
 document.body.appendChild($('#mdProd'));
 // ===== TV del taller (rol PANTALLA): sin montos ni fecha de Gildemeister =====
 // fecha de trabajo = FIN TRAB.; si falta, la SUGERIDA
@@ -2890,16 +2915,16 @@ function tvView() {
 function tvPintura() {
   if (!S.prod) { $('#tvBox').innerHTML = '<div class="empty">Cargando pintura…</div>'; prodLoad(true).then(() => S.view === 'tv' && tvView()); return; }
   const P = S.prod, hoy = hoyS(), avDia = P.av.filter(a => a.fecha === hoy && +a.panos > 0), fp = S.tvPintor || '';
-  const pintores = [...new Set([...P.per.filter(p => p.etapa === 'PINTURA' && p.activo).map(p => p.nombre), ...[...S.ord.values()].map(o => (o.pintor || '').trim().toUpperCase()).filter(x => x && !NOPERS.includes(x))])].sort();
-  let h = '<div class="tvchips">' + [''].concat(pintores).map(p => '<button type="button" class="chipal' + (fp === p ? ' on' : '') + '" data-tvpin="' + esc(p) + '">' + (p ? esc(p) : 'Todos los pintores') + '</button>').join('') + '</div>';
+  const pintores = [...new Set([...P.per.filter(p => p.activo).map(p => p.nombre), ...[...S.ord.values()].map(o => (o.pintor || '').trim().toUpperCase()).filter(x => x && !NOPERS.includes(x))])].sort();
+  let h = '<div class="tvchips">' + [''].concat(pintores).map(p => '<button type="button" class="chipal' + (fp === p ? ' on' : '') + '" data-tvpin="' + esc(p) + '">' + (p ? esc(p) : 'Todos') + '</button>').join('') + '</div>';
   h += '<div class="prgrid tvmeta">' + PR_ET.map(([e, n]) => { const m = P.metas[e] || {meta:12, minimo:8}, gente = [...new Set([...P.per.filter(p => p.etapa === e && p.activo).map(p => p.nombre), ...avDia.filter(a => a.etapa === e).map(a => a.persona)])];
     return '<div class="card prcol"><div class="prh"><b>' + n + ' · hoy</b><span class="motivo">meta ' + num(m.meta) + ' paños</span></div>' + (gente.length ? gente.map(g => { const v = avDia.filter(a => a.etapa === e && a.persona === g).reduce((s, a) => s + +a.panos, 0), b = prBar(v, m);
       return '<div class="prper"><div class="prn"><span>' + esc(g) + '</span><b style="color:' + b.k + '">' + num(v) + ' / ' + num(m.meta) + '</b></div>' + b.html + '</div>'; }).join('') : '<div class="motivo">Sin trabajadores cargados.</div>') + '</div>'; }).join('') + '</div>';
   h += '<div class="prgrid">' + PR_ET.map(([e, n, grupo]) => { const Gm = new Map();
-    [...S.ord.values()].filter(o => grupo.includes(o.etapa) && (!fp || (o.pintor || '').trim().toUpperCase() === fp)).forEach(o => { const k = norm(o.placa) || o._id; (Gm.get(k) || Gm.set(k, []).get(k)).push(o); });
-    const L = [...Gm.values()].sort((a, b) => String(a[0].etapaDesde || '9').localeCompare(String(b[0].etapaDesde || '9')));
+    [...S.ord.values()].filter(o => grupo.includes(o.etapa)).forEach(o => { const k = norm(o.placa) || o._id; (Gm.get(k) || Gm.set(k, []).get(k)).push(o); });
+    const L = [...Gm.values()].filter(os => !fp || prAsig(os, e) === fp || (!prAsig(os, e) && os.some(o => (o.pintor || '').trim().toUpperCase() === fp))).sort((a, b) => String(a[0].etapaDesde || '9').localeCompare(String(b[0].etapaDesde || '9')));
     return '<div class="card prcol"><div class="prh"><b>' + n + '</b><span class="pill" style="background:var(--cel)">' + L.length + '</span></div>' + (L.length ? L.map(os => { const o = os[0], pa = os.reduce((s, x) => s + (+x.panos || 0), 0), fe = tvFecha(os);
-      return '<div class="prcar"><div><div class="prpl">' + esc(o.placa) + '</div><div class="motivo">' + esc([o.modelo, o.color].filter(Boolean).join(' · ')) + '</div><div class="motivo">' + (pa ? '<b>' + num(pa) + ' paños</b>' : '') + (o.pintor ? ' · ' + esc(o.pintor) : '') + (fe ? ' · termina ' + fmt(fe.f) : '') + '</div></div>' +
+      return '<div class="prcar"><div><div class="prpl">' + esc(o.placa) + '</div><div class="motivo">' + esc([o.modelo, o.color].filter(Boolean).join(' · ')) + '</div><div class="motivo">' + (pa ? '<b>' + num(pa) + ' paños</b>' : '') + (o.pintor ? ' · ' + esc(o.pintor) : '') + (fe ? ' · termina ' + fmt(fe.f) : '') + '</div>' + prPasoHTML(os, e) + (prAsig(os, e) ? '<div class="prasig tvas">👤 <b>' + esc(prAsig(os, e)) + '</b></div>' : '') + '</div>' +
         '<button class="btn p prfin" type="button" data-prfin="' + esc(os.map(x => x._id).join(',')) + '" data-pret="' + e + '">Terminó ✓</button></div>'; }).join('') : '<div class="motivo">No hay carros en esta etapa.</div>') + '</div>'; }).join('') + '</div>';
   $('#tvBox').innerHTML = h;
 }
@@ -2929,6 +2954,7 @@ document.addEventListener('click', ev => { const t = ev.target;
   const ta = t.closest('[data-tvarea]'); if (ta) { S.tvArea = ta.dataset.tvarea; try { localStorage.setItem('lenoirTvArea', S.tvArea); } catch (e) {} if (S.tvArea === 'pin' && !S.prod) prodLoad(true).then(tvView); tvView(); return; }
   const tp = t.closest('[data-tvpin]'); if (tp) { S.tvPintor = tp.dataset.tvpin; tvView(); return; }
   if (t.closest('#tvFull')) { const d = document.documentElement; if (!document.fullscreenElement) { (d.requestFullscreen || d.webkitRequestFullscreen || (() => {})).call(d); } else (document.exitFullscreen || (() => {})).call(document); return; }
+  const pas = t.closest('#v-tv [data-prpaso]'); if (pas) return prPasar(pas.dataset.prpaso, pas.dataset.sig);
   const fin = t.closest('#v-tv [data-prfin]'); if (fin) { if (!S.prod) return; prodFin(fin.dataset.prfin, fin.dataset.pret); return; }
   const te = t.closest('[data-tpesp]'); if (te) { S.tpEsp = te.dataset.tpesp; S.tpPer = null; tperView(); return; }
   const tpp = t.closest('[data-tpper]'); if (tpp) { S.tpPer = tpp.dataset.tpper; tperView(); return; }
