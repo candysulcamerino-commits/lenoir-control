@@ -45,7 +45,15 @@ const DEF_ET = [
 ['FINALIZADO','cerrada',null,null,'PATIO'],['SALIÓ DE TALLER','cerrada',null,null,'PATIO'],['SN CERRAR ORDEN','cerrada',null,null,'ADMINISTRACIÓN'],['DEVOLUCION','cerrada',null,null,'ADMINISTRACIÓN'],['PERDIDA','cerrada',null,null,'ADMINISTRACIÓN']
 ].map(a => ({n:a[0], g:a[1], resta:a[2], max:a[3], area:a[4]}));
 const GR = {inicio:'Inicio', media:'Media', final:'Final', detenida:'Detenida', cerrada:'Cerrada'};
-const REC = ['ENTREGADO','DEVUELTO','EN ALMACÉN','EN ALMACEN','ALMACEN','CAMBIAR','PRESTADO','NO REQUIERE'];
+const REC = ['ENTREGADO','ENTREGADA','INSTALADO','DEVUELTO','EN ALMACÉN','EN ALMACEN','ALMACEN','PRESTADO','NO REQUIERE','NO APROBADO'];
+// recorrido del repuesto: 0 por pedir · 1 pedido / en camino · 2 en almacén · 3 entregado al taller · 4 instalado (-1 = problema / cerrado sin instalar)
+const RP_EST_INFO = {'POR PEDIR':['Falta pedir', 0], 'PENDIENTE':['Pendiente de pedir', 0], 'ESPERA CONFR':['Espera confirmación', 0],
+  'PEDIDO':['Pedido al proveedor', 1], 'IMPORT':['Importación', 1], 'IMPORTACION':['Importación', 1], 'INST. CONCESION':['Lo instala el concesionario', 1],
+  'ALMACEN':['En almacén', 2], 'EN ALMACEN':['En almacén', 2], 'EN ALMACÉN':['En almacén', 2],
+  'ENTREGADO':['Entregado al taller', 3], 'ENTREGADA':['Entregado al taller', 3], 'INSTALADO':['Instalado', 4],
+  'CAMBIAR':['Llegó mal · hay que cambiarlo', -1], 'DEVUELTO':['Devuelto', -1], 'PRESTADO':['Prestado', -1], 'NO REQUIERE':['No se necesita', -1], 'NO APROBADO':['No aprobado', -1]};
+const rpInfo = e => RP_EST_INFO[e] || [e || 'Pendiente de pedir', 0];
+const RP_PASOS = ['Pedir', 'Pedido', 'Almacén', 'Taller', 'Instalado'];
 
 const S = {ord:new Map(), repRows:new Map(), rep:new Map(), hist:[], sol:[], cfg:{etapas:DEF_ET, sinAct:3, feriados:[]}, stats:null, perf:new Map(),
   trabRows:new Map(), trab:new Map(), montos:new Map(), movs:[], repro:[], cat:{}, catRows:[], conteo:[], mis:[], metas:[], sedeGrupo:[], tarifas:[], ajustes:[], liqs:[], rondas:[], rondaVer:null,
@@ -530,13 +538,13 @@ function repuestos() {
   const actBy = new Map(); abiertas().forEach(o => { const k = norm(o.placa); if (!actBy.has(k)) actBy.set(k, []); actBy.get(k).push(o); });
   let A = []; for (const [k, items] of S.rep) { const os = actBy.get(k); if (os) items.forEach(it => A.push({k, it, os, s:semRep(it, hoy), tarde:!REC.includes(it.estado) && os.some(o => o.fGilde && it.fEsperada && it.fEsperada >= o.fGilde)})); }
   const isRec = x => REC.includes(x.it.estado), pend = A.filter(x => !isRec(x));
-  const CH = [['atr','Atrasados', x => x.s === 'ATRASADO', 'var(--rojo)'], ['hoy','Se reciben hoy', x => x.s === 'HOY SE RECIBE', 'var(--nara)'], ['tarde','Llegan tarde para la entrega', x => x.tarde, 'var(--para)'], ['sinf','Sin fecha', x => !x.s, 'var(--rev)']];
+  const CH = [['pedir','Falta pedir', x => rpInfo(x.it.estado)[1] === 0, 'var(--para)'], ['mal','Llegaron mal', x => x.it.estado === 'CAMBIAR', 'var(--rojo)'], ['alm','En almacén sin entregar', x => rpInfo(x.it.estado)[1] === 2, 'var(--cel)'], ['atr','Atrasados', x => x.s === 'ATRASADO', 'var(--rojo)'], ['hoy','Se reciben hoy', x => x.s === 'HOY SE RECIBE', 'var(--nara)'], ['tarde','Llegan tarde para la entrega', x => x.tarde, 'var(--para)'], ['sinf','Sin fecha', x => !x.s, 'var(--rev)']];
   $('#rpHero').innerHTML = '<div class="tot"><b>' + pend.length + '</b><span>repuestos pendientes · ' + new Set(pend.map(x => x.k)).size + ' carros esperando</span></div><div class="chipsal">' +
-    CH.map(([k, t, f, c]) => { const n = pend.filter(f).length; return '<button type="button" class="chipal' + (cf === k ? ' on' : '') + (n ? '' : ' zero') + '" data-rpf="' + k + '" aria-pressed="' + (cf === k) + '"><i style="background:' + c + '"></i>' + t + ' <b>' + n + '</b></button>'; }).join('') + '</div>';
+    CH.map(([k, t, f, c]) => { const n = (k === 'alm' ? A : pend).filter(f).length; return '<button type="button" class="chipal' + (cf === k ? ' on' : '') + (n ? '' : ' zero') + '" data-rpf="' + k + '" aria-pressed="' + (cf === k) + '"><i style="background:' + c + '"></i>' + t + ' <b>' + n + '</b></button>'; }).join('') + '</div>';
   $('#rpSeg').innerHTML = [['pend','Pendientes', pend.length], ['rec','Recibidos', A.length - pend.length], ['','Todos', A.length]].map(([k, t, n]) => '<button type="button" role="tab" data-rpe="' + k + '" aria-selected="' + (fe === k) + '"' + (fe === k ? ' class="on"' : '') + '>' + t + ' <b>' + n + '</b></button>').join('');
   $('#rpChips').innerHTML = cf ? '<span class="fchip">' + esc(CH.find(c => c[0] === cf)[1]) + '<button type="button" data-rpf="' + cf + '" aria-label="Quitar filtro">×</button></span>' : '';
   const ff = cf ? CH.find(c => c[0] === cf)[2] : null;
-  let L = A.filter(x => (fe === '' || (fe === 'pend' ? !isRec(x) : isRec(x))) && (!ff || ff(x)) && (!qq || x.k.includes(qn) || norm(x.it.codigo).includes(qn) || (x.it.descr || '').toUpperCase().includes(qq)));
+  let L = A.filter(x => (fe === '' || cf === 'alm' || (fe === 'pend' ? !isRec(x) : isRec(x))) && (!ff || ff(x)) && (!qq || x.k.includes(qn) || norm(x.it.codigo).includes(qn) || (x.it.descr || '').toUpperCase().includes(qq)));
   const ord = {'ATRASADO':0, 'HOY SE RECIBE':1, 'EN FECHA':2, '':3, 'RECIBIDO':4};
   // una fila por placa (el carro es una unidad), del que ingresó primero al más reciente
   const G = new Map(); L.forEach(x => { if (!G.has(x.k)) G.set(x.k, []); G.get(x.k).push(x); });
@@ -546,11 +554,11 @@ function repuestos() {
     .sort((a, b) => String(a.fi || '9').localeCompare(String(b.fi || '9')) || norm(a.os[0].placa).localeCompare(norm(b.os[0].placa)));
   const PEOR = ['ATRASADO', 'HOY SE RECIBE', 'EN FECHA', '', 'RECIBIDO'], MAX = 150;
   const item = x => { const d = x.it.fEsperada ? hab(hoy, x.it.fEsperada) : null, rec = isRec(x);
-    return '<div class="rpit' + (rec ? ' ok' : '') + '" style="--k:' + (SEMC[x.s] || 'var(--rev)') + '"><div class="rpd"><b>' + esc(x.it.descr || '—') + (x.it.cant && +x.it.cant !== 1 ? ' <span class="rpc">× ' + esc(x.it.cant) + '</span>' : '') + '</b>' +
-      '<span>' + esc([x.it.codigo, x.it.tipo ? 'tipo ' + x.it.tipo : '', x.it.estado].filter(Boolean).join(' · ')) + '</span></div>' +
+    return '<div class="rpit' + (rec ? ' ok' : '') + (rpInfo(x.it.estado)[1] === 2 ? ' wip' : '') + '" style="--k:' + (SEMC[x.s] || 'var(--rev)') + '"><div class="rpd"><b>' + esc(x.it.descr || '—') + (x.it.cant && +x.it.cant !== 1 ? ' <span class="rpc">× ' + esc(x.it.cant) + '</span>' : '') + '</b>' +
+      '<span>' + esc([x.it.codigo, x.it.tipo ? 'tipo ' + x.it.tipo : ''].filter(Boolean).join(' · ')) + '</span>' + rpPasos(x.it) + '<span class="rpestl">' + esc(rpInfo(x.it.estado)[0]) + (rpInfo(x.it.estado)[1] >= 0 ? ' <small>· paso ' + (rpInfo(x.it.estado)[1] + 1) + ' de 5</small>' : '') + (x.it.entregadoA && rpInfo(x.it.estado)[1] >= 3 ? ' · a ' + esc(x.it.entregadoA) + (x.it.fEntrega ? ' (' + fmt(x.it.fEntrega) + ')' : '') : '') + (x.it.obs ? ' · ' + esc(x.it.obs) : '') + '</span></div>' +
       '<div class="rpf">' + (x.it.fEsperada ? '<b>' + fmt(x.it.fEsperada) + '</b><span>' + (rec ? 'recibido' : d < 0 ? (-d) + ' día(s) de atraso' : d === 0 ? 'llega hoy' : 'en ' + d + ' día(s)') + '</span>' : (rec ? '' : '<span>sin fecha</span>')) + '</div>' +
       '<div class="rps">' + (x.s ? '<span class="pill" style="background:' + SEMC[x.s] + '">' + x.s + '</span>' : '') + (x.tarde ? '<span class="tag w">Tarde para la entrega</span>' : '') + '</div>' +
-      '<div class="rpb">' + (can('rep') ? '<button class="btn s lnkb" type="button" data-rpedit="' + esc(x.it._id) + '">Editar</button>' : '') + (can('rep') && !rec ? '<button class="btn s" type="button" data-recib="' + esc(x.it._id) + '">Recibido</button>' : '') + '</div></div>'; };
+      '<div class="rpb">' + rpAcciones(x.it) + (can('rep') ? '<button class="btn s lnkb" type="button" data-rpedit="' + esc(x.it._id) + '">Editar</button>' : '') + '</div></div>'; };
   const SEMN = {'ATRASADO':'atrasado', 'HOY SE RECIBE':'llega hoy', 'EN FECHA':'en fecha', '':'sin fecha'};
   $('#rpBody').innerHTML = P.length ? P.slice(0, MAX).map(g => { const o = g.os[0], pe = g.xs.filter(x => !isRec(x)), cnt = {};
     pe.forEach(x => { cnt[x.s || ''] = (cnt[x.s || ''] || 0) + 1; });
@@ -575,13 +583,15 @@ function repuestos() {
       const osL = xs[0] ? xs[0].os : osP;
       $('#mdRepT').innerHTML = esc(o.placa) + ' <span class="rpsub">' + esc([o.modelo, o.color].filter(Boolean).join(' · ')) + ' · ' + osL.map(x => x.ot ? 'OT ' + x.ot : 'sin OT').join(', ') + (fiDe(osL) ? ' · ingresó ' + fmt(fiDe(osL)) : '') + '</span>';
       $('#mdRepB').innerHTML = rpTrabajoHTML(osL) + '<h3 class="rph">Pendientes (' + pe.length + ')</h3><div class="rplist">' + (pe.length ? pe.map(item).join('') : '<div class="motivo">No hay repuestos pendientes.</div>') + '</div>' +
-        (rr.length ? '<details class="rprec"><summary>Recibidos (' + rr.length + ')</summary><div class="rplist">' + rr.map(item).join('') + '</div></details>' : '') + rpFormHTML(); } }
+        (() => { const al = rr.filter(x => rpInfo(x.it.estado)[1] === 2), fin = rr.filter(x => rpInfo(x.it.estado)[1] !== 2);
+          return (al.length ? '<h3 class="rph">En almacén · por entregar al taller (' + al.length + ')</h3><div class="rplist">' + al.map(item).join('') + '</div>' : '') +
+            (fin.length ? '<details class="rprec"><summary>Entregados e instalados (' + fin.length + ')</summary><div class="rplist">' + fin.map(item).join('') + '</div></details>' : ''); })() + rpFormHTML(); } }
   $('#rpMore').textContent = P.length > MAX ? 'Se muestran ' + MAX + ' de ' + P.length + ' carros. Usa la búsqueda para encontrar el resto.' : '';
 }
 
 
 // formulario para agregar o editar un repuesto (almacén)
-const RP_EST = ['PENDIENTE','IMPORT','INST. CONCESION','ESPERA CONFR','ALMACEN'];
+const RP_EST = ['POR PEDIR','PEDIDO','IMPORT','ESPERA CONFR','INST. CONCESION','ALMACEN','ENTREGADO','INSTALADO','CAMBIAR','DEVUELTO','NO REQUIERE'];
 function rpFormHTML(it) {
   if (!can('rep')) return '';
   const e = it || {}, ed = !!it;
@@ -589,7 +599,7 @@ function rpFormHTML(it) {
     '<label class="w">Descripción<input name="descr" required maxlength="200" value="' + esc(e.descr || '') + '" placeholder="Ej. FARO DELANTERO LH" style="text-transform:uppercase"></label>' +
     '<label>Código<input name="codigo" maxlength="40" value="' + esc(e.codigo || '') + '" style="text-transform:uppercase"></label>' +
     '<label>Cantidad<input name="cant" type="number" min="0" step="1" value="' + esc(e.cant ?? 1) + '"></label>' +
-    '<label>Estado<select name="estado">' + opts([...new Set([...(e.estado ? [e.estado] : []), ...RP_EST])], e.estado || 'PENDIENTE') + '</select></label>' +
+    '<label>Estado<select name="estado">' + [...new Set([...(e.estado ? [e.estado] : []), ...RP_EST])].map(v => '<option value="' + esc(v) + '"' + (v === (e.estado || 'POR PEDIR') ? ' selected' : '') + '>' + esc(rpInfo(v)[0]) + '</option>').join('') + '</select></label>' +
     '<label>Fecha que llega<input name="f_esperada" type="date" value="' + esc(e.fEsperada || '') + '"></label>' +
     '<label class="w">Observación<input name="obs" maxlength="200" value="' + esc(e.obs || '') + '"></label>' +
     '<div class="w fx">' + (ed ? '<button class="btn" type="button" id="rpEditNo">Cancelar</button>' : '') + '<button class="btn p" type="submit">' + (ed ? 'Guardar cambios' : 'Agregar repuesto') + '</button></div></form></details>';
@@ -598,9 +608,11 @@ async function guardarRepNuevo(f) {
   const fd = new FormData(f), id = fd.get('rid'), descr = String(fd.get('descr') || '').trim().toUpperCase();
   if (!descr) return toast('Falta la descripción.');
   const xs = S.rep.get(S.rpModal) || [], os = abiertas().filter(o => norm(o.placa) === S.rpModal), o = os[0];
-  const row = {descr, codigo:String(fd.get('codigo') || '').trim().toUpperCase() || null, cant:fd.get('cant') === '' ? null : +fd.get('cant'), estado:fd.get('estado') || 'PENDIENTE',
+  const row = {descr, codigo:String(fd.get('codigo') || '').trim().toUpperCase() || null, cant:fd.get('cant') === '' ? null : +fd.get('cant'), estado:fd.get('estado') || 'POR PEDIR',
     f_esperada:fd.get('f_esperada') || null, obs:String(fd.get('obs') || '').trim() || null, updated_at:new Date().toISOString()};
-  if (row.estado === 'ALMACEN') { row.f_llegada = hoyS(); row.recibido_por = S.myName; }
+  { const p0 = id ? S.repRows.get(String(id)) || {} : {};
+    if (row.estado === 'ALMACEN' && !p0.fLlegada) { row.f_llegada = hoyS(); row.recibido_por = S.myName; }
+    if (row.estado === 'ENTREGADO' && !p0.fEntrega) { row.f_entrega = hoyS(); } }
   await guard(async () => {
     let r;
     if (id) { const prev = S.repRows.get(String(id)); r = (await q(sb.from('repuestos').update(row).eq('id', id).select()))[0];
@@ -1703,13 +1715,15 @@ function ficha(id, keep) {
 
   if (can('fecha')) h += sec('fecha', 'Cambiar fecha programada', '<div class="motivo">' + (S.role === 'DEVELOPER' ? 'La fecha programada nunca cambia sola. Solo el asesor, control de calidad y el jefe la reprograman, siempre con su motivo.' : 'Pon la nueva fecha y el motivo.') + '</div><form class="f" id="fFecha"><label>Fecha<select name="campo"><option value="f_gilde">F. GILDE (entrega)</option><option value="f_term">Fin de trabajos</option></select></label><label>Nueva fecha<input type="date" name="nuevo" required></label><label class="w">Motivo (obligatorio)<input name="motivo" required></label><div class="w"><button class="btn p">' + (can('fecha') ? 'Cambiar fecha' : 'Solicitar cambio') + '</button></div></form>');
   { const it = i => { const sm = semRep(i, hoy), rec = REC.includes(i.estado), d = i.fEsperada ? hab(hoy, i.fEsperada) : null;
-      return '<div class="rpit' + (rec ? ' ok' : '') + '" style="--k:' + (SEMC[sm] || 'var(--rev)') + '"><div class="rpd"><b>' + esc(i.descr || '—') + (i.cant && +i.cant !== 1 ? ' <span class="rpc">× ' + esc(i.cant) + '</span>' : '') + '</b><span>' + esc([i.codigo, i.estado].filter(Boolean).join(' · ')) + '</span></div>' +
+      return '<div class="rpit' + (rec ? ' ok' : '') + (rpInfo(i.estado)[1] === 2 ? ' wip' : '') + '" style="--k:' + (SEMC[sm] || 'var(--rev)') + '"><div class="rpd"><b>' + esc(i.descr || '—') + (i.cant && +i.cant !== 1 ? ' <span class="rpc">× ' + esc(i.cant) + '</span>' : '') + '</b><span>' + esc(i.codigo || '') + '</span>' + rpPasos(i) + '<span class="rpestl">' + esc(rpInfo(i.estado)[0]) + (rpInfo(i.estado)[1] >= 0 ? ' <small>· paso ' + (rpInfo(i.estado)[1] + 1) + ' de 5</small>' : '') + (i.entregadoA && rpInfo(i.estado)[1] >= 3 ? ' · a ' + esc(i.entregadoA) : '') + '</span></div>' +
         '<div class="rpf">' + (i.fEsperada ? '<b>' + fmt(i.fEsperada) + '</b><span>' + (rec ? 'recibido' : d < 0 ? (-d) + ' día(s) de atraso' : d === 0 ? 'llega hoy' : 'en ' + d + ' día(s)') + '</span>' : (rec ? '' : '<span>sin fecha</span>')) + '</div>' +
         '<div class="rps">' + (sm ? '<span class="pill" style="background:' + SEMC[sm] + '">' + sm + '</span>' : '') + '</div>' +
-        '<div class="rpb">' + (can('rep') && !rec ? '<button class="btn s" type="button" data-recib="' + esc(i._id) + '">Recibido</button>' : '') + '</div></div>'; };
+        '<div class="rpb">' + rpAcciones(i) + '</div></div>'; };
     const rp0 = reps.filter(i => !REC.includes(i.estado)), rr = reps.filter(i => REC.includes(i.estado));
     h += sec('rep', 'Repuestos (' + pend.length + ' pendientes)', reps.length ? '<div class="rplist">' + (rp0.length ? rp0.map(it).join('') : '<div class="motivo">No hay repuestos pendientes.</div>') + '</div>' +
-      (rr.length ? '<details class="rprec"><summary>Recibidos (' + rr.length + ')</summary><div class="rplist">' + rr.slice(0, 80).map(it).join('') + '</div></details>' : '') : '<div class="motivo">Sin repuestos para esta placa.</div>'); }
+      (() => { const al = rr.filter(i => rpInfo(i.estado)[1] === 2), fin = rr.filter(i => rpInfo(i.estado)[1] !== 2);
+        return (al.length ? '<h4 class="rph">En almacén · por entregar al taller (' + al.length + ')</h4><div class="rplist">' + al.map(it).join('') + '</div>' : '') +
+          (fin.length ? '<details class="rprec"><summary>Entregados e instalados (' + fin.length + ')</summary><div class="rplist">' + fin.slice(0, 80).map(it).join('') + '</div></details>' : ''); })() : '<div class="motivo">Sin repuestos para esta placa.</div>'); }
   h += sec('hist', 'Historial', '<div id="fHist">' + histTL() + '</div>');
   const erpR = erpCards(o.placa, o.ot, null, 'Orden del ERP'), erpOk = S.erp && S.erp.has(norm(o.placa));
   const erpMan = can('erp') ? '<details class="sec" style="margin-top:12px"' + (erpR ? '' : ' open') + '><summary>' + (erpR ? 'Corregir o agregar a mano' : 'Agregar a mano (copiar y pegar del ERP)') + '</summary><div class="motivo">Copia el texto de la mano de obra en el ERP y pégalo aquí, un área a la vez. Si luego cargas el Excel del ERP con esta OT, se reemplaza por lo del ERP. Para borrar un área, guárdala vacía.</div>' +
@@ -1844,6 +1858,41 @@ async function resolverSol(id, ok) {
     if (ok && o) { await updOrden(o._id, {[k]:s.nuevo, ultimaAct:new Date().toISOString(), ultimoUid:S.me}); await addHist(o, 'fecha', lab + fmt(s.ant), lab + fmt(s.nuevo), s.motivo + ' (solicitado por ' + userName(s.uid) + ', aprobado)'); }
     await q(sb.from('solicitudes').update({estado:ok ? 'APROBADA' : 'RECHAZADA', resuelto_por:S.me, resuelto:new Date().toISOString()}).eq('id', id));
     saved(ok ? 'Cambio aprobado.' : 'Solicitud rechazada.');
+  });
+}
+function rpPasos(it) {
+  const [lbl, p] = rpInfo(it.estado);
+  return '<div class="rpstep' + (p < 0 ? ' bad' : '') + '" title="' + esc(lbl) + '">' + RP_PASOS.map((t, i) => '<i class="' + (p >= 0 && i < p ? 'ok' : p === i ? 'on' : '') + '"><em>' + t + '</em></i>').join('') + '</div>';
+}
+function rpAcciones(it) {
+  if (!can('rep')) return '';
+  const id = esc(it._id), p = rpInfo(it.estado)[1], b = (k, t, c) => '<button class="btn s' + (c ? ' ' + c : '') + '" type="button" data-rpacc="' + k + '" data-rid="' + id + '">' + t + '</button>';
+  if (p === 0) return b('PEDIDO', 'Ya se pidió', 'p');
+  if (p === 1) return '<button class="btn s p" type="button" data-recib="' + id + '">Recibido</button>';
+  if (p === 2) { const quien = abiertas().filter(o => norm(o.placa) === (it.placaN || norm(it.placa))).flatMap(o => [o.planchador, o.pintor, o.mecanica]).map(x => String(x || '').trim().toUpperCase()).filter(x => x && !NOPERS.includes(x) && isNaN(x));
+    const per = [...new Set([...quien, ...catL('PLANCHADOR'), ...catL('PINTOR')].filter(Boolean))];
+    return '<span class="rpent"><select data-rpentsel="' + id + '" aria-label="¿A quién se entrega?"><option value="">¿A quién?</option>' + per.map(n => '<option' + (n === quien[0] ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '<option value="OTRO">Otro…</option></select>' + b('ENTREGADO', 'Entregar al taller', 'p') + '</span>' + b('CAMBIAR', 'Llegó mal', 'lnkb'); }
+  if (p === 3) return b('INSTALADO', 'Instalado', 'p') + b('CAMBIAR', 'Llegó mal', 'lnkb');
+  if (it.estado === 'CAMBIAR') return b('PEDIDO', 'Se pidió de nuevo', 'p');
+  return '';
+}
+async function rpAccion(id, est, btn) {
+  const it = S.repRows.get(String(id)); if (!it) return;
+  const up = {estado:est, updated_at:new Date().toISOString()}, hoy = hoyS();
+  if (est === 'ENTREGADO') {
+    const sel = document.querySelector('[data-rpentsel="' + id + '"]'); let a = sel ? sel.value : '';
+    if (a === 'OTRO') a = (prompt('¿A quién se entregó el repuesto?') || '').trim().toUpperCase();
+    if (!a) { toast('Elige a quién se entrega el repuesto.'); if (sel) sel.focus(); return; }
+    up.entregado_a = a; up.f_entrega = hoy;
+  }
+  if (est === 'CAMBIAR') { const m = prompt('¿Qué pasó con el repuesto? (dañado, equivocado, incompleto…)'); if (m === null) return; if (m.trim()) up.obs = ('LLEGÓ MAL: ' + m.trim().toUpperCase() + (it.obs ? ' · ' + it.obs : '')).slice(0, 200); }
+  if (est === 'PEDIDO' && it.estado === 'CAMBIAR') { up.f_llegada = null; up.recibido_por = null; up.entregado_a = null; up.f_entrega = null; }
+  await guard(async () => {
+    const r = (await q(sb.from('repuestos').update(up).eq('id', id).select()))[0];
+    S.repRows.set(String(id), r ? fromRow(r) : Object.assign({}, it, {estado:est})); groupReps();
+    const o = abiertas().find(x => norm(x.placa) === (it.placaN || norm(it.placa)));
+    if (o) await addHist(o, 'repuesto', it.estado, est + (up.entregado_a ? ' · a ' + up.entregado_a : ''), it.descr);
+    saved({PEDIDO:'Repuesto marcado como pedido. Pon la fecha que llega en «Editar».', ENTREGADO:'Repuesto entregado a ' + (up.entregado_a || '') + '.', INSTALADO:'Repuesto instalado.', CAMBIAR:'Marcado: llegó mal, hay que cambiarlo.'}[est] || 'Listo.');
   });
 }
 async function marcarRecibido(id) {
@@ -2584,12 +2633,16 @@ async function loadAll() {
   $('#conn').textContent = 'Cargando datos…'; $('#conn').classList.remove('hide');
   try {
     const money = can('money');
-    const [ords, reps, hist, sol, cfg, perf, trab, mont, repro, cat, , , metas, sg, tarifas, ajustes, liqs] = await Promise.all([fetchAll('ordenes'), fetchAll('repuestos', b => b.not('estado', 'in', '("ENTREGADO","DEVUELTO","NO REQUIERE","EN ALMACÉN","EN ALMACEN","CAMBIAR","PRESTADO")')),
+    const [ords, reps, hist, sol, cfg, perf, trab, mont, repro, cat, , , metas, sg, tarifas, ajustes, liqs] = await Promise.all([fetchAll('ordenes'), fetchAll('repuestos', b => b.not('estado', 'in', '("ENTREGADO","ENTREGADA","INSTALADO","DEVUELTO","NO REQUIERE","NO APROBADO","EN ALMACÉN","EN ALMACEN","PRESTADO")')),
       q(sb.from('historial').select('*').order('ts', {ascending:false}).limit(800)), q(sb.from('solicitudes').select('*').order('ts', {ascending:false}).limit(300)),
       q(sb.from('config').select('*')), q(sb.from('perfiles').select('*')), soft(fetchAll('trabajos')), money ? soft(fetchAll('trabajos_montos', null, 'trabajo_id')) : Promise.resolve([]),
       soft(q(sb.from('reprocesos').select('*').order('id', {ascending:false}).limit(2000))), soft(q(sb.from('catalogos').select('*').order('orden').limit(2000))), loadMovs(), loadConteo(),
       soft(q(sb.from('metas').select('*').order('mes'))), soft(q(sb.from('sede_grupo').select('*'))), can('liq') ? soft(q(sb.from('tarifas').select('*'))) : [], can('liq') ? soft(q(sb.from('ajustes').select('*').order('id', {ascending:false}).limit(2000))) : [], can('liq') ? soft(q(sb.from('liquidaciones').select('*').order('id', {ascending:false}).limit(2000))) : []]);
     S.ord = new Map(ords.map(r => [r.id, fromRow(r)]));
+    // de los carros con orden abierta también se cargan los repuestos ya entregados / instalados (para ver el recorrido completo)
+    { const ab = ords.filter(o => !CERR.includes(o.estado)).map(o => o.id), ya = new Set(reps.map(r => r.id));
+      for (let i = 0; i < ab.length; i += 150) { const d = await soft(q(sb.from('repuestos').select('*').in('orden_id', ab.slice(i, i + 150)).in('estado', ['ENTREGADO','ENTREGADA','INSTALADO','DEVUELTO','NO REQUIERE','NO APROBADO','EN ALMACÉN','EN ALMACEN','PRESTADO'])));
+        d.forEach(r => { if (!ya.has(r.id)) { ya.add(r.id); reps.push(r); } }); } }
     S.repRows = new Map(reps.map(r => [String(r.id), fromRow(r)])); groupReps();
     S.trabRows = new Map(trab.map(r => [String(r.id), fromRow(r)])); groupTrab();
     S.montos = new Map(mont.map(r => [r.trabajo_id, r]));
@@ -3064,6 +3117,7 @@ document.addEventListener('click', ev => {
   if (b.dataset.at) { S.atTab = b.dataset.at; atencion(); return; }
   if (b.dataset.apr) return resolverSol(b.dataset.apr, true); if (b.dataset.rec) return resolverSol(b.dataset.rec, false);
   if (b.dataset.recib) return marcarRecibido(b.dataset.recib);
+  if (b.dataset.rpacc) return rpAccion(b.dataset.rid, b.dataset.rpacc, b);
   { const rp = t.closest('[data-rppl]'); if (rp && !t.closest('button')) { S.rpModal = rp.dataset.rppl; repuestos(); $('#mdRep').classList.add('on'); return; } }
   { const ed = t.closest('[data-rpedit]'); if (ed) { const it = S.repRows.get(String(ed.dataset.rpedit)); const box = $('#rpAdd'); if (it && box) { box.outerHTML = rpFormHTML(it); $('#rpAdd').scrollIntoView({block:'nearest', behavior:'smooth'}); $('#fRepNew [name=descr]').focus(); } return; } }
   if (t.id === 'rpEditNo') { $('#rpAdd').outerHTML = rpFormHTML(); return; }
