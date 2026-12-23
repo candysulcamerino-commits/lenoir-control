@@ -3065,15 +3065,23 @@ async function cierreView() {
     S.cqCab = new Map(cab.map(r => [r.orden_id, r])); S.cqLin = new Map(); lin.forEach(l => { (S.cqLin.get(l.orden_id) || S.cqLin.set(l.orden_id, []).get(l.orden_id)).push(l); });
     if (S.cq.desde !== desde || S.cq.hasta !== hasta) return; }
   const money = can('money'), Q = qnaOpciones();
-  const rows = OS.map(o => { const c = S.cqCab.get(o._id), L = S.cqLin.get(o._id) || [], ts = (S.trab && S.trab.get(o._id)) || [];
+  const rows0 = OS.map(o => { const c = S.cqCab.get(o._id), L = S.cqLin.get(o._id) || [], ts = (S.trab && S.trab.get(o._id)) || [];
     let ch, cp, monto = null;
     if (L.length) { ch = Math.round(L.filter(l => l.codigo === '01').reduce((s, l) => s + otNum(l.cantidad), 0) * 10000) / 10000; cp = Math.round(L.filter(l => l.codigo === '02').reduce((s, l) => s + otNum(l.cantidad), 0) * 10000) / 10000; monto = L.reduce((s, l) => s + otLinea(l).sub, 0); }
     else { const ms = ts.map(t => S.montos && S.montos.get(t._id)).filter(Boolean); ch = ms.length ? ms.reduce((s, m) => s + (+m.h_cobro || 0), 0) : null; cp = ms.length ? ms.reduce((s, m) => s + (+m.p_cobro || 0), 0) : null; monto = ms.length ? ms.reduce((s, m) => s + (+m.valor || 0), 0) : null; }
     const cerr = c && c.estado === 'CERRADA', falta = [!o.pc && 'sin PC', !String(o.ot || '').trim() && 'sin OT'].filter(Boolean);
     return {o, c, cerr, falta, ch, cp, monto, s:salD(o), app:!!c}; }).sort((a, b) => String(a.s).localeCompare(String(b.s)) || norm(a.o.placa).localeCompare(norm(b.o.placa)));
+  // filtro por sede (una o varias): cuenta, lista y Excel usan solo las sedes elegidas
+  const sedeDe = o => String(o.sede || '').trim().toUpperCase() || 'SIN SEDE', cntS = {};
+  rows0.forEach(r => { const k = sedeDe(r.o); cntS[k] = (cntS[k] || 0) + 1; });
+  S.cqSede = (S.cqSede || []).filter(k => cntS[k]);
+  const rows = S.cqSede.length ? rows0.filter(r => S.cqSede.includes(sedeDe(r.o))) : rows0;
   S.cqRows = rows; const nC = rows.filter(r => r.cerr).length, nPC = rows.filter(r => r.falta.length).length, tot = rows.reduce((s, r) => s + (r.monto || 0), 0);
   let h = '<div class="cqtop"><button class="btn" type="button" id="cqVolver">← Órdenes</button><div class="otfil">' + Q.map(([a, b, t]) => '<button type="button" class="chipal' + (a === desde && b === hasta ? ' on' : '') + '" data-cqq="' + a + '|' + b + '">' + t + '</button>').join('') + '</div>' +
     '<label class="cqr">Desde<input type="date" id="cqD" value="' + desde + '"></label><label class="cqr">Hasta<input type="date" id="cqH" value="' + hasta + '"></label><button class="btn" type="button" id="cqXls">Exportar a Excel</button></div>';
+  const sedes = Object.keys(cntS).sort((a, b) => cntS[b] - cntS[a] || a.localeCompare(b));
+  if (sedes.length > 1 || S.cqSede.length) h += '<div class="otfil cqsedes"><span class="cqsl">Sede</span><button type="button" class="chipal' + (S.cqSede.length ? '' : ' on') + '" data-cqsede="">Todas <b>' + rows0.length + '</b></button>' +
+    sedes.map(k => '<button type="button" class="chipal' + (S.cqSede.includes(k) ? ' on' : '') + '" data-cqsede="' + esc(k) + '">' + esc(k) + ' <b>' + cntS[k] + '</b></button>').join('') + '</div>';
   h += '<div class="cqhero"><div><b>' + rows.length + '</b><span>carros salieron</span></div><div class="cqok"><b>' + nC + '</b><span>cerradas</span></div><div class="cqno"><b>' + (rows.length - nC) + '</b><span>por cerrar</span></div><div class="' + (nPC ? 'cqno' : '') + '"><b>' + nPC + '</b><span>sin PC u OT</span></div>' + (money ? '<div><b>S/ ' + s2(tot) + '</b><span>se cobra (sin IGV)</span></div>' : '') + '</div>';
   h += rows.length ? '<div class="cqlist">' + rows.map(r => { const o = r.o;
     return '<div class="cqrow' + (r.cerr ? ' ok' : '') + '"><div class="cqpl"><b>' + esc(o.placa) + '</b><span>' + esc([o.modelo, o.color].filter(Boolean).join(' · ')) + '</span>' + (o.sede ? '<i class="cqsede">' + esc(o.sede) + '</i>' : '') + '</div>' +
@@ -3088,13 +3096,14 @@ async function cierreView() {
   $('#otBox').innerHTML = h;
 }
 function cierreXls() { const R = S.cqRows || [], money = can('money');
-  xls('Cierre_' + S.cq.desde + '_al_' + S.cq.hasta + '.xlsx', ['PLACA','MODELO','SEDE','OT','PC','SALIDA','PLANCHADOR','HORAS PAGO','PINTOR','PAÑOS PAGO','HORAS COBRO','PAÑOS COBRO'].concat(money ? ['MONTO SIN IGV'] : []).concat(['ESTADO','F. CIERRE']),
+  xls('Cierre_' + S.cq.desde + '_al_' + S.cq.hasta + ((S.cqSede || []).length ? '_' + S.cqSede.join('-').replace(/[^A-Z0-9-]+/gi, '') : '') + '.xlsx', ['PLACA','MODELO','SEDE','OT','PC','SALIDA','PLANCHADOR','HORAS PAGO','PINTOR','PAÑOS PAGO','HORAS COBRO','PAÑOS COBRO'].concat(money ? ['MONTO SIN IGV'] : []).concat(['ESTADO','F. CIERRE']),
     R.map(r => [r.o.placa, r.o.modelo || '', r.o.sede || '', r.o.ot || '', r.o.pc || '', fmt(r.s), r.o.planchador || '', +r.o.horas || 0, r.o.pintor || '', +r.o.panos || 0, r.ch ?? '', r.cp ?? ''].concat(money ? [r.monto != null ? Math.round(r.monto * 100) / 100 : ''] : []).concat([r.cerr ? 'CERRADA' : 'POR CERRAR', r.c && r.c.f_cierre ? fmt(r.c.f_cierre) : '']))); }
 document.addEventListener('click', ev => { const t = ev.target; if (!t.closest('#v-ot')) return;
   if (t.closest('#otCierre')) { S.otModo = 'cierre'; S.ot = null; S.cqKey = null; cierreView(); return; }
   if (t.closest('#cqVolver')) { S.otModo = null; otView(); return; }
   const qq = t.closest('[data-cqq]'); if (qq) { const [a, b] = qq.dataset.cqq.split('|'); S.cq = {desde:a, hasta:b}; cierreView(); return; }
   if (t.closest('#cqXls')) { cierreXls(); return; }
+  const sd = t.closest('[data-cqsede]'); if (sd) { const k = sd.dataset.cqsede, L = S.cqSede || []; S.cqSede = !k ? [] : L.includes(k) ? L.filter(x => x !== k) : L.concat(k); cierreView(); return; }
   const ab = t.closest('[data-cqabrir]'); if (ab) { S.ot = null; otAbrir(ab.dataset.cqabrir); return; }
 });
 document.addEventListener('change', ev => { const t = ev.target; if (t.id === 'cqD' || t.id === 'cqH') { const a = $('#cqD').value, b = $('#cqH').value; if (a && b && a <= b) { S.cq = {desde:a, hasta:b}; cierreView(); } } });
