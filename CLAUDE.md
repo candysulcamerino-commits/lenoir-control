@@ -57,6 +57,11 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 - Aprobado → «Abrir orden de trabajo»: abre una OT nueva con el auto y las líneas copiadas; al guardarla queda APROBADO y enlazado (`orden_id`).
 - Botones «🖨 Imprimir» y «✉ Enviar» siempre visibles (si falta guardar, guarda primero). Hoja formal propia (`prePDFdoc`): franja azul, título PRESUPUESTO / AMPLIACIÓN DE PRESUPUESTO, tarjetas Cliente y Vehículo, detalle con tipo de trabajo en color, totales y condiciones; opción «sin código». «✉ Enviar»: en celular abre Compartir con el PDF; en computadora descarga el PDF y abre un correo con asunto y mensaje «para su aprobación» (el PDF se adjunta a mano).
 
+## Piezas sueltas (v101)
+- `ordenes.tipo_trabajo` = 'UNIDAD' (entra el vehículo) o 'PIEZA SUELTA' (solo piezas). Viene del Excel (columna TIPO DE TRABAJO) y en la app se elige en Orden de trabajo, arriba a la derecha junto a «N° PC / Proforma» (`.othd`, `otPiezaHTML`, fuera del form `#otGen`: el cambio va directo a `S.ot.gen`).
+- `guardar_ot` guarda `gen.tipo_trabajo` (migración `ordenes_piezas_sueltas`; también agregó `tipo_trabajo` a `pantalla_tablero()` y `buscar_placa()`).
+- `esPieza(o)` / `pzTag(os)`: etiqueta café «PIEZAS SUELTAS» en Carros en taller, Ronda (fila `r[19]`, PDF y columna TIPO del Excel), Llegadas y salidas, Por llegar, Repuestos, Producción, TV y Cierre de quincena (filtro Tipo `S.cqTipo` '' / 'U' / 'P', columna TIPO del Excel). Al chofer le sale el aviso `.mvpz`.
+
 ## Repuestos
 - Lista por placa: una fila por carro (placa, INGRESO, OT, cuántos pendientes y de qué semáforo, el peor semáforo), ordenada por INGRESO del más antiguo al más reciente. Al tocar la fila se abre el cuadro `#mdRep` solo con los repuestos de esa placa (`S.rpModal`): pendientes como tarjetas `.rpit` y «Recibidos (n)» plegado. No abre la ficha del carro. En el cuadro del carro, pestaña Repuestos, mismo diseño.
 - Rol ALMACEN (migración `rol_almacen`): `es_almacen()` = DEVELOPER/JEFE/ADMINISTRADOR/ALMACEN; ve `ordenes` y ve/crea/edita `repuestos`. En la app solo ve Repuestos. `can('rep')` (agregar, editar, Recibido) = DEVELOPER, JEFE, ADMINISTRADOR, ALMACEN; el ASESOR solo mira.
