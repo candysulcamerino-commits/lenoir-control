@@ -560,6 +560,13 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
 .otpz{display:flex;flex-direction:column;gap:3px;font-size:13px;font-weight:600;color:var(--mute)}.otpz>span{color:var(--mute)}
 .otpz .seg2{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;min-height:44px;box-sizing:border-box}.otpz .seg2 label{flex:1;display:flex;flex-direction:row;align-items:center;justify-content:center;margin:0;padding:6px 10px;cursor:pointer;font-weight:700;font-size:14px;color:var(--mute);background:#fff}.otpz .seg2 label+label{border-left:1px solid var(--line)}.otpz .seg2 label.on{background:var(--navy);color:#fff}.otpz.on .seg2 label.on{background:#7a4b12}.otpz .seg2 input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
 .otpz .seg2 label:has(input:focus-visible){outline:2px solid var(--pri);outline-offset:-2px}
+.rpubi b{color:var(--navy);background:#fff;border:1px solid var(--cel);border-radius:5px;padding:0 6px;margin-left:2px}
+.rppeg textarea{width:100%;box-sizing:border-box;font:15px/1.4 Barlow,sans-serif;min-height:150px}
+.rppl{display:flex;flex-direction:column;gap:6px}.rppr{display:grid;grid-template-columns:26px minmax(0,1fr) 170px 70px 38px;gap:8px;align-items:end;padding:6px 8px;border:1px solid var(--line);border-radius:9px;background:#fff}.rppr .n{align-self:center;font-weight:800;color:var(--mute);text-align:center}.rppr label{display:flex;flex-direction:column;gap:2px;margin:0}.rppr small{font-size:11px;font-weight:700;color:var(--mute)}.rppr input{min-height:38px;padding:6px 8px;font-size:14px;width:100%;box-sizing:border-box}.rppr .btn{min-height:38px;padding:0 10px;font-size:18px;line-height:1}
+@media (max-width:640px){.rppr{grid-template-columns:22px minmax(0,1fr) 64px 36px;grid-template-areas:"n d d x" "n c q x"}.rppr .n{grid-area:n}.rppr label:nth-of-type(1){grid-area:d}.rppr label:nth-of-type(2){grid-area:c}.rppr label.c{grid-area:q}.rppr .btn{grid-area:x}}
+.rppopt{display:flex;flex-wrap:wrap;gap:10px 14px;margin-top:10px}.rppopt label{display:flex;flex-direction:column;gap:3px;font-size:13px;font-weight:600;color:var(--mute)}
+.rpcodq{display:flex;gap:8px;margin-bottom:12px}.rpcodq input{flex:1;font-size:18px;letter-spacing:.03em}
+.rpcod{border:1px solid var(--line);border-left:5px solid var(--k,var(--rev));border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--card)}.rpcodh{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-bottom:6px;padding-bottom:6px;border-bottom:1px dashed var(--line)}.rpcodh .pl{font:800 20px "Barlow Condensed",sans-serif;color:var(--navy)}.rpcodh span{color:var(--mute);font-size:13px}.rpcodh .btn{margin-left:auto}.rpcod .rpd{display:flex;flex-direction:column;gap:3px}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -801,7 +808,7 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
 
   <section id="v-repuestos" class="hide">
     <div class="top"><div><h1>Repuestos</h1><div class="sub" id="rpSub">Repuestos de los carros que están en el taller, enlazados por placa.</div></div>
-      <div class="fx"><button class="btn" id="bRpInfo" type="button">¿Cómo se calcula?</button><button class="btn p hide" id="rpNuevo" type="button">+ Agregar repuesto</button></div></div>
+      <div class="fx"><button class="btn" id="bRpInfo" type="button">¿Cómo se calcula?</button><button class="btn" id="rpCodigo" type="button">🔎 Seguimiento por código</button><button class="btn p hide" id="rpNuevo" type="button">+ Agregar repuesto</button></div></div>
     <div class="hero" id="rpHero"></div>
     <div class="tbbar">
       <input type="search" id="rpQ" placeholder="Buscar placa, código o descripción" aria-label="Buscar repuesto">

@@ -72,6 +72,7 @@ const rpFechasHTML = it => { const ing = it.fInicio || (it.fila == null && it.cr
   f.push('<span><small>Ingreso</small>' + (ing ? fmt(ing) : '—') + '</span>');
   f.push('<span><small>Llegada</small>' + (it.fLlegada ? fmt(it.fLlegada) + (it.recibidoPor ? ' · ' + esc(it.recibidoPor) : '') : '—') + '</span>');
   f.push('<span><small>Entrega</small>' + (it.fEntrega || it.entregadoA ? (it.fEntrega ? fmt(it.fEntrega) : '') + (it.entregadoA ? ' · a <b>' + esc(it.entregadoA) + '</b>' : '') : '—') + '</span>');
+  if (it.ubic) f.push('<span class="rpubi"><small>Ubicación</small><b>' + esc(it.ubic) + '</b></span>');
   return '<div class="rpfe">' + f.join('') + '</div>'; };
 
 const S = {ord:new Map(), repRows:new Map(), rep:new Map(), hist:[], sol:[], cfg:{etapas:DEF_ET, sinAct:3, feriados:[]}, stats:null, perf:new Map(),
@@ -629,7 +630,7 @@ function repuestos() {
     if (!enForm) { const pls = [...new Set(abiertas().map(o => o.placa).filter(Boolean))].sort();
       $('#mdRepT').innerHTML = 'Agregar repuesto <span class="rpsub">Primero escribe la placa del carro. Si todavía no tiene orden, igual se puede registrar.</span>';
       $('#mdRepB').innerHTML = '<form class="f" id="fRpPlaca"><label class="w">Placa<input name="placa" list="lRpPl" required placeholder="ABC-123" style="text-transform:uppercase" autocomplete="off"></label><datalist id="lRpPl">' + pls.map(p => '<option value="' + esc(p) + '">').join('') + '</datalist><div class="w"><button class="btn p" type="submit">Continuar</button></div></form>'; } }
-  else if (S.rpModal && !enForm) { const xs = A.filter(x => x.k === S.rpModal); let osP = abiertas().filter(o => norm(o.placa) === S.rpModal);
+  else if (S.rpModal && S.rpModal !== '#cod' && !enForm) { const xs = A.filter(x => x.k === S.rpModal); let osP = abiertas().filter(o => norm(o.placa) === S.rpModal);
     if (!xs.length && !osP.length && S.rpSinOrd && S.rpSinOrd.k === S.rpModal) osP = [rpSinOrdenO(S.rpSinOrd)];
     if (!xs.length && !osP.length) { $('#mdRep').classList.remove('on'); S.rpModal = null; }
     else { const o = (xs[0] ? xs[0].os : osP)[0], pe = xs.filter(x => !isRec(x)).sort((a, b) => (ord[a.s] ?? 3) - (ord[b.s] ?? 3) || String(a.it.fEsperada || '9').localeCompare(String(b.it.fEsperada || '9'))), rr = xs.filter(isRec);
@@ -638,7 +639,10 @@ function repuestos() {
       $('#mdRepB').innerHTML = (o.sinOrden ? '<div class="rpsinot"><b>Esta placa todavía no tiene orden.</b> Los repuestos quedan guardados por placa y se pasan solos a la orden cuando el asesor la abra.</div>' : rpTrabajoHTML(osL)) + '<h3 class="rph">Pendientes (' + pe.length + ')</h3><div class="rplist">' + (pe.length ? pe.map(item).join('') : '<div class="motivo">No hay repuestos pendientes.</div>') + '</div>' +
         (() => { const al = rr.filter(x => rpInfo(x.it.estado)[1] === 2), fin = rr.filter(x => rpInfo(x.it.estado)[1] !== 2);
           return (al.length ? '<h3 class="rph">En almacén · por entregar al taller (' + al.length + ')</h3><div class="rplist">' + al.map(item).join('') + '</div>' : '') +
-            (fin.length ? '<details class="rprec"><summary>Entregados e instalados (' + fin.length + ')</summary><div class="rplist">' + fin.map(item).join('') + '</div></details>' : ''); })() + rpFormHTML(); } }
+            (fin.length ? '<details class="rprec"><summary>Entregados e instalados (' + fin.length + ')</summary><div class="rplist">' + fin.map(item).join('') + '</div></details>' : ''); })() + rpPegarHTML() + rpFormHTML(); } }
+  else if (S.rpModal === '#cod' && !document.activeElement?.closest?.('#mdRepB')) {
+    if (!$('#rpCodQ')) { $('#mdRepT').innerHTML = 'Seguimiento por código <span class="rpsub">Escribe el código del repuesto: ves en qué carro está, en qué paso va, dónde está guardado y a quién se entregó.</span>';
+      $('#mdRepB').innerHTML = '<div class="rpcodq"><input type="search" id="rpCodQ" placeholder="Ej. 98850F8000" autocomplete="off" style="text-transform:uppercase" aria-label="Código del repuesto"><button type="button" class="btn p" id="rpCodB">Buscar</button></div><div id="rpCodR"></div>'; } }
   $('#rpMore').textContent = P.length > MAX ? 'Se muestran ' + MAX + ' de ' + P.length + ' carros. Usa la búsqueda para encontrar el resto.' : '';
 }
 
@@ -662,14 +666,83 @@ function rpFormHTML(it) {
     '<label>Estado<select name="estado">' + [...new Set([...(e.estado ? [e.estado] : []), ...RP_EST])].map(v => '<option value="' + esc(v) + '"' + (v === (e.estado || 'POR PEDIR') ? ' selected' : '') + '>' + esc(rpInfo(v)[0]) + '</option>').join('') + '</select></label>' +
     '<label>Fecha que llega<input name="f_esperada" type="date" value="' + esc(e.fEsperada || '') + '"></label>' +
     '<label class="w">Observación<input name="obs" maxlength="200" value="' + esc(e.obs || '') + '"></label>' +
-    '<div class="w rpfeh">Fechas y entrega <small>(si las dejas vacías, la app pone la de hoy al cambiar el estado)</small></div>' +
-    '<label>Fecha de ingreso<input name="f_inicio" type="date" value="' + esc(e.fInicio || '') + '"></label>' +
-    '<label>Fecha de llegada<input name="f_llegada" type="date" value="' + esc(e.fLlegada || '') + '"></label>' +
+    '<div class="w rpfeh">Entrega y ubicación <small>(si dejas la fecha vacía, la app pone la de hoy al entregar)</small></div>' +
     '<label>Recibido por<input name="recibido_por" maxlength="60" value="' + esc(e.recibidoPor || '') + '" style="text-transform:uppercase"></label>' +
     '<label>Entregado a<input name="entregado_a" maxlength="60" list="lRpPer" value="' + esc(e.entregadoA || '') + '" placeholder="Elige o escribe" style="text-transform:uppercase"></label>' +
     '<datalist id="lRpPer">' + rpPersonas(e).map(n => '<option value="' + esc(n) + '">').join('') + '</datalist>' +
     '<label>Fecha de entrega<input name="f_entrega" type="date" value="' + esc(e.fEntrega || '') + '"></label>' +
+    '<label>Ubicación en almacén<input name="ubic" maxlength="30" list="lRpUbi" value="' + esc(e.ubic || '') + '" placeholder="Ej. H1, SEC A" style="text-transform:uppercase"></label>' + rpUbiList() +
     '<div class="w fx">' + (ed ? '<button class="btn" type="button" id="rpEditNo">Cancelar</button>' : '') + '<button class="btn p" type="submit">' + (ed ? 'Guardar cambios' : 'Agregar repuesto') + '</button></div></form></details>';
+}
+// ubicaciones ya usadas en almacén (para elegir)
+const rpUbiList = () => '<datalist id="lRpUbi">' + [...new Set([...S.repRows.values()].map(r => String(r.ubic || '').trim().toUpperCase()).filter(Boolean))].sort().map(u => '<option value="' + esc(u) + '">').join('') + '</datalist>';
+// datos del carro para un repuesto nuevo de la placa abierta en el cuadro
+function rpBase() {
+  const xs = S.rep.get(S.rpModal) || [], o = abiertas().filter(x => norm(x.placa) === S.rpModal)[0], so = S.rpSinOrd && S.rpSinOrd.k === S.rpModal ? S.rpSinOrd : null;
+  if (!o && !xs[0] && !so) return null;
+  const b = o || {}, x0 = xs[0] || so || {};
+  return {o, row:{placa:b.placa || x0.placa, placa_n:S.rpModal, modelo:b.modelo || x0.modelo || null, sede:b.sede || x0.sede || null, orden_id:b._id || x0.ordenId || null}};
+}
+/* ---------- pegar varios repuestos de una vez (de un correo o WhatsApp: una línea por repuesto) ---------- */
+// en cada línea busca el código (palabra con números, 5 o más caracteres), la cantidad (2x, x2, 2 und, (2), cant 2) y el resto es la descripción
+function rpParse(txt) {
+  const out = [];
+  String(txt || '').split(/\r?\n/).forEach(l0 => {
+    let l = l0.replace(/[\u200e\u200f*_~]/g, ' ').replace(/^\s*(\[[^\]]*\]\s*[^:]{0,40}:\s*)/, '').replace(/^\s*(?:[-•·▪►✔✅➤>]+|\d{1,3}\s*[.)\-:]\s+)/, '').trim();
+    if (!l || l.length < 3 || /:\s*$/.test(l)) return;  // vacía o un título («estos son los repuestos:»)
+    let cant = null;
+    const qs = [/\b(?:cant(?:idad)?\.?|qty)\s*[:=]?\s*(\d{1,3})\b/i, /\((\d{1,3})\s*(?:und|unid|uds?|pzas?|piezas?)?\.?\)/i, /\b(\d{1,3})\s*(?:und|unid(?:ades)?|uds?|pzas?|piezas?)\b\.?/i, /(?:^|\s)[x×]\s*(\d{1,3})\b/i, /\b(\d{1,3})\s*[x×](?=\s|$)/i, /^(\d{1,2})\s+(?=[A-Za-zÁÉÍÓÚÑ])/];
+    for (const re of qs) { const m = l.match(re); if (m) { cant = +m[1]; l = l.replace(m[0], ' '); break; } }
+    l = l.replace(/\b(?:c[oó]d(?:igo)?|n[°º]?\s*parte|p\/n|part)\s*[.:#]?\s*/gi, ' ');
+    const toks = l.split(/[\s\t|;,]+/).filter(Boolean), esCod = t => { const u = t.replace(/[^A-Za-z0-9-]/g, ''); return u.length >= 5 && /\d/.test(u) && (/[A-Za-z]/.test(u) || u.length >= 7) && !/^\d{1,2}[-/]\d{1,2}/.test(u) && !/^[A-Za-z]{3}-?\d{3}$/.test(u); };  // una placa no es código
+    let cod = ''; for (let i = toks.length - 1; i >= 0; i--) if (esCod(toks[i])) { cod = toks[i].replace(/[^A-Za-z0-9-]/g, '').toUpperCase(); toks.splice(i, 1); break; }
+    if (cant == null && toks.length > 1 && /^\d{1,3}$/.test(toks[toks.length - 1])) cant = +toks.pop();  // cantidad suelta al final (columna del Excel)
+    const descr = toks.join(' ').replace(/\s*[-:|]+\s*$/, '').replace(/^\s*[-:|]+\s*/, '').replace(/\s{2,}/g, ' ').trim().toUpperCase();
+    if (!descr && !cod) return;
+    out.push({descr:descr || cod, codigo:cod, cant:cant || 1});
+  });
+  return out;
+}
+function rpPegarHTML() {
+  if (!can('rep')) return '';
+  const L = S.rpPeg || null;
+  return '<details class="rpadd rppeg" id="rpPeg"' + (L ? ' open' : '') + '><summary>📋 Pegar varios repuestos</summary><form id="fRpPeg" autocomplete="off">' +
+    (!L ? '<p class="motivo" style="margin:6px 0 8px">Copia la lista del correo o del WhatsApp y pégala aquí: <b>un repuesto por línea</b>, con su código y cantidad si los tiene. La app separa cada uno y tú revisas antes de guardar.</p>' +
+      '<textarea id="rpPegTxt" rows="7" placeholder="Ej.&#10;1. PLUMILLA POSTERIOR 98850F8000&#10;2. FARO DELANTERO LH 92101-F8000 x2&#10;- MOLDURA PUERTA DEL. DER. 87722F8000 (1 und)"></textarea>' +
+      '<div class="fx" style="margin-top:8px"><button class="btn p" type="button" data-rppeg="rev">Revisar</button></div>'
+    : '<p class="motivo" style="margin:6px 0 8px">Revisa cada repuesto. Puedes corregir la descripción, el código o la cantidad, o quitar los que no van.</p>' +
+      '<div class="rppl">' + L.map((r, i) => '<div class="rppr" data-i="' + i + '"><span class="n">' + (i + 1) + '</span><label><small>Descripción</small><input data-pf="descr" value="' + esc(r.descr) + '" style="text-transform:uppercase"></label><label><small>Código</small><input data-pf="codigo" value="' + esc(r.codigo) + '" style="text-transform:uppercase"></label><label class="c"><small>Cant.</small><input data-pf="cant" type="number" min="1" step="1" value="' + esc(r.cant) + '"></label><button type="button" class="btn s" data-rppeg="del" aria-label="Quitar ' + esc(r.descr) + '">×</button></div>').join('') + '</div>' +
+      '<div class="rppopt"><label>Estado para todos<select id="rpPegEst">' + RP_EST.slice(0, 6).map(v => '<option value="' + esc(v) + '">' + esc(rpInfo(v)[0]) + '</option>').join('') + '</select></label><label>Fecha que llegan<input id="rpPegF" type="date"></label></div>' +
+      '<div class="fx" style="margin-top:10px"><button class="btn" type="button" data-rppeg="back">← Volver a pegar</button><button class="btn p" type="button" data-rppeg="ok"' + (L.length ? '' : ' disabled') + '>Agregar ' + L.length + ' repuesto' + (L.length === 1 ? '' : 's') + '</button></div>') +
+    '</form></details>';
+}
+async function rpPegarGuardar() {
+  const L = (S.rpPeg || []).map(r => ({descr:String(r.descr || '').trim().toUpperCase(), codigo:String(r.codigo || '').trim().toUpperCase() || null, cant:+r.cant || 1})).filter(r => r.descr);
+  if (!L.length) return toast('No hay repuestos para agregar.');
+  const B = rpBase(); if (!B) return toast('No encontré el carro de esta placa.');
+  const est = ($('#rpPegEst') || {}).value || 'POR PEDIR', fe = ($('#rpPegF') || {}).value || null, now = new Date().toISOString(), pas = rpInfo(est)[1];
+  const rows = L.map(r => Object.assign({}, B.row, r, {estado:est, f_esperada:fe, f_inicio:hoyS(), updated_at:now}, pas >= 2 ? {f_llegada:hoyS(), recibido_por:S.myName || null} : {}));
+  await guard(async () => {
+    const R = await q(sb.from('repuestos').insert(rows).select());
+    (R || []).forEach(r => S.repRows.set(String(r.id), fromRow(r))); groupReps();
+    if (B.o) await addHist(B.o, 'repuesto', '', est, rows.length + ' repuestos agregados de una vez: ' + L.map(r => r.descr).join(', ').slice(0, 400));
+    S.rpPeg = null; if (document.activeElement) document.activeElement.blur(); saved(rows.length + ' repuesto' + (rows.length === 1 ? '' : 's') + ' agregado' + (rows.length === 1 ? '' : 's') + '.'); repuestos();
+  });
+}
+/* ---------- seguimiento por código: en qué carro está y cómo va ---------- */
+async function rpCodBuscar() {
+  const inp = $('#rpCodQ'), v = String((inp || {}).value || '').trim().toUpperCase().replace(/\s+/g, ''), box = $('#rpCodR'); if (!box) return;
+  if (v.length < 3) { box.innerHTML = '<div class="motivo">Escribe al menos 3 caracteres del código.</div>'; return; }
+  box.innerHTML = '<div class="motivo">Buscando…</div>';
+  try {
+    const d = await q(sb.from('repuestos').select('*').ilike('codigo', '%' + v.replace(/[%_]/g, '') + '%').order('created_at', {ascending:false}).limit(60));
+    if (norm(($('#rpCodQ') || {}).value) !== norm(v)) return;
+    box.innerHTML = d.length ? '<div class="motivo" style="margin-bottom:6px">' + d.length + (d.length === 60 ? '+' : '') + ' repuesto' + (d.length === 1 ? '' : 's') + ' con ese código</div>' + d.map(r0 => { const it = fromRow(r0), o = it.ordenId ? S.ord.get(it.ordenId) : null, pk = it.placaN || norm(it.placa), ab = abiertas().some(x => norm(x.placa) === pk) || (S.rep.get(pk) || []).length;
+      return '<div class="rpcod ' + rpCol(it.estado) + '"><div class="rpcodh"><b class="pl">' + esc(it.placa || '—') + '</b><span>' + esc([o ? (o.ot ? 'OT ' + o.ot : 'sin OT') : (it.ordenId ? '' : 'sin orden'), it.modelo || (o && o.modelo), o && o.estado].filter(Boolean).join(' · ')) + '</span>' +
+        (ab ? '<button type="button" class="btn s" data-rpcodpl="' + esc(pk) + '">Ver la placa ›</button>' : '') + '</div>' +
+        '<div class="rpd"><b>' + esc(it.descr || '—') + (it.cant && +it.cant !== 1 ? ' <span class="rpc">× ' + esc(it.cant) + '</span>' : '') + '</b><span>' + esc(it.codigo || '') + '</span>' + rpPasos(it) + '<span class="rpestl">' + esc(rpInfo(it.estado)[0]) + (it.fEsperada ? ' · llega ' + fmt(it.fEsperada) : '') + (it.obs ? ' · ' + esc(it.obs) : '') + '</span>' + rpFechasHTML(it) + '</div></div>'; }).join('')
+      : '<div class="empty">No hay repuestos con el código «' + esc(v) + '».</div>';
+  } catch (e) { box.innerHTML = '<div class="motivo">No se pudo buscar: ' + esc(e.message || e) + '</div>'; }
 }
 async function guardarRepNuevo(f) {
   const fd = new FormData(f), id = fd.get('rid'), descr = String(fd.get('descr') || '').trim().toUpperCase();
@@ -679,9 +752,10 @@ async function guardarRepNuevo(f) {
     f_esperada:fd.get('f_esperada') || null, obs:String(fd.get('obs') || '').trim() || null, updated_at:new Date().toISOString()};
   { const p0 = id ? S.repRows.get(String(id)) || {} : {}, v = k => String(fd.get(k) || '').trim(), pas = rpInfo(row.estado)[1];
     if (v('f_entrega') && v('f_entrega') > hoyS()) return toast('La fecha de entrega no puede ser después de hoy.');
-    if (v('f_llegada') && v('f_entrega') && v('f_entrega') < v('f_llegada')) return toast('La entrega no puede ser antes de la llegada.');
-    row.f_inicio = v('f_inicio') || (id ? null : hoyS());
-    row.f_llegada = v('f_llegada') || (pas >= 2 && !p0.fLlegada ? hoyS() : null);
+    if (p0.fLlegada && v('f_entrega') && v('f_entrega') < p0.fLlegada) return toast('La entrega no puede ser antes de la llegada (' + fmt(p0.fLlegada) + ').');
+    if (!id) row.f_inicio = hoyS();
+    if (pas >= 2 && !p0.fLlegada) row.f_llegada = hoyS();
+    row.ubic = v('ubic').toUpperCase() || null;
     row.recibido_por = v('recibido_por').toUpperCase() || (pas >= 2 && !p0.recibidoPor ? S.myName : null);
     row.entregado_a = v('entregado_a').toUpperCase() || null;
     row.f_entrega = v('f_entrega') || (pas >= 3 && !p0.fEntrega ? hoyS() : null); }
@@ -689,10 +763,8 @@ async function guardarRepNuevo(f) {
     let r;
     if (id) { const prev = S.repRows.get(String(id)); r = (await q(sb.from('repuestos').update(row).eq('id', id).select()))[0];
       if (o && prev && prev.estado !== row.estado) await addHist(o, 'repuesto', prev.estado, row.estado, descr); }
-    else { const so = S.rpSinOrd && S.rpSinOrd.k === S.rpModal ? S.rpSinOrd : null;
-      if (!o && !xs[0] && !so) return toast('No encontré el carro de esta placa.');
-      const b = o || {}, x0 = xs[0] || so || {};
-      Object.assign(row, {placa:b.placa || x0.placa, placa_n:S.rpModal, modelo:b.modelo || x0.modelo || null, sede:b.sede || x0.sede || null, orden_id:b._id || x0.ordenId || null, f_inicio:hoyS()});
+    else { const B = rpBase(); if (!B) return toast('No encontré el carro de esta placa.');
+      Object.assign(row, B.row, {f_inicio:hoyS()});
       r = (await q(sb.from('repuestos').insert(row).select()))[0];
       if (o) await addHist(o, 'repuesto', '', row.estado, 'Nuevo repuesto: ' + descr); }
     if (r) { S.repRows.set(String(r.id), fromRow(r)); groupReps(); }
@@ -3266,9 +3338,19 @@ document.addEventListener('click', ev => {
   if (b.dataset.apr) return resolverSol(b.dataset.apr, true); if (b.dataset.rec) return resolverSol(b.dataset.rec, false);
   if (b.dataset.recib) return marcarRecibido(b.dataset.recib);
   if (b.dataset.rpacc) return rpAccion(b.dataset.rid, b.dataset.rpacc, b);
-  { const rp = t.closest('[data-rppl]'); if (rp && !t.closest('button')) { S.rpModal = rp.dataset.rppl; repuestos(); $('#mdRep').classList.add('on'); return; } }
+  { const rp = t.closest('[data-rppl]'); if (rp && !t.closest('button')) { S.rpModal = rp.dataset.rppl; S.rpPeg = null; repuestos(); $('#mdRep').classList.add('on'); return; } }
   { const ed = t.closest('[data-rpedit]'); if (ed) { const it = S.repRows.get(String(ed.dataset.rpedit)); const box = $('#rpAdd'); if (it && box) { box.outerHTML = rpFormHTML(it); $('#rpAdd').scrollIntoView({block:'nearest', behavior:'smooth'}); $('#fRepNew [name=descr]').focus(); } return; } }
   if (t.id === 'rpEditNo') { $('#rpAdd').outerHTML = rpFormHTML(); return; }
+  if (t.id === 'rpCodigo') { S.rpModal = '#cod'; $('#mdRepB').innerHTML = ''; repuestos(); $('#mdRep').classList.add('on'); setTimeout(() => { const i = $('#rpCodQ'); if (i) i.focus(); }, 50); return; }
+  if (t.id === 'rpCodB') { rpCodBuscar(); return; }
+  { const cp = t.closest('[data-rpcodpl]'); if (cp) { S.rpModal = cp.dataset.rpcodpl; S.rpPeg = null; $('#mdRepB').innerHTML = ''; if (document.activeElement) document.activeElement.blur(); repuestos(); return; } }
+  { const pg = t.closest('[data-rppeg]'); if (pg) { const a = pg.dataset.rppeg, box = $('#rpPeg');
+    if (a === 'rev') { const L = rpParse(($('#rpPegTxt') || {}).value); if (!L.length) return toast('No encontré repuestos en lo que pegaste.'); S.rpPeg = L; }
+    else if (a === 'del') { S.rpPeg.splice(+pg.closest('.rppr').dataset.i, 1); }
+    else if (a === 'back') { S.rpPeg = null; }
+    else if (a === 'ok') { rpPegarGuardar(); return; }
+    if (box) box.outerHTML = rpPegarHTML(); const nb = $('#rpPeg'); if (nb) { nb.open = true; if (a === 'back') $('#rpPegTxt')?.focus(); }
+    return; } }
   if (t.id === 'rpNuevo') { S.rpModal = '?'; repuestos(); $('#mdRep').classList.add('on'); setTimeout(() => { const i = $('#fRpPlaca [name=placa]'); if (i) i.focus(); }, 50); return; }
   if (t.id === 'fAv') { guardarCambio($('#fUpd'), true); return; }
   if (t.id === 'bTnew') { resetTrab(); return; }
@@ -3305,6 +3387,12 @@ document.addEventListener('click', ev => {
       ['Detalle', ['CONTRATISTA','CARGO','PLACA','OT','PC','F. SALIDA','SEDE','GRUPO','TRABAJO','CANTIDAD','TARIFA CON IGV','MONTO CON IGV'], sel.flatMap(r => r.lineas.map(l => [r.contratista, r.tipo === 'PLANCHADO' ? 'PLANCHADOR' : 'PINTOR', l.placa, l.ot, l.pc || '', fmt(l.f_salida), l.sede, l.grupo, l.trabajo, l.cantidad, l.tarifa, l.monto]))]]); }
 
 });
+// pegar varios: lo que se corrige en la revisión; seguimiento por código: busca mientras escribe
+let rpCodT = 0;
+document.addEventListener('input', ev => { const t = ev.target;
+  if (t.dataset && t.dataset.pf && S.rpPeg) { const r = S.rpPeg[+t.closest('.rppr').dataset.i]; if (r) r[t.dataset.pf] = t.value; return; }
+  if (t.id === 'rpCodQ') { clearTimeout(rpCodT); rpCodT = setTimeout(rpCodBuscar, 400); } });
+document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.id === 'rpCodQ') { ev.preventDefault(); clearTimeout(rpCodT); rpCodBuscar(); } });
 document.addEventListener('keydown', ev => {
   if (ev.key === 'Escape') { const m = document.querySelector('.modal.on'); if ($('#zoom').classList.contains('on')) $('#zoom').classList.remove('on'); else if (m) m.classList.remove('on'); else closeF(); }
   if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('th[data-s]')) { ev.preventDefault(); ev.target.click(); }
@@ -3316,7 +3404,7 @@ document.addEventListener('submit', ev => { ev.preventDefault(); const f = ev.ta
         if (!confirm('La placa ' + placaFmt(raw) + ' todavía no tiene orden abierta.\n\nRevisa que esté bien escrita. ¿Registrar el repuesto igual? Se pasará solo a la orden cuando la abran.')) return;
         const v = await otGuardado(k), vv = Array.isArray(v) ? v[0] : v;
         S.rpSinOrd = {k, placa:placaFmt(raw), placaN:k, modelo:(vv && vv.modelo) || null, sede:null}; }
-      S.rpModal = k; if (document.activeElement) document.activeElement.blur(); repuestos(); const d = $('#rpAdd'); if (d) { d.open = true; $('#fRepNew [name=descr]').focus(); } }}[f.id] || (() => {}))(); });
+      S.rpModal = k; S.rpPeg = null; if (document.activeElement) document.activeElement.blur(); repuestos(); const d = $('#rpAdd'); if (d) { d.open = true; $('#fRepNew [name=descr]').focus(); } }}[f.id] || (() => {}))(); });
 document.addEventListener('change', ev => { const t = ev.target; if (t.id === 'erpFile') return cargarErp(t.files[0]); if (t.name === 'codigo' && t.form && t.form.id === 'fErpMan') return erpManPrefill(t);
   if (t.dataset.rid) setPerf(t.dataset.rid, {rol:t.value}, 'Rol actualizado.');
   if (t.dataset.pid) setPerf(t.dataset.pid, {persona:t.value.trim().toUpperCase() || null}, 'Nombre en el taller guardado.');
