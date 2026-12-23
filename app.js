@@ -326,8 +326,9 @@ function estEntrega(os, hoy) {
   return {f, dias:Math.round(dias), t:Math.round(t * 100) / 100, re, tarde:!!gil && f > gil};
 }
 // orden de la ronda: primero los atrasados, luego los que se entregan hoy y después el resto
-const RSEC = [['ATRASADOS', 'var(--rojo)', [155,34,38]], ['SE ENTREGAN HOY', 'var(--nara)', [176,112,32]], ['EN PROCESO', 'var(--entr)', [15,35,64]], ['FALTA ABRIR OT', 'var(--mute)', [110,120,130]]];
-const rSec = r => r[17] ? 3 : r[13] === 'ATRASADO' ? 0 : r[13] === 'HOY SE ENTREGA' ? 1 : 2;  // r = fila de la ronda
+// SIN FECHA: carros sin fin de trabajo ni F. Gilde (pendientes, paralizados…); no se mezclan con EN PROCESO
+const RSEC = [['ATRASADOS', 'var(--rojo)', [155,34,38]], ['SE ENTREGAN HOY', 'var(--nara)', [176,112,32]], ['EN PROCESO', 'var(--entr)', [15,35,64]], ['SIN FECHA', 'var(--para)', [94,60,110]], ['FALTA ABRIR OT', 'var(--mute)', [110,120,130]]];
+const rSec = r => r[17] ? 4 : r[13] === 'ATRASADO' ? 0 : r[13] === 'HOY SE ENTREGA' ? 1 : (!r[10] && !r[11]) ? 3 : 2;  // r = fila de la ronda
 // carro que llegó pero aún no tiene su orden: OT provisional o sin OT, y sin horas ni paños (en el Excel dice «SIN INFO»)
 // falta abrir OT: ninguna OT real (sin número o provisional del Excel) y sin trabajo asignado o con etapa SIN INFO.
 // Si ya tiene su N° de orden real, ya se abrió: no vuelve a salir «FALTA ABRIR OT».
@@ -345,7 +346,8 @@ function rondaAgrupar(L, dia) {
     const es = estEntrega(xs.map(x => x.o), dia);
     rows.push([o.placa, '', o.modelo || '', o.color || '', uno(x => x.sede), uno(x => x.asesorAgp), uno(x => x.planchador), suma(x => x.horas), uno(x => x.pintor), suma(x => x.panos),
       ult(x => x.fTerm), ult(x => x.fGilde), (porAbrir(xs.map(x => x.o)) ? 'FALTA ABRIR OT' : uno(x => x.etapa)), sitEntrega(o, w.e, dia), NIV[w.e.nivel].t, es ? fmt(es.f) : '', es && es.tarde ? 1 : 0, porAbrir(xs.map(x => x.o)) ? 1 : 0, xs.map(x => x.o.fIngreso).filter(Boolean).sort()[0] || '']);
-    niv.push(w.e.nivel); ids.push(o._id); inf.push({ids:xs.map(x => x.o._id), et:[...new Set(xs.map(x => x.o.etapa || ''))], es:[...new Set(xs.map(x => x.o.estado || ''))]});
+    niv.push(w.e.nivel); ids.push(o._id); inf.push({ids:xs.map(x => x.o._id), et:[...new Set(xs.map(x => x.o.etapa || ''))], es:[...new Set(xs.map(x => x.o.estado || ''))],
+      ft:xs.map(x => x.o.fTerm).filter(Boolean).sort().pop() || '', fg:xs.map(x => x.o.fGilde).filter(Boolean).sort().pop() || ''});
   });
   const ix = rows.map((r, i) => i).sort((a, b) => rSec(rows[a]) - rSec(rows[b]) || String(rows[a][18] || '9').localeCompare(String(rows[b][18] || '9')) || a - b);  // en cada sección, del que entró primero
   return {rows:ix.map(i => rows[i]), niv:ix.map(i => niv[i]), ids:ix.map(i => ids[i]), inf:ix.map(i => inf[i])};
@@ -439,6 +441,22 @@ async function rondaCambiar(sel) {
   });
   if (S.view === 'ronda') ronda();
 }
+// calendario para cambiar FIN TRAB. o F. GILDE desde la ronda (todas las OT del carro; queda en el historial)
+const rFechaIn = (inf, placa, campo) => '<input type="date" class="rfe" data-rfecha="' + campo + '" data-ids="' + esc(inf.ids.join(',')) + '" data-placa="' + esc(placa) + '" value="' + esc(campo === 'f_term' ? inf.ft : inf.fg) + '" aria-label="' + (campo === 'f_term' ? 'Fin de trabajo' : 'F. Gilde') + ' de ' + esc(placa) + '">';
+async function rondaFecha(el) {
+  const campo = el.dataset.rfecha, k = camel(campo), nuevo = el.value, lab = campo === 'f_gilde' ? 'F. GILDE' : 'Fin de trabajos';
+  const os = el.dataset.ids.split(',').map(id => S.ord.get(id)).filter(Boolean); if (!os.length) return;
+  const antes = os.map(o => o[k]).filter(Boolean).sort().pop() || '';
+  if (nuevo === antes) return;
+  const motivo = prompt(lab + ' de ' + el.dataset.placa + ': ' + (fmt(antes) || 'sin fecha') + ' → ' + (fmt(nuevo) || 'sin fecha') + '\n\nMotivo (opcional):', '');
+  if (motivo === null) { el.value = antes; return; }
+  await guard(async () => { const now = new Date().toISOString();
+    for (const o of os) { if (o[k] === (nuevo || null)) continue;
+      await updOrden(o._id, {[k]:nuevo || null, ultimaAct:now, ultimoUid:S.me});
+      await addHist(o, 'fecha', lab + ' ' + (fmt(o[k]) || 'sin fecha'), lab + ' ' + (fmt(nuevo) || 'sin fecha'), (motivo.trim() || 'Desde la ronda')); }
+    saved(el.dataset.placa + ': ' + lab + ' ' + (fmt(nuevo) || 'sin fecha') + '.'); });
+  ronda();
+}
 function rRow(r, niv, id, inf) { // r = fila de 15 columnas, igual que el PDF
   const sit = r[13];
   return '<tr class="row"' + (id ? ' data-id="' + esc(id) + '"' : '') + '><td class="bar" style="background:' + (NIV[niv] || NIV.revisar).c + '"></td>' +
@@ -447,7 +465,8 @@ function rRow(r, niv, id, inf) { // r = fila de 15 columnas, igual que el PDF
     '<td class="c-x">' + (r[6] ? esc(r[6]) + ' · ' + esc(r[7]) + ' h' : '<span class="motivo">—</span>') + '<div class="sm">' + (r[8] ? esc(r[8]) + ' · ' + esc(r[9]) + ' paños' : '') + '</div></td>' +
     '<td class="c-et">' + (inf && can('et') && !r[17] ? rSelHTML(inf, r[0]) : '<span>' + esc(r[12]) + '</span>') + (r[17] && id ? '<div style="margin-top:6px">' + abrirOtBtn(id, r[0]) + '</div>' : '<div class="sm r-pp">' + esc([r[6], r[8]].filter(Boolean).join(' / ')) + '</div>') + '</td>' +
     '<td class="nw c-fi">' + (r[18] ? esc(fmt(r[18])) : '<span class="motivo">—</span>') + '</td>' +
-    '<td class="c-x nw">' + esc(r[10]) + '</td><td class="nw c-fg">' + (esc(r[11]) || '<span class="motivo">sin fecha</span>') + '</td>' +
+    (inf && can('fecha') && !r[17] ? '<td class="c-x nw">' + rFechaIn(inf, r[0], 'f_term') + '</td><td class="nw c-fg">' + rFechaIn(inf, r[0], 'f_gilde') + '</td>'
+      : '<td class="c-x nw">' + esc(r[10]) + '</td><td class="nw c-fg">' + (esc(r[11]) || '<span class="motivo">sin fecha</span>') + '</td>') +
     '<td class="nw c-sg"' + (r[16] ? ' style="color:var(--rojo);font-weight:700" title="Según lo que suele tardar, no llega a la F. Gilde"' : '') + '>' + (r[15] ? esc(r[15]) : '<span class="motivo">—</span>') + '</td>' +
     '<td class="c-al"><span class="pill" style="background:' + (SIT_COL[sit] || ESTC[sit] || '#555') + '">' + esc(sit) + '</span></td></tr>';
 }
@@ -898,7 +917,7 @@ function pdfHead(doc, W, titulo, sub) { // encabezado blanco: logo a la izquierd
   doc.setDrawColor(...PC.NAVY); doc.setLineWidth(0.9); doc.line(8, 20.2, W - 8, 20.2); doc.setDrawColor(...PC.ORO); doc.setLineWidth(0.35); doc.line(8, 21.4, W - 8, 21.4); doc.setLineWidth(0.2);
 }
 function rondaData() { const {dia, L} = rondaList(), A = rondaAgrupar(L, dia); return {dia, rows:A.rows, niv:A.niv}; }
-const RPDF = [PC.ROJO, PC.AMBAR, PC.NAVY, PC.GRIS];
+const RPDF = [PC.ROJO, PC.AMBAR, PC.NAVY, PC.MORADO, PC.GRIS];
 async function rondaPDF() {
   const R = S.rondaVer || rondaData(), dia = R.dia; if (!R.rows.length) return toast('No hay vehículos para la ronda.');
   if (!window.jspdf) return toast('No se pudo cargar el generador de PDF. Revisa tu conexión.');
@@ -3289,6 +3308,7 @@ $('#rEtOpts').addEventListener('change', () => { $('#rEt').value = [...document.
 document.addEventListener('click', ev => { const b = $('#rEtBox'); if (b && b.open && !b.contains(ev.target)) b.open = false; });
 let rQT = 0; $('#rQ').addEventListener('input', () => { clearTimeout(rQT); rQT = setTimeout(() => { S.rondaVer = null; ronda(); }, 200); });
 document.addEventListener('change', e => { const s = e.target.closest && e.target.closest('[data-rcambio]'); if (s) rondaCambiar(s); });
+document.addEventListener('change', e => { const f = e.target.closest && e.target.closest('[data-rfecha]'); if (f) rondaFecha(f); });
 ['#rpQ','#rpEst'].forEach(s => $(s).addEventListener('input', repuestos));
 ['#hQ','#hTipo'].forEach(s => $(s).addEventListener('input', historial));
 ['#misQ','#misEnt'].forEach(s => $(s).addEventListener('input', misView));
