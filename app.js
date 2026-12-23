@@ -92,6 +92,18 @@ const sigHab = a => sumHab(a, 1);
 
 
 /* ---------- motor de alertas ---------- */
+// filtro de varias etapas en la Ronda: #rEt guarda las elegidas separadas por «|»
+const rEtSel = () => String(($('#rEt') || {}).value || '').split('|').filter(Boolean);
+function rEtRender(act) {
+  const sel = rEtSel(), ord = (S.cfg.etapas || DEF_ET).map(x => x.n), cnt = {};
+  (act || activos()).forEach(o => { if (o.etapa) cnt[o.etapa] = (cnt[o.etapa] || 0) + 1; });
+  const L = [...new Set([...Object.keys(cnt), ...sel])].sort((a, b) => ((ord.indexOf(a) + 1) || 999) - ((ord.indexOf(b) + 1) || 999) || a.localeCompare(b));
+  const key = L.map(n => n + ':' + (cnt[n] || 0)).join('|');
+  if (key !== S.rEtKey) { S.rEtKey = key; // solo se vuelve a dibujar si cambió algo (así no se cierra ni salta la lista al marcar)
+    $('#rEtOpts').innerHTML = L.map(n => '<label><input type="checkbox" value="' + esc(n) + '"' + (sel.includes(n) ? ' checked' : '') + '><span>' + esc(n) + '</span><small>' + (cnt[n] || 0) + '</small></label>').join('') || '<div class="motivo">No hay carros en el taller.</div>'; }
+  $('#rEtLbl').textContent = !sel.length ? 'Todas las etapas' : sel.length === 1 ? sel[0] : sel.length + ' etapas: ' + sel.join(', ');
+  $('#rEtBox').classList.toggle('on', !!sel.length); $('#rEtBox').title = sel.join(', ');
+}
 const etCfg = n => (S.cfg.etapas || DEF_ET).find(e => e.n === n) || null;
 const repsDe = o => S.rep.get(norm(o.placa)) || [];
 function semRep(it, hoy) { if (REC.includes(it.estado)) return 'RECIBIDO'; if (!it.fEsperada) return ''; if (it.fEsperada === hoy) return 'HOY SE RECIBE'; return it.fEsperada > hoy ? 'EN FECHA' : 'ATRASADO'; }
@@ -181,7 +193,7 @@ function fillFilters() {
   const rs = $('#rSede').value; $('#rSede').innerHTML = opts(uniq('sede'), rs, 'Todas las sedes');
   if ($('#rEt')) { const a = $('#rEt').value, b = $('#rEs').value, c = $('#rPer').value, d = $('#rAs').value; const act = activos();
     $('#rAs').innerHTML = opts([...new Set(act.map(o => asesorCanon(o.asesorAgp)).filter(Boolean))].sort(), d, 'Todos los asesores Gilde');
-    $('#rEt').innerHTML = opts([...new Set(act.map(o => o.etapa).filter(Boolean))].sort(), a, 'Todas las etapas'); $('#rEs').innerHTML = opts([...new Set(act.map(o => o.estado).filter(Boolean))].sort(), b, 'Todos los estados');
+    rEtRender(act); $('#rEs').innerHTML = opts([...new Set(act.map(o => o.estado).filter(Boolean))].sort(), b, 'Todos los estados');
     $('#rPer').innerHTML = opts([...new Set(act.flatMap(o => [o.planchador, o.pintor]).filter(x => x && x !== 'S/P'))].sort(), c, 'Todos los trabajadores'); }
 }
 const sortVal = (x, k) => k === 'dias' ? x.e.dias : k === 'prio' ? x.e.prio : x.o[k];
@@ -288,7 +300,7 @@ function rondaList() {
   // filtros rápidos de la ronda: buscar (placa, modelo, asesor, trabajador), etapa, estado y trabajador
   const rq = norm(($('#rQ') || {}).value || ''), ret = ($('#rEt') || {}).value || '', res = ($('#rEs') || {}).value || '', rpe = ($('#rPer') || {}).value || '', ras = ($('#rAs') || {}).value || '';
   if (rq) L = L.filter(x => [x.o.placa, x.o.modelo, x.o.color, x.o.asesorAgp, x.o.asesorLenoir, x.o.planchador, x.o.pintor, x.o.sede, x.o.ot].some(v => norm(v).includes(rq)));
-  if (ret) L = L.filter(x => x.o.etapa === ret);
+  if (ret) { const es = ret.split('|'); L = L.filter(x => es.includes(x.o.etapa)); }
   if (res) L = L.filter(x => x.o.estado === res);
   if (rpe) L = L.filter(x => x.o.planchador === rpe || x.o.pintor === rpe);
   if (ras) L = L.filter(x => asesorCanon(x.o.asesorAgp) === ras);
@@ -893,19 +905,21 @@ async function rondaPDF() {
   const doc = new window.jspdf.jsPDF({orientation:'landscape', unit:'mm', format:'a4'});
   const ix = R.rows.map((r, i) => i).sort((a, b) => rSec(R.rows[a]) - rSec(R.rows[b]) || String(R.rows[a][18] || '9').localeCompare(String(R.rows[b][18] || '9')) || a - b), body = [], nvs = [], tds = [];
   ix.forEach((i, n) => { const k = rSec(R.rows[i]);
-    if (!n || rSec(R.rows[ix[n - 1]]) !== k) { body.push([{content:RSEC[k][0] + '  (' + ix.filter(j => rSec(R.rows[j]) === k).length + ')', colSpan:16, styles:{fillColor:RPDF[k], textColor:[255,255,255], fontStyle:'bold', fontSize:9}}]); nvs.push(null); }
-    const r = R.rows[i], f = r.slice(0, 15).filter((x, c) => c !== 1); f.splice(1, 0, r[18] ? fmt(r[18]) : ''); body.push(f.concat([r[15] || ''])); nvs.push(R.niv[i]); tds[body.length - 1] = !!r[16]; });
-  pdfHead(doc, 297, 'RONDA DIARIA', 'Ronda del ' + fmt(dia) + ' · ' + R.rows.length + ' vehículos · generada ' + fmtTs(R.ts || new Date().toISOString()));
-  doc.autoTable({startY:25, head:[['PLACA','INGRESO','MODELO','COLOR','SEDE','ASESOR AGP','PLANCH','HORAS','PINTOR','PAÑOS','F. SALIDA','F. GILDE','ETAPA/AREA','ESTADO GENERAL','ALERTA','SUGERIDA']], body,
+    if (!n || rSec(R.rows[ix[n - 1]]) !== k) { body.push([{content:RSEC[k][0] + '  (' + ix.filter(j => rSec(R.rows[j]) === k).length + ')', colSpan:14, styles:{fillColor:RPDF[k], textColor:[255,255,255], fontStyle:'bold', fontSize:9}}]); nvs.push(null); }
+    const r = R.rows[i], f = r.slice(0, 15).filter((x, c) => c !== 1); f.splice(1, 0, r[18] ? fmt(r[18]) : ''); f.splice(11, 1); body.push(f); nvs.push(R.niv[i]); });
+  const ets = S.rondaVer ? [] : rEtSel();
+  pdfHead(doc, 297, 'RONDA DIARIA', 'Ronda del ' + fmt(dia) + ' · ' + R.rows.length + ' vehículos' + (ets.length ? ' · etapas: ' + ets.join(', ') : '') + ' · generada ' + fmtTs(R.ts || new Date().toISOString()));
+  doc.autoTable({startY:25, head:[['PLACA','INGRESO','MODELO','COLOR','SEDE','ASESOR AGP','PLANCH','HORAS','PINTOR','PAÑOS','FIN TRABAJO','ETAPA/AREA','ESTADO GENERAL','ALERTA']], body,
     styles:{fontSize:7.2, cellPadding:1.3, textColor:PC.TINTA, lineColor:PC.LINEA}, headStyles:{fillColor:PC.NAVY, textColor:[255,255,255]}, alternateRowStyles:{fillColor:PC.CREMA2}, margin:{left:6, right:6},
     didParseCell:d => { if (d.section !== 'body' || nvs[d.row.index] === null) return; const nv = nvs[d.row.index] || 'revisar';
-      if (d.column.index === 13) { const c = SITC[d.cell.raw]; if (c) { d.cell.styles.fillColor = c; d.cell.styles.textColor = [255,255,255]; d.cell.styles.fontStyle = 'bold'; } }
-      if (d.column.index === 15 && tds[d.row.index]) { d.cell.styles.textColor = PC.ROJO; d.cell.styles.fontStyle = 'bold'; }
-      if (d.column.index === 14) { d.cell.styles.fillColor = NIVRGB[nv]; d.cell.styles.textColor = nv === 'amarilla' ? PC.TINTA : [255,255,255]; d.cell.styles.fontStyle = 'bold'; }
+      if (d.column.index === 12) { const c = SITC[d.cell.raw]; if (c) { d.cell.styles.fillColor = c; d.cell.styles.textColor = [255,255,255]; d.cell.styles.fontStyle = 'bold'; } }
+      if (d.column.index === 10) { d.cell.styles.fontStyle = 'bold'; }
+      if (d.column.index === 13) { d.cell.styles.fillColor = NIVRGB[nv]; d.cell.styles.textColor = nv === 'amarilla' ? PC.TINTA : [255,255,255]; d.cell.styles.fontStyle = 'bold'; }
       if (d.column.index === 0 && nv === 'roja') { d.cell.styles.textColor = PC.ROJO; d.cell.styles.fontStyle = 'bold'; } }});
-  const y = doc.lastAutoTable.finalY + 5; doc.setFontSize(7); doc.setTextColor(80); doc.text('F. SALIDA = fin de trabajos (F. PROM TRAB TERM) · F. GILDE = fecha de entrega (F. PROM SALIDA) · SUGERIDA = cuándo suele salir un carro con esas horas y paños, según su etapa. Alerta calculada por el sistema.', 6, Math.min(y, 205));
+  const y = doc.lastAutoTable.finalY + 5; doc.setFontSize(7); doc.setTextColor(80); doc.text('FIN TRABAJO = fecha en que el planchador y el pintor deben terminar (F. PROM TRAB TERM). Alerta calculada por el sistema.', 6, Math.min(y, 205));
   imprimirPDF(doc, 'Ronda_Lenoir_' + dia + '.pdf');
-  if (!S.rondaVer) { try { await q(sb.from('rondas').upsert({fecha:dia, datos:{rows:R.rows, niv:R.niv}, tipo:$('#rTipo').selectedOptions[0].textContent, generado_ts:new Date().toISOString(), uid:S.me}, {onConflict:'fecha'})); loadRondas(); } catch (e) {} }
+  const filtrada = ['#rQ', '#rEt', '#rEs', '#rPer', '#rAs'].some(x => $(x) && $(x).value);
+  if (!S.rondaVer && !filtrada) { try { await q(sb.from('rondas').upsert({fecha:dia, datos:{rows:R.rows, niv:R.niv}, tipo:$('#rTipo').selectedOptions[0].textContent, generado_ts:new Date().toISOString(), uid:S.me}, {onConflict:'fecha'})); loadRondas(); } catch (e) {} }
 }
 /* ---------- reporte del día (PDF con letra grande para imprimir) ---------- */
 function reporteDatos(hoy) {
@@ -1463,7 +1477,7 @@ function liqView() {
   if ($('#lUmbral').value === '') $('#lUmbral').value = S.cfg.detUmbral ?? 700;
   $('#lPersL').innerHTML = personas().map(v => '<option value="' + esc(v) + '">').join('');
   const {p, qn, txt} = liqPer();
-  if (tab === 'fac') { $('#lqSub').textContent = 'Facturación a Gildemeister · carros entregados ' + txt + '. Solo administración.'; facView(); return; }
+  if (tab === 'fac') { $('#lqSub').textContent = 'Liquidaciones a Gildemeister · carros entregados ' + txt + '. Solo administración.'; facView(); return; }
   const {rows, faltan, pct, umbral} = liqCalc(p); S.liqRows = {p, rows, txt};
   const V = rows.map(liqVal), tot = k => r2(V.reduce((s, v) => s + (+v[k] || 0), 0));
   $('#lqWarn').innerHTML = faltan.length ? '<div class="note warn">Falta la tarifa de: ' + esc(faltan.join(', ')) + '. Agrégala en «Tarifas y detracción».</div>' : '';
@@ -3232,7 +3246,8 @@ document.addEventListener('click', ev => {
   if (t.closest('#bRopt')) { $('#mdRopt').classList.add('on'); return; }
   if (t.id === 'bRguard') { rondaHistSel(); $('#mdRguard').classList.add('on'); return; }
   if (t.id === 'bRclr') { $('#rSede').value = ''; $('#rFecha').value = ''; return ronda(); }
-  if (t.id === 'rFclr') { ['#rQ', '#rEt', '#rEs', '#rPer', '#rAs'].forEach(x => $(x).value = ''); return ronda(); }
+  if (t.id === 'rFclr') { ['#rQ', '#rEt', '#rEs', '#rPer', '#rAs'].forEach(x => $(x).value = ''); S.rEtKey = null; rEtRender(); return ronda(); }
+  if (t.id === 'rEtNone') { $('#rEt').value = ''; S.rEtKey = null; rEtRender(); S.rondaVer = null; return ronda(); }
   if (t.id === 'bAsXls' && S.asigP) { const {m, p, qn} = S.asigP, sh = [];
     ['PLANCHADO', 'PINTURA'].forEach(esp => { sh.push(['Producción ' + esp.toLowerCase(), [esp === 'PLANCHADO' ? 'PLANCHADOR' : 'PINTOR', 'ENTREGADO', 'EN PROCESO', 'TOTAL'], produccion(p, esp).map(([n, r]) => [n, r2(r.ent), r2(r.pro), r2(r.ent + r.pro)])]);
       sh.push(['Asignación ' + esp.toLowerCase(), [esp === 'PLANCHADO' ? 'PLANCHADOR' : 'PINTOR', ...ASIG_COLS.map(c => c[0] + ' ' + c[1]), 'TOTAL ASIGNADO', 'TOTAL ENTREGADO', 'TOTAL GENERAL'], asignacion(m, esp).map(([n, v]) => [n, ...v.map(r2), r2(ASIG_ASIGNADO.reduce((s, k) => s + v[k], 0)), r2(v.slice(0, 5).reduce((s, x) => s + x, 0)), r2(v.reduce((s, x) => s + x, 0))])]); });
@@ -3269,7 +3284,9 @@ document.addEventListener('input', ev => { const t = ev.target;
 });
 document.addEventListener('toggle', ev => { const d = ev.target; if (d.matches && d.matches('details.sec[data-k]')) { if (d.open) S.openSec.add(d.dataset.k); else S.openSec.delete(d.dataset.k); } }, true);
 ['#fQ','#fSede','#fCia','#fEtapa','#fEstado','#fAl','#fD1','#fD2','#fEnt','#fGrp','#fCols'].forEach(s => $(s).addEventListener('input', tablero));
-['#rDia','#rTipo','#rSede','#rFecha','#rEt','#rEs','#rPer','#rAs'].forEach(s => $(s).addEventListener('input', () => { S.rondaVer = null; ronda(); }));
+['#rDia','#rTipo','#rSede','#rFecha','#rEs','#rPer','#rAs'].forEach(s => $(s).addEventListener('input', () => { S.rondaVer = null; ronda(); }));
+$('#rEtOpts').addEventListener('change', () => { $('#rEt').value = [...document.querySelectorAll('#rEtOpts input:checked')].map(x => x.value).join('|'); rEtRender(); S.rondaVer = null; ronda(); });
+document.addEventListener('click', ev => { const b = $('#rEtBox'); if (b && b.open && !b.contains(ev.target)) b.open = false; });
 let rQT = 0; $('#rQ').addEventListener('input', () => { clearTimeout(rQT); rQT = setTimeout(() => { S.rondaVer = null; ronda(); }, 200); });
 document.addEventListener('change', e => { const s = e.target.closest && e.target.closest('[data-rcambio]'); if (s) rondaCambiar(s); });
 ['#rpQ','#rpEst'].forEach(s => $(s).addEventListener('input', repuestos));
