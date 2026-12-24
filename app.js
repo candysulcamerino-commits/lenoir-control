@@ -425,7 +425,7 @@ async function salidaGuardar() {
     for (const id of ids) { const o = S.ord.get(id); if (!o) continue;
       await updOrden(id, {estado:'ENTREGADO', fSalida:f, ultimaAct:now, ultimoUid:S.me});
       await addHist(o, 'cambio', [o.estado, o.etapa].join(' / '), ['ENTREGADO', o.etapa].join(' / '), 'Salida del taller: ' + fmt(f), {estadoAnt:o.estado, estadoNuevo:'ENTREGADO', etapaAnt:o.etapa, etapaNueva:o.etapa}); }
-    $('#mdSal').classList.remove('on'); saved('Salida registrada el ' + fmt(f) + (ids.length > 1 ? ' (' + ids.length + ' OT)' : '') + '.');
+    $('#mdSal').classList.remove('on'); fiesta(); saved('Salida registrada el ' + fmt(f) + (ids.length > 1 ? ' (' + ids.length + ' OT)' : '') + '.');
   });
   if (S.view === 'ronda') ronda(); if (S.ficha && ids.includes(S.ficha)) ficha(S.ficha, true);
 }
@@ -2248,6 +2248,7 @@ async function registrarMov(form) {
     const hora = fmtTs(new Date().toISOString()).slice(11);
     S.movFiles = []; form.reset(); S.movTipo = null; S.mvEst = null; S.mvForzar = false; movPrev(); $('#mvSugg').innerHTML = ''; $('#mvInfo').innerHTML = ''; $('#mvEstado').innerHTML = ''; mvPintar();
     if (S.persona) { const sel = form.elements.chofer; if (sel && [...sel.options].some(x => x.value === S.persona)) sel.value = S.persona; }
+    if (tipo === 'SALIDA') fiesta();
     $('#mvMsg').innerHTML = '<div class="note ok"><b>' + ({RECOJO:'Recojo en sede registrado', LLEGADA:'Llegada registrada', SALIDA:'Salida registrada'})[tipo] + ' a las ' + hora + '</b> · ' + esc(placa) + (r.nuevo ? '<br>Ingreso nuevo <b>sin OT</b>: ' + (can('erp') ? 'ábrele su orden de trabajo.' : 'el asesor abrirá la orden de trabajo.') : '') + (ok ? '<br>' + ok + ' foto(s) guardada(s).' : '') + (fail ? '<br><b style="color:var(--nara)">' + fail + ' foto(s) no se subieron.</b> Revisa la señal e inténtalo desde la ficha del carro.' : '') + '</div>';
     if (r.nuevo && can('erp')) $('#mvMsg').insertAdjacentHTML('beforeend', '<div style="margin-top:8px">' + abrirOtBtn(r.orden_id, placa) + '</div>');
     await loadMovs(); schedule();
@@ -2588,7 +2589,7 @@ async function otGuardar() {
     { const tr = await soft(q(sb.from('trabajos').select('*').eq('orden_id', id))); for (const [k, t] of [...S.trabRows]) if (t.ordenId === id) S.trabRows.delete(k); tr.forEach(t => S.trabRows.set(String(t.id), fromRow(t))); groupTrab(); }
     otCorrelativo();  // que se vea al instante en Carros en taller
     if (S.ot.fromPre) { try { await q(sb.rpc('proforma_estado', {p_id:S.ot.fromPre, p_estado:'APROBADO', p_orden:id})); S.preLista = null; } catch (e) {} S.ot.fromPre = null; }
-    toast('Orden guardada. Ya está en Carros en taller.'); otEditor();
+    toast('Orden guardada. Ya está en Carros en taller.'); otEditor(); if (T.gen.estado === 'CERRADA' && S.otFiesta) fiesta(); S.otFiesta = false;
   } catch (e) { toast('No se pudo guardar: ' + (e.message || e)); if (b) { b.disabled = false; b.textContent = 'Guardar'; } }
 }
 // llena la orden abierta con la respuesta de SUNARP (aunque la persona haya cambiado de pestaña mientras esperaba)
@@ -2709,7 +2710,7 @@ $('#v-ot').addEventListener('click', ev => {
   if (t.closest('#otVolver')) { if (S.ot.dirty && !confirm('Hay cambios sin guardar. ¿Salir igual?')) return; S.ot = null; otView(); return; }
   if (t.closest('#otGuardar')) return otGuardar();
   if (t.closest('#otBusca')) return otBuscarAuto();
-  const es = t.closest('#otEstado'); if (es) { otLeerGen(); S.ot.gen.estado = es.dataset.e; if (es.dataset.e === 'CERRADA' && !S.ot.gen.f_cierre) S.ot.gen.f_cierre = hoyS(); if (es.dataset.e === 'ABIERTA') S.ot.gen.f_cierre = ''; return otGuardar(); }
+  const es = t.closest('#otEstado'); if (es) { otLeerGen(); S.ot.gen.estado = es.dataset.e; if (es.dataset.e === 'CERRADA') S.otFiesta = true; if (es.dataset.e === 'CERRADA' && !S.ot.gen.f_cierre) S.ot.gen.f_cierre = hoyS(); if (es.dataset.e === 'ABIERTA') S.ot.gen.f_cierre = ''; return otGuardar(); }
   const tb = t.closest('[data-ottab]'); if (tb) { otLeerGen(); S.ot.tab = tb.dataset.ottab; otEditor(); return; }
   const ad = t.closest('[data-otadd]'); if (ad) { S.ot.lin.push(otNueva(ad.dataset.otadd)); S.ot.dirty = true; otEditor(); const ls = document.querySelectorAll('.otl'); { const ta = ls[ls.length - 1]?.querySelector('textarea'); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } } return; }
   const dl = t.closest('.otdel'); if (dl) { const i = +dl.closest('.otl').dataset.i; if (S.ot.lin[i].descripcion && !confirm('¿Eliminar la línea ' + (i + 1) + '?')) return; S.ot.lin.splice(i, 1); S.ot.dirty = true; otEditor(); }
@@ -2758,6 +2759,9 @@ function sonar(urg, forzar) {
   if (!forzar && (!sonidoOn() || Date.now() - ultSon < 2500)) return; ultSon = Date.now();
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume();
     const t = actx.currentTime + .02;
+    if (esNavidad() && !urg) { [[1318.5, 0], [1568, .16], [2093, .32]].forEach(([f, d]) => [1, 2.76].forEach((k, j) => { const o = actx.createOscillator(), g = actx.createGain(), a = t + d;
+        o.type = 'sine'; o.frequency.value = f * k; g.gain.setValueAtTime(.0001, a); g.gain.exponentialRampToValueAtTime(j ? .05 : .22, a + .01); g.gain.exponentialRampToValueAtTime(.0001, a + (j ? .4 : 1.1));
+        o.connect(g); g.connect(actx.destination); o.start(a); o.stop(a + 1.2); })); return; }  // campanita navideña
     (urg ? [880, 660, 880] : [660, 990]).forEach((f, i) => { const o = actx.createOscillator(), g = actx.createGain(), a = t + i * .2;
       o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(.0001, a); g.gain.exponentialRampToValueAtTime(.3, a + .02); g.gain.exponentialRampToValueAtTime(.0001, a + .18);
       o.connect(g); g.connect(actx.destination); o.start(a); o.stop(a + .19); });
@@ -3216,6 +3220,7 @@ document.addEventListener('click', ev => { const t = ev.target; if (t.closest('#
 document.addEventListener('input', ev => { const t = ev.target; if (t.name === 'dni' && t.closest('#fCat')) { const v = t.value.replace(/\D/g, '').slice(0, 8); if (v !== t.value) t.value = v; if (v.length === 8) buscarDni(); } });
 document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.name === 'dni' && ev.target.closest('#fCat')) { ev.preventDefault(); buscarDni(); } });
 document.addEventListener('click', ev => {
+  if (ev.target.closest('#bAnio')) { anioAbrir(); return; }
   const nv = ev.target.closest('#bNieve');
   if (nv) { const on = !nieveOn(); try { localStorage.setItem('lenoir.nieve', on ? '1' : '0'); } catch (e) {} nv.setAttribute('aria-pressed', on); nv.innerHTML = '❄<span> Nieve ' + (on ? 'activada' : 'apagada') + '</span>'; nieve(); return; }
   const sn = ev.target.closest('#bSon');
@@ -3242,6 +3247,79 @@ function nieve() {
     L.appendChild(c); }
   nav.prepend(L);
 }
+/* ---------- más cosas de fiestas (mismas fechas que la nieve) ---------- */
+// moño y corona en la «O» del logo, guirnalda de luces, saludo con cuenta regresiva, gorrito en la pestaña y «Tu año en Lenoir»
+function fiestas() {
+  const nav = $('#nav'), on = esNavidad() && !document.body.classList.contains('tvmode');
+  document.body.classList.toggle('xmas', on);
+  const wm = nav && nav.querySelector('.brand svg.wordmark');
+  if (wm && on && !wm.querySelector('.corona')) wm.insertAdjacentHTML('beforeend', '<g class="corona" aria-hidden="true"><circle cx="150" cy="23.5" r="19" fill="none" stroke="#2f7d4f" stroke-width="5"/><circle cx="150" cy="23.5" r="19" fill="none" stroke="#4fae72" stroke-width="1.6" stroke-dasharray="2.5 4.5"/>' +
+    [[136, 14, '#d23b3b'], [166, 16, '#d23b3b'], [139, 37, '#e8c35a'], [163, 36, '#d23b3b'], [150, 43, '#e8c35a']].map(([x, y, c]) => '<circle cx="' + x + '" cy="' + y + '" r="2.4" fill="' + c + '"/>').join('') +
+    '<path d="M150 5 L139 -1 L140 10 Z M150 5 L161 -1 L160 10 Z" fill="#c62f2f"/><path d="M149 7 L144 18 M151 7 L156 18" stroke="#c62f2f" stroke-width="3" stroke-linecap="round"/><circle cx="150" cy="5" r="3.2" fill="#9e2222"/></g>');
+  if (wm && !on) wm.querySelector('.corona')?.remove();
+  if (nav && on && !nav.querySelector('.luces')) { const L = document.createElement('div'); L.className = 'luces'; L.setAttribute('aria-hidden', 'true');
+    L.innerHTML = '<svg viewBox="0 0 100 10" preserveAspectRatio="none"><path d="M0 1 Q6.25 8 12.5 1 T25 1 T37.5 1 T50 1 T62.5 1 T75 1 T87.5 1 T100 1" fill="none" stroke="#7a8597" stroke-width=".7"/></svg>' + Array.from({length:9}, (_, i) => '<i style="left:' + (6.25 + i * 11) + '%;background:' + ['#e04848', '#e8c35a', '#3fae6a', '#4f9be0'][i % 4] + ';animation-delay:' + (i * .37 % 1.6).toFixed(2) + 's"></i>').join('');
+    nav.prepend(L); }
+  if (nav && !on) nav.querySelector('.luces')?.remove();
+  // saludo debajo del logo
+  const br = nav && nav.querySelector('.brand'); let sg = br && br.querySelector('.saludo');
+  if (br && on) { if (!sg) { sg = document.createElement('div'); sg.className = 'saludo'; br.appendChild(sg); } saludoTxt(); }
+  else if (sg) sg.remove();
+  // gorrito en el ícono de la pestaña
+  const ic = document.querySelector('link[rel="icon"]');
+  if (ic && on && !ic.dataset.xmas) { const img = new Image(); img.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.drawImage(img, 6, 10, 54, 54);
+      x.fillStyle = '#d23b3b'; x.beginPath(); x.moveTo(14, 22); x.quadraticCurveTo(30, -4, 52, 6); x.lineTo(46, 22); x.closePath(); x.fill();
+      x.fillStyle = '#fff'; x.fillRect(11, 19, 39, 7); x.beginPath(); x.arc(53, 7, 5, 0, 7); x.fill();
+      try { ic.dataset.orig = ic.href; ic.href = c.toDataURL('image/png'); ic.dataset.xmas = '1'; } catch (e) {} }; img.src = ic.href; }
+  // botón «Tu año» y la tarjeta la primera vez (del 26 de diciembre al 6 de enero)
+  const who = $('#who'), d = hoyS().slice(5), ver = on && (d >= '12-26' || d <= '01-06');
+  if (who && ver && !$('#bAnio')) who.querySelector('#bOut')?.insertAdjacentHTML('beforebegin', '<button type="button" class="bson" id="bAnio" title="Tu año en Lenoir">🎁<span> Tu año ' + anioRes() + '</span></button>');
+  if (ver) { let k = ''; try { k = localStorage.getItem('lenoir.anio' + anioRes()); } catch (e) {} if (!k) setTimeout(anioAbrir, 1500); }
+}
+const anioRes = () => { const h = hoyS(); return +h.slice(0, 4) - (h.slice(5) <= '01-06' ? 1 : 0); };
+let saludoT = 0;
+function saludoTxt() {
+  const sg = document.querySelector('#nav .saludo'); if (!sg) return; clearTimeout(saludoT);
+  const n = S.nom1 ? ', ' + esc(S.nom1) : '', h = hoyS(), d = h.slice(5), y = +h.slice(0, 4), ahora = new Date();
+  let t;
+  if (d >= '12-24' && d <= '12-25') t = '¡Feliz Navidad' + n + '! 🎄';
+  else if (d === '12-31') { const fin = new Date(ahora.toLocaleString('en-US', {timeZone:'America/Lima'})), m = (24 * 60) - (fin.getHours() * 60 + fin.getMinutes()), hh = Math.floor(m / 60), mm = m % 60;
+    t = 'Faltan ' + (hh ? hh + ' h ' : '') + mm + ' min para el ' + (y + 1) + ' 🎆'; saludoT = setTimeout(saludoTxt, 30000); }
+  else if (d >= '12-26') { const k = Math.round((Date.UTC(y, 11, 31) - Date.UTC(y, +d.slice(0, 2) - 1, +d.slice(3))) / 864e5) + 1; t = 'Faltan ' + k + ' días para el ' + (y + 1) + ' 🎆'; }
+  else if (d <= '01-06') t = '¡Feliz ' + y + n + '! 🎉';
+  else t = 'Felices fiestas' + n + ' 🎄';
+  sg.innerHTML = t;
+}
+// fuegos artificiales un momento (al cerrar una orden o registrar una salida)
+function fiesta() {
+  if (!esNavidad() || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const c = document.createElement('canvas'), W = c.width = innerWidth, H = c.height = innerHeight, x = c.getContext('2d'); c.className = 'fuegos'; c.setAttribute('aria-hidden', 'true'); document.body.appendChild(c);
+  const col = ['#e04848', '#e8c35a', '#3fae6a', '#4f9be0', '#ffffff', '#b08d57'], P = [];
+  [[.3, .35], [.7, .3], [.5, .22]].forEach(([fx, fy], k) => { const cx = W * fx, cy = H * fy; for (let i = 0; i < 46; i++) { const a = Math.PI * 2 * i / 46, v = 2.2 + Math.random() * 3.2; P.push({x:cx, y:cy, vx:Math.cos(a) * v, vy:Math.sin(a) * v, c:col[(i + k) % col.length], t:-k * 12}); } });
+  let f = 0; (function paso() { x.clearRect(0, 0, W, H); P.forEach(p => { p.t++; if (p.t < 0) return; p.x += p.vx; p.y += p.vy; p.vy += .06; p.vx *= .985; p.vy *= .985; x.globalAlpha = Math.max(0, 1 - p.t / 80); x.fillStyle = p.c; x.beginPath(); x.arc(p.x, p.y, 2.6, 0, 7); x.fill(); });
+    if (++f < 110) requestAnimationFrame(paso); else c.remove(); })();
+}
+// «Tu año en Lenoir»: resumen del año (sin montos), para todos
+async function anioAbrir() {
+  const yr = anioRes(); try { localStorage.setItem('lenoir.anio' + yr, '1'); } catch (e) {}
+  let m = $('#mdAnio'); if (!m) { document.body.insertAdjacentHTML('beforeend', '<div class="modal" id="mdAnio" role="dialog" aria-modal="true" aria-labelledby="anioT"><div class="box anio"><button type="button" class="btn s anioX" data-close aria-label="Cerrar">×</button><div id="anioB"></div></div></div>'); m = $('#mdAnio'); m.addEventListener('click', e => { if (e.target === m || e.target.closest('[data-close]')) m.classList.remove('on'); }); }
+  $('#anioB').innerHTML = '<p class="motivo">Preparando tu resumen…</p>'; m.classList.add('on');
+  try {
+    const r = await q(sb.rpc('lenoir_anio', {p_anio:yr})); if (!r) throw new Error('sin datos');
+    const MES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'], N = v => (+v || 0).toLocaleString('es-PE', {maximumFractionDigits:1});
+    const yo = r.yo && (+r.yo.horas || +r.yo.panos) ? r.yo : null, k = (n, t) => '<div class="anik"><b>' + n + '</b><span>' + t + '</span></div>';
+    let h = '<div class="anih"><span>🎁</span><h2 id="anioT">Tu ' + yr + ' en Lenoir</h2><p>' + (S.nom1 ? esc(S.nom1) + ', así' : 'Así') + ' fue el año en el taller</p></div>';
+    if (yo) h += '<div class="aniyo"><small>Tu año</small><div class="anig">' + (+yo.horas ? k(N(yo.horas), 'horas de planchado') : '') + (+yo.panos ? k(N(yo.panos), 'paños pintados') : '') + k(N(yo.carros), 'carros entregados') + '</div>' + (yo.mes_top ? '<p>Tu mes más fuerte fue <b>' + MES[yo.mes_top.mes - 1] + '</b>, con ' + yo.mes_top.carros + ' carros.</p>' : '') + '</div>';
+    h += '<div class="anig">' + k(N(r.carros), 'carros entregados') + k(N(r.horas), 'horas de planchado') + k(N(r.panos), 'paños de pintura') + '</div>';
+    if (r.meses && r.meses.length) { const mx = Math.max(...r.meses.map(x => x.carros)); h += '<div class="anibar" aria-label="Carros entregados por mes">' + r.meses.map(x => '<div><i style="height:' + Math.round(x.carros / mx * 100) + '%" title="' + MES[x.mes - 1] + ': ' + x.carros + '"></i><span>' + MES[x.mes - 1].slice(0, 3) + '</span></div>').join('') + '</div>'; }
+    h += '<ul class="anil">' + (r.mes_top ? '<li>📅 El mes con más trabajo fue <b>' + MES[r.mes_top.mes - 1] + '</b>: ' + r.mes_top.carros + ' carros.</li>' : '') +
+      (r.modelos && r.modelos[0] ? '<li>🚗 El modelo que más entró: <b>' + esc(r.modelos[0].modelo) + '</b> (' + r.modelos[0].carros + ')' + (r.modelos[1] ? ', luego ' + esc(r.modelos[1].modelo) + (r.modelos[2] ? ' y ' + esc(r.modelos[2].modelo) : '') : '') + '.</li>' : '') +
+      (r.planchador_top ? '<li>🔨 Planchador con más horas: <b>' + esc(r.planchador_top.nombre) + '</b> (' + N(r.planchador_top.horas) + ' h).</li>' : '') +
+      (r.pintor_top ? '<li>🎨 Pintor con más paños: <b>' + esc(r.pintor_top.nombre) + '</b> (' + N(r.pintor_top.panos) + ').</li>' : '') + '</ul>';
+    h += '<p class="anifin">¡Gracias por este año! Felices fiestas 🎄</p>';
+    $('#anioB').innerHTML = h;
+  } catch (e) { $('#anioB').innerHTML = '<p class="motivo">No se pudo cargar el resumen: ' + esc(e.message || e) + '</p>'; }
+}
 /* ---------- autenticación ---------- */
 function showAuth(which, msg) {
   $('#auth').classList.remove('hide'); $('#app').classList.add('hide');
@@ -3251,7 +3329,7 @@ function showAuth(which, msg) {
 function setPerfil(p) {
   const prev = S.role; S.role = p.rol; S.myName = p.nombre || p.email || 'Usuario'; S.persona = (p.persona || '').toUpperCase().trim();
   const nom1 = String(S.persona || S.myName).trim().split(/[\s@]+/)[0].toLowerCase().replace(/^./, c => c.toUpperCase());
-  $('#who').innerHTML = '<span class="hola">Hola, ' + esc(nom1) + '</span><span class="rl">' + esc(S.role) + '</span><button type="button" class="bson" id="bSon" aria-pressed="' + sonidoOn() + '">' + (sonidoOn() ? '🔔<span> Sonido activado</span>' : '🔕<span> Sonido apagado</span>') + '</button>' + (esNavidad() ? '<button type="button" class="bson" id="bNieve" aria-pressed="' + nieveOn() + '" title="Nieve en el menú">❄<span> Nieve ' + (nieveOn() ? 'activada' : 'apagada') + '</span></button>' : '') + '<a href="#" id="bOut">Cerrar sesión</a>'; nieve();
+  $('#who').innerHTML = '<span class="hola">Hola, ' + esc(nom1) + '</span><span class="rl">' + esc(S.role) + '</span><button type="button" class="bson" id="bSon" aria-pressed="' + sonidoOn() + '">' + (sonidoOn() ? '🔔<span> Sonido activado</span>' : '🔕<span> Sonido apagado</span>') + '</button>' + (esNavidad() ? '<button type="button" class="bson" id="bNieve" aria-pressed="' + nieveOn() + '" title="Nieve en el menú">❄<span> Nieve ' + (nieveOn() ? 'activada' : 'apagada') + '</span></button>' : '') + '<a href="#" id="bOut">Cerrar sesión</a>'; S.nom1 = nom1; nieve(); fiestas();
   if (!ROLES[p.rol]) { showAuth('pend', p.rol === 'INACTIVO' ? 'Tu cuenta está desactivada. Habla con administración.' : ''); return false; }
   $('#auth').classList.add('hide'); $('#app').classList.remove('hide');
   if (S.started && prev !== p.rol) location.reload(); // cambió el rol: recargar con sus permisos

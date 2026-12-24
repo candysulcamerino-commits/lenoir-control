@@ -128,6 +128,13 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 ## Nieve navideña (v105)
 - `esNavidad()` (1 dic – 6 ene), `nieveOn()` (localStorage `lenoir.nieve`, botón «❄ Nieve» `#bNieve` junto a Sonido), `nieve()` pone la capa `.nieve` (copos `i`, z-index −1) dentro del menú `#nav`. No sale en la TV (`.tvmode`); con «reducir movimiento» los copos quedan quietos.
 
+## Fiestas (v106, mismas fechas que la nieve, `fiestas()` al entrar)
+- Corona y moño en la «O» del logo (`.corona` dentro de `svg.wordmark`), guirnalda de luces (`.luces`), saludo bajo el logo (`.saludo`, `saludoTxt`: felices fiestas / ¡Feliz Navidad! 24–25 / «Faltan N días para el 2027» 26–30 / horas y minutos el 31 / ¡Feliz 2027! 1–6 ene), gorrito en el favicon (canvas), campanita en `sonar()` (avisos no urgentes), fuegos `fiesta()` al «Cerrar orden» (`S.otFiesta`) y al registrar SALIDA (chofer y cuadro Salida).
+- «Tu año en Lenoir» (`anioAbrir`, `#mdAnio`, botón `#bAnio`): sale una vez entre el 26 dic y el 6 ene (localStorage `lenoir.anioAAAA`). Datos de `lenoir_anio(p_anio)` (security definer, solo lectura, sin montos; migración `lenoir_anio_resumen`): carros entregados, horas, paños, por mes, modelos, planchador y pintor con más producción, y lo del propio trabajador (`mi_persona()`).
+
+## Ícono (v106)
+- Opción A: fondo azul marino, «LE» blanco y raya del medio dorada (`icons/*.png`, `?v=2` en manifest e index; `background_color` #0f2340). En iPhone hay que reinstalar para ver el ícono nuevo.
+
 ## Pendiente
 - RUC de contratistas (Administración): confirmar el de VICTOR S (en el Excel de administración se repite con el de SANDOVAL) y pedir los de HANSEL, ERSON y ROLANDO si siguen trabajando (Configuración → Listas).
 - Etapa 8 (avisos con la app cerrada).
