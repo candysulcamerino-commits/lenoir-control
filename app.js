@@ -2767,26 +2767,61 @@ function sonar(urg, forzar) {
       o.connect(g); g.connect(actx.destination); o.start(a); o.stop(a + .19); });
   } catch (e) {}
 }
-function aviso(tipo, titulo, texto, oid) {
-  const box = $('#avisos'), c = AVC[tipo]; if (!box || !c) return;
+/* ---------- centro de avisos con campana (v109): los avisos se guardan en la campana; solo los de en vivo salen un momento ---------- */
+S.avs = []; S.avNo = 0;
+function avBell() {
+  let b = $('#avBell'); if (!b) { document.body.insertAdjacentHTML('beforeend', '<button type="button" id="avBell" aria-label="Avisos" aria-expanded="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6v3.6L4.3 15.4a1 1 0 0 0 .9 1.6h13.6a1 1 0 0 0 .9-1.6L18 12.6V9a6 6 0 0 0-6-6Z M9.8 19a2.3 2.3 0 0 0 4.4 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg><span class="avn"></span></button><div id="avPanel" role="dialog" aria-label="Avisos" hidden></div>'); b = $('#avBell'); }
+  b.classList.toggle('hide', document.body.classList.contains('tvmode') || !S.started && !S.avs.length);
+  const n = b.querySelector('.avn'); n.textContent = S.avNo > 9 ? '9+' : S.avNo || ''; n.classList.toggle('on', S.avNo > 0);
+  b.setAttribute('aria-label', S.avNo ? 'Avisos: ' + S.avNo + ' sin ver' : 'Avisos');
+  if (!$('#avPanel').hidden) avPanel();
+}
+function avPanel() {
+  const P = $('#avPanel'), hoyTxt = hoyS();
+  P.innerHTML = '<div class="avph"><b>Avisos de hoy</b>' + (S.avs.length ? '<button type="button" class="lnk" data-avlimpiar>Limpiar</button>' : '') + '</div>' +
+    (S.avs.length ? '<div class="avpl">' + S.avs.map((a, i) => { const c = AVC[a.tipo] || ['var(--mute)', 0, '•'];
+      return '<div class="avpi' + (a.nuevo ? ' nuevo' : '') + '" style="--k:' + c[0] + '"><i aria-hidden="true">' + c[2] + '</i><div><b>' + esc(a.titulo) + '</b>' +
+        (a.placas && a.placas.length ? '<div class="avch">' + a.placas.slice(0, 12).map(p => '<button type="button" class="avc"' + (p.oid ? ' data-avoid="' + esc(p.oid) + '"' : ' disabled') + '>' + esc(p.placa) + '</button>').join('') + (a.placas.length > 12 ? '<span class="avmas">y ' + (a.placas.length - 12) + ' más</span>' : '') + '</div>' : '<span>' + esc(a.texto) + '</span>') +
+        '<small>' + a.hora + (a.oid && !(a.placas && a.placas.length) ? ' · <button type="button" class="lnk" data-avoid="' + esc(a.oid) + '">Ver ficha ›</button>' : '') + (a.placas && a.placas.length > 2 && isEd() ? ' · <button type="button" class="lnk" data-avronda>Ver en la Ronda ›</button>' : '') + '</small></div>' +
+        '<button type="button" class="avx" data-avdel="' + i + '" aria-label="Quitar aviso">×</button></div>'; }).join('') + '</div>'
+      : '<div class="avvac">No hay avisos por ahora.</div>');
+}
+function avAbrir(on) { const P = $('#avPanel'), b = $('#avBell'); if (!P) return; P.hidden = !on; b.setAttribute('aria-expanded', on);
+  if (on) { avPanel(); S.avNo = 0; avBell(); setTimeout(() => S.avs.forEach(a => a.nuevo = false), 3000); } }
+document.addEventListener('click', ev => { const t = ev.target;
+  if (t.closest('#avBell')) { avAbrir($('#avPanel').hidden); return; }
+  const P = $('#avPanel'); if (!P || P.hidden) return;
+  const o = t.closest('[data-avoid]'); if (o) { avAbrir(false); if (S.ord.has(o.dataset.avoid)) ficha(o.dataset.avoid); return; }
+  if (t.closest('[data-avronda]')) { avAbrir(false); location.hash = '#ronda'; return; }
+  const d = t.closest('[data-avdel]'); if (d) { S.avs.splice(+d.dataset.avdel, 1); avPanel(); avBell(); return; }
+  if (t.closest('[data-avlimpiar]')) { S.avs = []; S.avNo = 0; avPanel(); avBell(); return; }
+  if (!t.closest('#avPanel')) avAbrir(false); });
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('#avPanel') && !$('#avPanel').hidden) { avAbrir(false); $('#avBell').focus(); } });
+function aviso(tipo, titulo, texto, oid, placas, quieto) {
+  const c = AVC[tipo]; if (!c) return;
+  S.avs.unshift({tipo, titulo, texto, oid, placas, nuevo:true, hora:new Date().toLocaleTimeString('es-PE', {hour:'2-digit', minute:'2-digit'})}); S.avs.length = Math.min(S.avs.length, 30); S.avNo++;
+  avBell(); const b = $('#avBell'); b.classList.remove('ring'); void b.offsetWidth; b.classList.add('ring');
+  sonar(c[1]);
+  if (quieto) return;  // el resumen al entrar va solo a la campana
+  const box = $('#avisos'); if (!box) return;
   const d = document.createElement('div'); d.className = 'aviso' + (c[1] ? ' urg' : '') + (oid ? ' link' : ''); d.style.setProperty('--k', c[0]); d.setAttribute('role', 'status');
   if (oid) d.dataset.oid = oid;
   d.innerHTML = '<i aria-hidden="true">' + c[2] + '</i><div><b>' + esc(titulo) + '</b><span>' + esc(texto) + '</span></div><button type="button" class="avx" aria-label="Cerrar aviso">×</button>';
-  box.prepend(d); while (box.children.length > 4) box.lastChild.remove();
-  setTimeout(() => d.remove(), c[1] ? 40000 : 20000);
-  sonar(c[1]);
+  box.prepend(d); while (box.children.length > 3) box.lastChild.remove();
+  setTimeout(() => d.remove(), 7000);
 }
+const avPlacas = L => { const m = new Map(); L.forEach(x => { const k = norm(x.placa); if (k && !m.has(k)) m.set(k, {placa:x.placa, oid:x._id || x.orden_id || x.id || null}); }); return [...m.values()]; };
 const placasTxt = L => { const p = [...new Set(L.map(x => x.placa).filter(Boolean))]; return p.slice(0, 8).join(', ') + (p.length > 8 ? ' y ' + (p.length - 8) + ' más' : ''); };
 // al abrir la app: resumen de lo urgente según el rol
 async function resumenAvisos() {
   if (S.resumenOk) return; S.resumenOk = true;
   const hoy = hoyS(); let act = [];
   if (isEd()) act = activos(); else if (S.role === 'TRABAJADOR') act = (S.mis || []).filter(x => !CERR.includes(x.estado));
-  else if (S.role === 'CHOFER') { const L = await soft(q(sb.rpc('salen_hoy'))); const n = new Set(L.map(x => norm(x.placa))).size; if (n) aviso('hoy', (n === 1 ? 'Hoy sale 1 carro' : 'Hoy salen ' + n + ' carros'), placasTxt(L)); return; }
+  else if (S.role === 'CHOFER') { const L = await soft(q(sb.rpc('salen_hoy'))); const n = new Set(L.map(x => norm(x.placa))).size; if (n) aviso('hoy', (n === 1 ? 'Hoy sale 1 carro' : 'Hoy salen ' + n + ' carros'), placasTxt(L), null, avPlacas(L).map(p => ({placa:p.placa})), true); return; }
   const H = act.filter(x => x.fGilde === hoy), A = act.filter(x => x.fGilde && x.fGilde < hoy);
   const mios = S.role === 'TRABAJADOR' ? ' tuyo' : '', car = n => n + (n === 1 ? ' carro' + mios : ' carros' + (mios ? mios + 's' : ''));
-  if (recibe('atr') && A.length) { const n = new Set(A.map(x => norm(x.placa))).size; aviso('atr', car(n) + (n === 1 ? ' atrasado' : ' atrasados'), 'Ya pasó su F. GILDE: ' + placasTxt(A)); }
-  if (recibe('hoy') && H.length) { const n = new Set(H.map(x => norm(x.placa))).size; aviso('hoy', (n === 1 ? 'Hoy sale ' : 'Hoy salen ') + car(n), placasTxt(H)); }
+  if (recibe('atr') && A.length) { const n = new Set(A.map(x => norm(x.placa))).size; aviso('atr', car(n) + (n === 1 ? ' atrasado' : ' atrasados'), 'Ya pasó su F. GILDE: ' + placasTxt(A), null, avPlacas(A), true); }
+  if (recibe('hoy') && H.length) { const n = new Set(H.map(x => norm(x.placa))).size; aviso('hoy', (n === 1 ? 'Hoy sale ' : 'Hoy salen ') + car(n), placasTxt(H), null, avPlacas(H), true); }
 }
 const areaDe = et => (etCfg(et) || {}).area || '';
 // cambios en vivo que hizo otra persona
@@ -3337,7 +3372,7 @@ async function handleSession(session) {
   let p = null; try { const d = await q(sb.from('perfiles').select('*').eq('id', S.me).limit(1)); p = d[0]; } catch (e) {}
   if (!p) { showAuth('pend', 'No se encontró tu perfil. Si acabas de crear la cuenta, espera unos segundos y pulsa "Ya me aprobaron".'); return; }
   if (!setPerfil(p)) return;
-  if (S.started) return; S.started = true;
+  if (S.started) return; S.started = true; avBell();
   // un trabajador que también está en la lista de Choferes registra llegadas y salidas
   if (S.role === 'TRABAJADOR') { try { S.esChofer = (await q(sb.rpc('soy_chofer'))) === true; } catch (e) { S.esChofer = false; } }
   navRole();

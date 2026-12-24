@@ -585,6 +585,19 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
 .anifin{font-weight:700;color:var(--navy);margin:10px 0 0}
 .cinta{position:absolute;top:0;right:0;width:84px;height:84px;pointer-events:none;z-index:0}@media (min-width:901px){.xmas .side .wordmark{width:calc(100% - 34px)}}
 @media (max-width:900px){.cinta{width:44px;height:44px}}
+#avBell{position:fixed;top:14px;right:18px;z-index:91;width:42px;height:42px;border-radius:50%;border:0;background:#7a1f2b;color:#f3e3c3;display:grid;place-items:center;cursor:pointer;box-shadow:0 4px 14px rgba(122,31,43,.35)}
+#avBell:hover{background:#8e2633}#avBell:focus-visible{outline:2px solid var(--cel);outline-offset:3px}#avBell.hide{display:none}
+#avBell .avn{position:absolute;top:-4px;right:-5px;min-width:20px;height:20px;padding:0 5px;border-radius:99px;background:#b08d57;color:#fff;font:800 11.5px/20px Barlow,sans-serif;border:2px solid var(--bg);display:none;text-align:center;box-sizing:border-box}#avBell .avn.on{display:block}
+#avBell.ring svg{animation:ring .9s ease-in-out}@keyframes ring{0%,100%{transform:rotate(0)}15%{transform:rotate(16deg)}30%{transform:rotate(-14deg)}45%{transform:rotate(10deg)}60%{transform:rotate(-6deg)}75%{transform:rotate(3deg)}}
+#avPanel{position:fixed;top:64px;right:14px;z-index:92;width:min(400px,calc(100vw - 28px));max-height:72vh;overflow:auto;background:#fff;border:1px solid #e8cfd2;border-top:3px solid #7a1f2b;border-radius:14px;box-shadow:0 14px 40px rgba(15,35,64,.22);color:var(--ink)}
+.avph{position:sticky;top:0;background:#fff;display:flex;justify-content:space-between;align-items:center;padding:12px 14px 8px;border-bottom:1px solid #f3e4e5}.avph b{font:800 15px Barlow,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#7a1f2b}
+.avpl{display:flex;flex-direction:column}.avpi{display:flex;gap:10px;align-items:flex-start;padding:10px 10px 10px 14px;border-bottom:1px solid #f4eeee;box-shadow:inset 3px 0 0 var(--k)}.avpi.nuevo{background:#fdf6f6}
+.avpi>i{font-style:normal;font-size:18px;line-height:1.2}.avpi>div{flex:1;min-width:0}.avpi b{display:block;font-size:14.5px;color:var(--navy)}.avpi span{display:block;font-size:13px;color:#4a5a66;margin-top:2px}.avpi small{display:block;margin-top:5px;font-size:12px;color:var(--mute)}
+.avch{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}.avc{border:0;border-radius:6px;background:#f6e7e9;color:#6a1a25;font:700 12.5px/1 ui-monospace,Menlo,monospace;padding:5px 7px;cursor:pointer}.avc:hover{background:#efd4d8}.avc:disabled{cursor:default}.avmas{font-size:12px;color:var(--mute);align-self:center}
+.avpi .avx{background:none;border:0;font-size:20px;line-height:1;color:#9aa4b0;cursor:pointer;min-width:30px;min-height:30px}.avvac{padding:22px 14px;text-align:center;color:var(--mute)}
+#avisos{top:66px}.aviso{border-left-color:#7a1f2b}
+@media (min-width:901px){#main .top{padding-right:58px}}
+@media (max-width:900px){#avBell{top:auto;bottom:calc(92px + env(safe-area-inset-bottom));right:14px;width:48px;height:48px}#avPanel{top:auto;bottom:calc(150px + env(safe-area-inset-bottom));max-height:58vh}#avisos{top:auto;bottom:calc(150px + env(safe-area-inset-bottom))}.cinta{display:none}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>

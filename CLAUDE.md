@@ -125,6 +125,9 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 
 - Cortes de pago reales: se pagan por avances (1–14 pagado el 15; 15–16 pagado el 17). Se cierran con «Otras fechas».
 
+## Centro de avisos con campana (v109)
+- `aviso(tipo, titulo, texto, oid, placas, quieto)` guarda cada aviso en `S.avs` (máx. 30) y sube el número `S.avNo`; la campana `#avBell` (color vino #7a1f2b, número dorado `.avn`, se mueve al llegar uno: `.ring`) abre `#avPanel` (`avPanel`/`avAbrir`): placas como botones `.avc[data-avoid]` → `ficha()`, «Ver en la Ronda ›», × por aviso, «Limpiar». El resumen al entrar (`resumenAvisos`, `avPlacas`) va solo a la campana (`quieto`); los de en vivo salen 7 s en `#avisos` y quedan en la campana. Computadora: arriba a la derecha (`#main .top` con padding-right 58px); celular: abajo a la derecha encima del menú. No sale en la TV. En celular no se muestra la cinta de regalo.
+
 ## Nieve navideña (v105)
 - `esNavidad()` (1 dic – 6 ene), `nieveOn()` (localStorage `lenoir.nieve`, botón «❄ Nieve» `#bNieve` junto a Sonido), `nieve()` pone la capa `.nieve` (copos `i`, z-index −1) dentro del menú `#nav`. No sale en la TV (`.tvmode`); con «reducir movimiento» los copos quedan quietos.
 
