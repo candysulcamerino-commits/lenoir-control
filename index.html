@@ -583,6 +583,8 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
 .anibar{display:flex;align-items:flex-end;gap:4px;height:110px;margin:14px 0 6px;padding:0 4px}.anibar div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}.anibar i{display:block;width:100%;background:var(--cel);border-radius:4px 4px 0 0;min-height:3px}.anibar span{font-size:11px;color:var(--mute);margin-top:3px}
 .anil{list-style:none;padding:0;margin:12px 0;text-align:left;display:flex;flex-direction:column;gap:6px}.anil li{padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
 .anifin{font-weight:700;color:var(--navy);margin:10px 0 0}
+.cinta{position:absolute;top:0;right:0;width:84px;height:84px;pointer-events:none;z-index:0}@media (min-width:901px){.xmas .side .wordmark{width:calc(100% - 34px)}}
+@media (max-width:900px){.cinta{width:44px;height:44px}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>

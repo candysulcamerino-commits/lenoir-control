@@ -3248,19 +3248,14 @@ function nieve() {
   nav.prepend(L);
 }
 /* ---------- más cosas de fiestas (mismas fechas que la nieve) ---------- */
-// moño y corona en la «O» del logo, guirnalda de luces, saludo con cuenta regresiva, gorrito en la pestaña y «Tu año en Lenoir»
+// saludo con cuenta regresiva, gorrito en la pestaña y «Tu año en Lenoir» (v107: sin corona ni luces)
 function fiestas() {
   const nav = $('#nav'), on = esNavidad() && !document.body.classList.contains('tvmode');
   document.body.classList.toggle('xmas', on);
-  const wm = nav && nav.querySelector('.brand svg.wordmark');
-  if (wm && on && !wm.querySelector('.corona')) wm.insertAdjacentHTML('beforeend', '<g class="corona" aria-hidden="true"><circle cx="150" cy="23.5" r="19" fill="none" stroke="#2f7d4f" stroke-width="5"/><circle cx="150" cy="23.5" r="19" fill="none" stroke="#4fae72" stroke-width="1.6" stroke-dasharray="2.5 4.5"/>' +
-    [[136, 14, '#d23b3b'], [166, 16, '#d23b3b'], [139, 37, '#e8c35a'], [163, 36, '#d23b3b'], [150, 43, '#e8c35a']].map(([x, y, c]) => '<circle cx="' + x + '" cy="' + y + '" r="2.4" fill="' + c + '"/>').join('') +
-    '<path d="M150 5 L139 -1 L140 10 Z M150 5 L161 -1 L160 10 Z" fill="#c62f2f"/><path d="M149 7 L144 18 M151 7 L156 18" stroke="#c62f2f" stroke-width="3" stroke-linecap="round"/><circle cx="150" cy="5" r="3.2" fill="#9e2222"/></g>');
-  if (wm && !on) wm.querySelector('.corona')?.remove();
-  if (nav && on && !nav.querySelector('.luces')) { const L = document.createElement('div'); L.className = 'luces'; L.setAttribute('aria-hidden', 'true');
-    L.innerHTML = '<svg viewBox="0 0 100 10" preserveAspectRatio="none"><path d="M0 1 Q6.25 8 12.5 1 T25 1 T37.5 1 T50 1 T62.5 1 T75 1 T87.5 1 T100 1" fill="none" stroke="#7a8597" stroke-width=".7"/></svg>' + Array.from({length:9}, (_, i) => '<i style="left:' + (6.25 + i * 11) + '%;background:' + ['#e04848', '#e8c35a', '#3fae6a', '#4f9be0'][i % 4] + ';animation-delay:' + (i * .37 % 1.6).toFixed(2) + 's"></i>').join('');
-    nav.prepend(L); }
-  if (nav && !on) nav.querySelector('.luces')?.remove();
+  // cinta de regalo color vino en la esquina de arriba del menú
+  if (nav && on && !nav.querySelector('.cinta')) nav.insertAdjacentHTML('afterbegin', '<svg class="cinta" viewBox="0 0 90 90" aria-hidden="true"><path d="M34 0 L90 56 L90 76 L14 0 Z" fill="#7a1f2b"/><path d="M34 0 L90 56 M14 0 L90 76" stroke="#c9a46a" stroke-width=".9"/>' +
+    '<g transform="translate(62 30) rotate(45)"><path d="M0 0 C-17 -13 -25 -2 -13 6 Z" fill="#8e2633" stroke="#c9a46a" stroke-width=".9"/><path d="M0 0 C17 -13 25 -2 13 6 Z" fill="#8e2633" stroke="#c9a46a" stroke-width=".9"/><path d="M-2 3 L-8 16 M2 3 L8 16" stroke="#7a1f2b" stroke-width="5"/><path d="M-2 3 L-8 16 M2 3 L8 16" stroke="#c9a46a" stroke-width=".7" stroke-dasharray="0" fill="none" opacity=".0"/><circle r="4.2" fill="#7a1f2b" stroke="#c9a46a" stroke-width=".9"/></g></svg>');
+  if (nav && !on) nav.querySelector('.cinta')?.remove();
   // saludo debajo del logo
   const br = nav && nav.querySelector('.brand'); let sg = br && br.querySelector('.saludo');
   if (br && on) { if (!sg) { sg = document.createElement('div'); sg.className = 'saludo'; br.appendChild(sg); } saludoTxt(); }
