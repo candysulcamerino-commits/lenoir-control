@@ -125,6 +125,9 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 
 - Cortes de pago reales: se pagan por avances (1–14 pagado el 15; 15–16 pagado el 17). Se cierran con «Otras fechas».
 
+## Nieve navideña (v105)
+- `esNavidad()` (1 dic – 6 ene), `nieveOn()` (localStorage `lenoir.nieve`, botón «❄ Nieve» `#bNieve` junto a Sonido), `nieve()` pone la capa `.nieve` (copos `i`, z-index −1) dentro del menú `#nav`. No sale en la TV (`.tvmode`); con «reducir movimiento» los copos quedan quietos.
+
 ## Pendiente
 - RUC de contratistas (Administración): confirmar el de VICTOR S (en el Excel de administración se repite con el de SANDOVAL) y pedir los de HANSEL, ERSON y ROLANDO si siguen trabajando (Configuración → Listas).
 - Etapa 8 (avisos con la app cerrada).

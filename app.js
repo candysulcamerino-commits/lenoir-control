@@ -3216,6 +3216,8 @@ document.addEventListener('click', ev => { const t = ev.target; if (t.closest('#
 document.addEventListener('input', ev => { const t = ev.target; if (t.name === 'dni' && t.closest('#fCat')) { const v = t.value.replace(/\D/g, '').slice(0, 8); if (v !== t.value) t.value = v; if (v.length === 8) buscarDni(); } });
 document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.name === 'dni' && ev.target.closest('#fCat')) { ev.preventDefault(); buscarDni(); } });
 document.addEventListener('click', ev => {
+  const nv = ev.target.closest('#bNieve');
+  if (nv) { const on = !nieveOn(); try { localStorage.setItem('lenoir.nieve', on ? '1' : '0'); } catch (e) {} nv.setAttribute('aria-pressed', on); nv.innerHTML = '❄<span> Nieve ' + (on ? 'activada' : 'apagada') + '</span>'; nieve(); return; }
   const sn = ev.target.closest('#bSon');
   if (sn) { const on = !sonidoOn(); try { localStorage.setItem('lenoir.sonido', on ? '1' : '0'); } catch (e) {} sn.setAttribute('aria-pressed', on); sn.innerHTML = on ? '🔔<span> Sonido activado</span>' : '🔕<span> Sonido apagado</span>'; if (on) sonar(1, true); toast(on ? 'Sonido activado: los avisos van a sonar.' : 'Sonido apagado: los avisos solo parpadean.'); return; }
   const av = ev.target.closest('.aviso'); if (!av) return;
@@ -3225,6 +3227,21 @@ document.addEventListener('click', ev => {
 document.addEventListener('click', ev => { const g = ev.target.closest('.vtab [data-go]'); if (g && !g.classList.contains('on')) location.hash = '#' + g.dataset.go; });
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (ALLV.includes(v)) go(v); });
 
+/* ---------- nieve navideña en el menú: del 1 de diciembre al 6 de enero, se puede apagar ---------- */
+const esNavidad = () => { const d = hoyS().slice(5); return d >= '12-01' || d <= '01-06'; };
+const nieveOn = () => { try { return localStorage.getItem('lenoir.nieve') !== '0'; } catch (e) { return true; } };
+function nieve() {
+  const nav = $('#nav'); if (!nav) return; let L = nav.querySelector('.nieve');
+  const quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!esNavidad() || !nieveOn() || document.body.classList.contains('tvmode')) { if (L) L.remove(); return; }
+  if (L) return;
+  L = document.createElement('div'); L.className = 'nieve'; L.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < 34; i++) { const c = document.createElement('i'), z = 2 + Math.random() * 4;
+    c.style.cssText = 'left:' + (Math.random() * 100).toFixed(1) + '%;width:' + z.toFixed(1) + 'px;height:' + z.toFixed(1) + 'px;opacity:' + (0.45 + Math.random() * 0.45).toFixed(2) + ';' +
+      (quieto ? 'top:' + (Math.random() * 100).toFixed(1) + '%;animation:none' : 'animation-duration:' + (9 + Math.random() * 10).toFixed(1) + 's,' + (3 + Math.random() * 3).toFixed(1) + 's;animation-delay:-' + (Math.random() * 18).toFixed(1) + 's,-' + (Math.random() * 3).toFixed(1) + 's');
+    L.appendChild(c); }
+  nav.prepend(L);
+}
 /* ---------- autenticación ---------- */
 function showAuth(which, msg) {
   $('#auth').classList.remove('hide'); $('#app').classList.add('hide');
@@ -3234,7 +3251,7 @@ function showAuth(which, msg) {
 function setPerfil(p) {
   const prev = S.role; S.role = p.rol; S.myName = p.nombre || p.email || 'Usuario'; S.persona = (p.persona || '').toUpperCase().trim();
   const nom1 = String(S.persona || S.myName).trim().split(/[\s@]+/)[0].toLowerCase().replace(/^./, c => c.toUpperCase());
-  $('#who').innerHTML = '<span class="hola">Hola, ' + esc(nom1) + '</span><span class="rl">' + esc(S.role) + '</span><button type="button" class="bson" id="bSon" aria-pressed="' + sonidoOn() + '">' + (sonidoOn() ? '🔔<span> Sonido activado</span>' : '🔕<span> Sonido apagado</span>') + '</button><a href="#" id="bOut">Cerrar sesión</a>';
+  $('#who').innerHTML = '<span class="hola">Hola, ' + esc(nom1) + '</span><span class="rl">' + esc(S.role) + '</span><button type="button" class="bson" id="bSon" aria-pressed="' + sonidoOn() + '">' + (sonidoOn() ? '🔔<span> Sonido activado</span>' : '🔕<span> Sonido apagado</span>') + '</button>' + (esNavidad() ? '<button type="button" class="bson" id="bNieve" aria-pressed="' + nieveOn() + '" title="Nieve en el menú">❄<span> Nieve ' + (nieveOn() ? 'activada' : 'apagada') + '</span></button>' : '') + '<a href="#" id="bOut">Cerrar sesión</a>'; nieve();
   if (!ROLES[p.rol]) { showAuth('pend', p.rol === 'INACTIVO' ? 'Tu cuenta está desactivada. Habla con administración.' : ''); return false; }
   $('#auth').classList.add('hide'); $('#app').classList.remove('hide');
   if (S.started && prev !== p.rol) location.reload(); // cambió el rol: recargar con sus permisos
