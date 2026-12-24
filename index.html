@@ -598,6 +598,7 @@ input.ro{background:var(--panel);color:var(--ink);font-weight:700}
 #avisos{top:66px}.aviso{border-left-color:#7a1f2b}
 @media (min-width:901px){#main .top{padding-right:58px}}
 @media (max-width:900px){#avBell{top:auto;bottom:calc(92px + env(safe-area-inset-bottom));right:14px;width:48px;height:48px}#avPanel{top:auto;bottom:calc(150px + env(safe-area-inset-bottom));max-height:58vh}#avisos{top:auto;bottom:calc(150px + env(safe-area-inset-bottom))}.cinta{display:none}}
+.sstag{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:5px;background:var(--rojo);color:#fff;font:800 10.5px Barlow,sans-serif;letter-spacing:.04em;line-height:1.6;vertical-align:2px;white-space:nowrap}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>

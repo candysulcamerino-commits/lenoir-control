@@ -349,7 +349,7 @@ function rondaAgrupar(L, dia) {
     const ult = f => fmt(xs.map(x => f(x.o)).filter(Boolean).sort().pop() || '');
     const es = estEntrega(xs.map(x => x.o), dia);
     rows.push([o.placa, '', o.modelo || '', o.color || '', uno(x => x.sede), uno(x => x.asesorAgp), uno(x => x.planchador), suma(x => x.horas), uno(x => x.pintor), suma(x => x.panos),
-      ult(x => x.fTerm), ult(x => x.fGilde), (porAbrir(xs.map(x => x.o)) ? 'FALTA ABRIR OT' : uno(x => x.etapa)), sitEntrega(o, w.e, dia), NIV[w.e.nivel].t, es ? fmt(es.f) : '', es && es.tarde ? 1 : 0, porAbrir(xs.map(x => x.o)) ? 1 : 0, xs.map(x => x.o.fIngreso).filter(Boolean).sort()[0] || '', xs.some(x => esPieza(x.o)) ? 1 : 0]);
+      ult(x => x.fTerm), ult(x => x.fGilde), (porAbrir(xs.map(x => x.o)) ? 'FALTA ABRIR OT' : uno(x => x.etapa)), sitEntrega(o, w.e, dia), NIV[w.e.nivel].t, es ? fmt(es.f) : '', es && es.tarde ? 1 : 0, porAbrir(xs.map(x => x.o)) ? 1 : 0, xs.map(x => x.o.fIngreso).filter(Boolean).sort()[0] || '', xs.some(x => esPieza(x.o)) ? 1 : 0, xs.some(x => salD(x.o) && salD(x.o) <= hoyS()) ? 1 : 0]);
     niv.push(w.e.nivel); ids.push(o._id); inf.push({ids:xs.map(x => x.o._id), et:[...new Set(xs.map(x => x.o.etapa || ''))], es:[...new Set(xs.map(x => x.o.estado || ''))],
       ft:xs.map(x => x.o.fTerm).filter(Boolean).sort().pop() || '', fg:xs.map(x => x.o.fGilde).filter(Boolean).sort().pop() || ''});
   });
@@ -464,7 +464,7 @@ async function rondaFecha(el) {
 function rRow(r, niv, id, inf) { // r = fila de 15 columnas, igual que el PDF
   const sit = r[13];
   return '<tr class="row"' + (id ? ' data-id="' + esc(id) + '"' : '') + '><td class="bar" style="background:' + (NIV[niv] || NIV.revisar).c + '"></td>' +
-    '<td class="c-pl"><b>' + esc(r[0]) + '</b>' + (r[19] ? pzTag({tipoTrabajo:'PIEZA SUELTA'}) : '') + '<div class="sm">' + esc([r[2], r[3]].filter(Boolean).join(' · ') || '—') + '</div></td>' +
+    '<td class="c-pl"><b>' + esc(r[0]) + '</b>' + (r[19] ? pzTag({tipoTrabajo:'PIEZA SUELTA'}) : '') + (r[20] ? '<span class="sstag" title="El chofer registró la salida, pero la orden sigue abierta">SALIÓ SIN CERRAR</span>' : '') + '<div class="sm">' + esc([r[2], r[3]].filter(Boolean).join(' · ') || '—') + '</div></td>' +
     '<td class="c-x">' + esc(r[4]) + '<div class="sm">' + esc(r[5]) + '</div></td>' +
     '<td class="c-x">' + (r[6] ? esc(r[6]) + ' · ' + esc(r[7]) + ' h' : '<span class="motivo">—</span>') + '<div class="sm">' + (r[8] ? esc(r[8]) + ' · ' + esc(r[9]) + ' paños' : '') + '</div></td>' +
     '<td class="c-et">' + (inf && can('et') && !r[17] ? rSelHTML(inf, r[0]) : '<span>' + esc(r[12]) + '</span>') + (r[17] && id ? '<div style="margin-top:6px">' + abrirOtBtn(id, r[0]) + '</div>' : '<div class="sm r-pp">' + esc([r[6], r[8]].filter(Boolean).join(' / ')) + '</div>') + '</td>' +
@@ -2249,7 +2249,7 @@ async function registrarMov(form) {
     S.movFiles = []; form.reset(); S.movTipo = null; S.mvEst = null; S.mvForzar = false; movPrev(); $('#mvSugg').innerHTML = ''; $('#mvInfo').innerHTML = ''; $('#mvEstado').innerHTML = ''; mvPintar();
     if (S.persona) { const sel = form.elements.chofer; if (sel && [...sel.options].some(x => x.value === S.persona)) sel.value = S.persona; }
     if (tipo === 'SALIDA') fiesta();
-    $('#mvMsg').innerHTML = '<div class="note ok"><b>' + ({RECOJO:'Recojo en sede registrado', LLEGADA:'Llegada registrada', SALIDA:'Salida registrada'})[tipo] + ' a las ' + hora + '</b> · ' + esc(placa) + (r.nuevo ? '<br>Ingreso nuevo <b>sin OT</b>: ' + (can('erp') ? 'ábrele su orden de trabajo.' : 'el asesor abrirá la orden de trabajo.') : '') + (ok ? '<br>' + ok + ' foto(s) guardada(s).' : '') + (fail ? '<br><b style="color:var(--nara)">' + fail + ' foto(s) no se subieron.</b> Revisa la señal e inténtalo desde la ficha del carro.' : '') + '</div>';
+    $('#mvMsg').innerHTML = '<div class="note ok"><b>' + ({RECOJO:'Recojo en sede registrado', LLEGADA:'Llegada registrada', SALIDA:'Salida registrada · el carro pasó a ENTREGADO'})[tipo] + ' a las ' + hora + '</b> · ' + esc(placa) + (r.nuevo ? '<br>Ingreso nuevo <b>sin OT</b>: ' + (can('erp') ? 'ábrele su orden de trabajo.' : 'el asesor abrirá la orden de trabajo.') : '') + (ok ? '<br>' + ok + ' foto(s) guardada(s).' : '') + (fail ? '<br><b style="color:var(--nara)">' + fail + ' foto(s) no se subieron.</b> Revisa la señal e inténtalo desde la ficha del carro.' : '') + '</div>';
     if (r.nuevo && can('erp')) $('#mvMsg').insertAdjacentHTML('beforeend', '<div style="margin-top:8px">' + abrirOtBtn(r.orden_id, placa) + '</div>');
     await loadMovs(); schedule();
   } catch (e) { const m = (e && e.message) || String(e); $('#mvMsg').innerHTML = '<div class="note warn">' + esc(/Tu rol|No hay una orden|Placa|chofer/i.test(m) ? m : 'No se pudo registrar: ' + m) + '</div>'; }
@@ -2589,7 +2589,7 @@ async function otGuardar() {
     { const tr = await soft(q(sb.from('trabajos').select('*').eq('orden_id', id))); for (const [k, t] of [...S.trabRows]) if (t.ordenId === id) S.trabRows.delete(k); tr.forEach(t => S.trabRows.set(String(t.id), fromRow(t))); groupTrab(); }
     otCorrelativo();  // que se vea al instante en Carros en taller
     if (S.ot.fromPre) { try { await q(sb.rpc('proforma_estado', {p_id:S.ot.fromPre, p_estado:'APROBADO', p_orden:id})); S.preLista = null; } catch (e) {} S.ot.fromPre = null; }
-    toast('Orden guardada. Ya está en Carros en taller.'); otEditor(); if (T.gen.estado === 'CERRADA' && S.otFiesta) fiesta(); S.otFiesta = false;
+    toast('Orden guardada. Ya está en Carros en taller.'); otEditor(); if (g.estado === 'CERRADA' && S.otFiesta) fiesta(); S.otFiesta = false;
   } catch (e) { toast('No se pudo guardar: ' + (e.message || e)); if (b) { b.disabled = false; b.textContent = 'Guardar'; } }
 }
 // llena la orden abierta con la respuesta de SUNARP (aunque la persona haya cambiado de pestaña mientras esperaba)
