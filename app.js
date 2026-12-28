@@ -101,7 +101,7 @@ const rEtSel = () => String(($('#rEt') || {}).value || '').split('|').filter(Boo
 function rEtRender(act) {
   const sel = rEtSel(), ord = (S.cfg.etapas || DEF_ET).map(x => x.n), cnt = {};
   (act || activos()).forEach(o => { if (o.etapa) cnt[o.etapa] = (cnt[o.etapa] || 0) + 1; });
-  const L = [...new Set([...Object.keys(cnt), ...sel])].sort((a, b) => ((ord.indexOf(a) + 1) || 999) - ((ord.indexOf(b) + 1) || 999) || a.localeCompare(b));
+  const L = [...new Set([...Object.keys(cnt), ...sel])].sort((a, b) => a.localeCompare(b, 'es'));  // orden alfabético (v114)
   const key = L.map(n => n + ':' + (cnt[n] || 0)).join('|');
   if (key !== S.rEtKey) { S.rEtKey = key; // solo se vuelve a dibujar si cambió algo (así no se cierra ni salta la lista al marcar)
     $('#rEtOpts').innerHTML = L.map(n => '<label><input type="checkbox" value="' + esc(n) + '"' + (sel.includes(n) ? ' checked' : '') + '><span>' + esc(n) + '</span><small>' + (cnt[n] || 0) + '</small></label>').join('') || '<div class="motivo">No hay carros en el taller.</div>'; }
@@ -366,9 +366,13 @@ function rondaAgrupar(L, dia) {
   return {rows:ix.map(i => rows[i]), niv:ix.map(i => niv[i]), ids:ix.map(i => ids[i]), inf:ix.map(i => inf[i])};
 }
 // etapa y estado general del carro, para cambiarlos desde la misma fila (todas sus OT a la vez)
+// no salen en la lista de cada carro: repetidas, las de carros que ya salieron y las que no se usan (v114)
+const ET_REPE = ['ESP MECANICA', 'PINTURA', 'MASILLADO', 'EN BASE', 'LIJADO', 'FINALIZADO', 'SN CERRAR ORDEN', 'SALIÓ DE TALLER', 'DEVOLUCION', 'PERDIDA', 'SIN PC', 'ESPERA CONFR', 'ESPERA LAVADO', 'LAVADO', 'ESPERA CC', 'ESPERA GRUA', 'INCIDENTE TALLER', 'EN CARGO', 'IMPORT'];
+// etapas para cambiar desde la fila: las de Configuración en su orden (del proceso), sin las de arriba; la etapa actual del carro siempre se ve
+const etapasRonda = () => [...new Set((S.cfg.etapas || DEF_ET).map(x => String(x.n || '').trim()).filter(n => n && !ET_REPE.includes(n)))];
 function rSelHTML(inf, placa) {
   if (!inf || !can('et')) return '';
-  const etapas = (S.cfg.etapas || DEF_ET).map(x => x.n), ids = esc(inf.ids.join(','));
+  const etapas = etapasRonda(), ids = esc(inf.ids.join(','));
   const sel = (vals, lista, campo, tit) => { const v = vals.length === 1 ? vals[0] : ''; const L = v && !lista.includes(v) ? [v].concat(lista) : lista;
     return '<label class="rsel"><span>' + tit + '</span><select data-rcambio="' + campo + '" data-ids="' + ids + '" data-placa="' + esc(placa) + '" aria-label="' + tit + ' de ' + esc(placa) + '">' + (v ? '' : '<option value="" selected disabled>Varias: ' + esc(vals.join(' / ')) + '</option>') + L.map(x => '<option' + (x === v ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></label>'; };
   return '<div class="rsels">' + sel(inf.et, etapas, 'etapa', 'Etapa') + (can('est') ? sel(inf.es, ESTADOS, 'estado', 'Estado') + '<button type="button" class="btn s rsalbtn" data-salida="' + ids + '" data-placa="' + esc(placa) + '">' + ICO_SAL + ' Salida</button>' : '') + '</div>';
