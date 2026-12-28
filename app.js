@@ -195,7 +195,8 @@ function fillFilters() {
   set('#fSede', uniq('sede'), 'Todas las sedes'); set('#fCia', uniq('cia'), 'Todas las aseguradoras'); set('#fEtapa', uniq('etapa'), 'Todas las etapas'); set('#fEstado', uniq('estado'), 'Todos los estados');
   const v = $('#fAl').value; $('#fAl').innerHTML = '<option value="">Todas las alertas</option>' + Object.keys(NIV).map(k => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + NIV[k].t + '</option>').join('');
   const rs = $('#rSede').value; $('#rSede').innerHTML = opts(uniq('sede'), rs, 'Todas las sedes');
-  if ($('#rEt')) { const a = $('#rEt').value, b = $('#rEs').value, c = $('#rPer').value, d = $('#rAs').value; const act = activos();
+  if ($('#rEt')) { const a = $('#rEt').value, b = $('#rEs').value, c = $('#rPer').value, d = $('#rAs').value, mk = $('#rMa') ? $('#rMa').value : ''; const act = activos();
+    if ($('#rMa')) $('#rMa').innerHTML = opts([...new Set(act.map(o => String(o.marca || '').trim().toUpperCase()).filter(Boolean))].sort(), mk, 'Todas las marcas');
     $('#rAs').innerHTML = opts([...new Set(act.map(o => asesorCanon(o.asesorAgp)).filter(Boolean))].sort(), d, 'Todos los asesores Gilde');
     rEtRender(act); $('#rEs').innerHTML = opts([...new Set(act.map(o => o.estado).filter(Boolean))].sort(), b, 'Todos los estados');
     $('#rPer').innerHTML = opts([...new Set(act.flatMap(o => [o.planchador, o.pintor]).filter(x => x && x !== 'S/P'))].sort(), c, 'Todos los trabajadores'); }
@@ -302,7 +303,8 @@ function rondaList() {
   if (sd) L = L.filter(x => x.o.sede === sd);
   if (ff) L = L.filter(x => x.o.fGilde === ff);
   // filtros rápidos de la ronda: buscar (placa, modelo, asesor, trabajador), etapa, estado y trabajador
-  const rq = norm(($('#rQ') || {}).value || ''), ret = ($('#rEt') || {}).value || '', res = ($('#rEs') || {}).value || '', rpe = ($('#rPer') || {}).value || '', ras = ($('#rAs') || {}).value || '';
+  const rq = norm(($('#rQ') || {}).value || ''), ret = ($('#rEt') || {}).value || '', res = ($('#rEs') || {}).value || '', rpe = ($('#rPer') || {}).value || '', ras = ($('#rAs') || {}).value || '', rma = ($('#rMa') || {}).value || '';
+  if (rma) L = L.filter(x => String(x.o.marca || '').trim().toUpperCase() === rma);
   if (rq) L = L.filter(x => [x.o.placa, x.o.modelo, x.o.color, x.o.asesorAgp, x.o.asesorLenoir, x.o.planchador, x.o.pintor, x.o.sede, x.o.ot].some(v => norm(v).includes(rq)));
   if (ret) { const es = ret.split('|'); L = L.filter(x => es.includes(x.o.etapa)); }
   if (res) L = L.filter(x => x.o.estado === res);
@@ -489,7 +491,7 @@ function ronda() {
         .map(([k, l, n, c]) => '<button type="button" class="chipal' + (t === k ? ' on' : '') + '" data-rt="' + k + '" aria-pressed="' + (t === k) + '"><i style="background:' + c + '"></i>' + l + ' <b>' + n + '</b></button>').join('')) + '</div>';
   $('#rChips').innerHTML = R ? '' : (sd ? '<span class="fchip">Sede: ' + esc(sd) + '<button type="button" data-rclr="rSede" aria-label="Quitar sede">×</button></span>' : '') + (ff ? '<span class="fchip">Salen el ' + fmt(ff) + '<button type="button" data-rclr="rFecha" aria-label="Quitar fecha">×</button></span>' : '');
   const nf = (sd ? 1 : 0) + (ff ? 1 : 0); $('#rCnt').textContent = nf; $('#rCnt').classList.toggle('hide', !nf);
-  const nq = ['#rQ', '#rEt', '#rEs', '#rPer', '#rAs'].filter(x => $(x) && $(x).value).length; if ($('#rFclr')) $('#rFclr').classList.toggle('hide', !nq);
+  const nq = ['#rQ', '#rEt', '#rEs', '#rPer', '#rAs', '#rMa'].filter(x => $(x) && $(x).value).length; if ($('#rFclr')) $('#rFclr').classList.toggle('hide', !nq);
   $('#rSub').textContent = R ? 'Ronda guardada del ' + fmt(R.dia) : 'Ronda del ' + fmt($('#rDia').value || hoyS()) + ' · se arma sola con los datos de la app.';
   let sec = -1;
   $('#rBody').innerHTML = rows.length ? rows.map((r, i) => { const k = rSec(r), cab = k !== sec ? (sec = k, '<tr class="rsec" style="--k:' + RSEC[k][1] + '"><td colspan="10"><b>' + RSEC[k][0] + '</b><span>' + rows.filter(x => rSec(x) === k).length + '</span></td></tr>') : '';
@@ -1012,7 +1014,7 @@ async function rondaPDF() {
       if (d.column.index === 0 && nv === 'roja') { d.cell.styles.textColor = PC.ROJO; d.cell.styles.fontStyle = 'bold'; } }});
   const y = doc.lastAutoTable.finalY + 5; doc.setFontSize(7); doc.setTextColor(80); doc.text('FIN TRABAJO = fecha en que el planchador y el pintor deben terminar (F. PROM TRAB TERM). Alerta calculada por el sistema.', 6, Math.min(y, 205));
   imprimirPDF(doc, 'Ronda_Lenoir_' + dia + '.pdf');
-  const filtrada = ['#rQ', '#rEt', '#rEs', '#rPer', '#rAs'].some(x => $(x) && $(x).value);
+  const filtrada = ['#rQ', '#rEt', '#rEs', '#rPer', '#rAs', '#rMa'].some(x => $(x) && $(x).value);
   if (!S.rondaVer && !filtrada) { try { await q(sb.from('rondas').upsert({fecha:dia, datos:{rows:R.rows, niv:R.niv}, tipo:$('#rTipo').selectedOptions[0].textContent, generado_ts:new Date().toISOString(), uid:S.me}, {onConflict:'fecha'})); loadRondas(); } catch (e) {} }
 }
 /* ---------- reporte del día (PDF con letra grande para imprimir) ---------- */
@@ -3500,7 +3502,7 @@ document.addEventListener('click', ev => {
   if (t.closest('#bRopt')) { $('#mdRopt').classList.add('on'); return; }
   if (t.id === 'bRguard') { rondaHistSel(); $('#mdRguard').classList.add('on'); return; }
   if (t.id === 'bRclr') { $('#rSede').value = ''; $('#rFecha').value = ''; return ronda(); }
-  if (t.id === 'rFclr') { ['#rQ', '#rEt', '#rEs', '#rPer', '#rAs'].forEach(x => $(x).value = ''); S.rEtKey = null; rEtRender(); return ronda(); }
+  if (t.id === 'rFclr') { ['#rQ', '#rEt', '#rEs', '#rPer', '#rAs', '#rMa'].forEach(x => $(x).value = ''); S.rEtKey = null; rEtRender(); return ronda(); }
   if (t.id === 'rEtNone') { $('#rEt').value = ''; S.rEtKey = null; rEtRender(); S.rondaVer = null; return ronda(); }
   if (t.id === 'bAsXls' && S.asigP) { const {m, p, qn} = S.asigP, sh = [];
     ['PLANCHADO', 'PINTURA'].forEach(esp => { sh.push(['Producción ' + esp.toLowerCase(), [esp === 'PLANCHADO' ? 'PLANCHADOR' : 'PINTOR', 'ENTREGADO', 'EN PROCESO', 'TOTAL'], produccion(p, esp).map(([n, r]) => [n, r2(r.ent), r2(r.pro), r2(r.ent + r.pro)])]);
@@ -3544,7 +3546,7 @@ document.addEventListener('input', ev => { const t = ev.target;
 });
 document.addEventListener('toggle', ev => { const d = ev.target; if (d.matches && d.matches('details.sec[data-k]')) { if (d.open) S.openSec.add(d.dataset.k); else S.openSec.delete(d.dataset.k); } }, true);
 ['#fQ','#fSede','#fCia','#fEtapa','#fEstado','#fAl','#fD1','#fD2','#fEnt','#fGrp','#fCols'].forEach(s => $(s).addEventListener('input', tablero));
-['#rDia','#rTipo','#rSede','#rFecha','#rEs','#rPer','#rAs'].forEach(s => $(s).addEventListener('input', () => { S.rondaVer = null; ronda(); }));
+['#rDia','#rTipo','#rSede','#rFecha','#rEs','#rPer','#rAs','#rMa'].forEach(s => $(s).addEventListener('input', () => { S.rondaVer = null; ronda(); }));
 $('#rEtOpts').addEventListener('change', () => { $('#rEt').value = [...document.querySelectorAll('#rEtOpts input:checked')].map(x => x.value).join('|'); rEtRender(); S.rondaVer = null; ronda(); });
 document.addEventListener('click', ev => { const b = $('#rEtBox'); if (b && b.open && !b.contains(ev.target)) b.open = false; });
 let rQT = 0; $('#rQ').addEventListener('input', () => { clearTimeout(rQT); rQT = setTimeout(() => { S.rondaVer = null; ronda(); }, 200); });
