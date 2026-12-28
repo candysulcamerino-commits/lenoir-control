@@ -334,12 +334,14 @@ function estEntrega(os, hoy) {
 // orden de la ronda: primero los atrasados, luego los que se entregan hoy y después el resto
 // SIN FECHA: carros sin fin de trabajo ni F. Gilde (pendientes, paralizados…); no se mezclan con EN PROCESO
 // carro sin OT real: muestra su etapa del Excel (PRESUPUESTADO (ESPERA RESPUESTA), RECLAMO…); si no hay guía para abrir, SIN INFO
-const sinGuia = e => !e || /^(SININFO|PORABRIR)/.test(norm(e));
+const sinGuia = e => !e || /^SININFO/.test(norm(e));
 const etapaSinOT = os => { const o = os.find(x => !sinGuia(x.etapa)) || os[0] || {};
   const et = sinGuia(o.etapa) ? 'SIN INFO' : String(o.etapa).trim();
   return et + (o.estadoPp && et !== 'SIN INFO' ? ' (' + String(o.estadoPp).trim() + ')' : ''); };
-const RSEC = [['ATRASADOS', 'var(--rojo)', [155,34,38]], ['SE ENTREGAN HOY', 'var(--nara)', [176,112,32]], ['EN PROCESO', 'var(--entr)', [15,35,64]], ['SIN FECHA', 'var(--para)', [94,60,110]], ['FALTA ABRIR OT', 'var(--mute)', [110,120,130]]];
-const rSec = r => r[17] ? 4 : r[13] === 'ATRASADO' ? 0 : r[13] === 'HOY SE ENTREGA' ? 1 : (!r[10] && !r[11]) ? 3 : 2;  // r = fila de la ronda
+const RSEC = [['ATRASADOS', 'var(--rojo)', [155,34,38]], ['SE ENTREGAN HOY', 'var(--nara)', [176,112,32]], ['EN PROCESO', 'var(--entr)', [15,35,64]], ['SIN FECHA', 'var(--para)', [94,60,110]], ['FALTA ABRIR OT', 'var(--mute)', [110,120,130]], ['PRESUPUESTADO', 'var(--cel)', [176,141,87]], ['RECLAMO', '#7a1f2b', [122,31,43]], ['SIN INFO', '#8a8f98', [138,143,152]]];
+// carro sin OT real → su sección: 4 falta abrir OT (ya tiene todo), 5 presupuestado, 6 reclamo, 7 sin info (no hay guía)
+const secSinOT = os => { const e = norm(etapaSinOT(os)); return /^SININFO/.test(e) ? 7 : /^PRESUP/.test(e) ? 5 : /^RECLAM/.test(e) ? 6 : 4; };
+const rSec = r => r[17] ? (r[17] >= 4 ? r[17] : 4) : r[13] === 'ATRASADO' ? 0 : r[13] === 'HOY SE ENTREGA' ? 1 : (!r[10] && !r[11]) ? 3 : 2;  // r = fila de la ronda
 // carro que llegó pero aún no tiene su orden: OT provisional o sin OT, y sin horas ni paños (en el Excel dice «SIN INFO»)
 // falta abrir OT: ninguna OT real (sin número o provisional del Excel) y sin trabajo asignado o con etapa SIN INFO.
 // Si ya tiene su N° de orden real, ya se abrió: no vuelve a salir «FALTA ABRIR OT».
@@ -356,7 +358,7 @@ function rondaAgrupar(L, dia) {
     const ult = f => fmt(xs.map(x => f(x.o)).filter(Boolean).sort().pop() || '');
     const es = estEntrega(xs.map(x => x.o), dia);
     rows.push([o.placa, '', o.modelo || '', o.color || '', uno(x => x.sede), uno(x => x.asesorAgp), uno(x => x.planchador), suma(x => x.horas), uno(x => x.pintor), suma(x => x.panos),
-      ult(x => x.fTerm), ult(x => x.fGilde), (porAbrir(xs.map(x => x.o)) ? etapaSinOT(xs.map(x => x.o)) : uno(x => x.etapa)), sitEntrega(o, w.e, dia), NIV[w.e.nivel].t, es ? fmt(es.f) : '', es && es.tarde ? 1 : 0, porAbrir(xs.map(x => x.o)) ? 1 : 0, xs.map(x => x.o.fIngreso).filter(Boolean).sort()[0] || '', xs.some(x => esPieza(x.o)) ? 1 : 0, xs.some(x => salD(x.o) && salD(x.o) <= hoyS()) ? 1 : 0]);
+      ult(x => x.fTerm), ult(x => x.fGilde), (porAbrir(xs.map(x => x.o)) ? etapaSinOT(xs.map(x => x.o)) : uno(x => x.etapa)), sitEntrega(o, w.e, dia), NIV[w.e.nivel].t, es ? fmt(es.f) : '', es && es.tarde ? 1 : 0, porAbrir(xs.map(x => x.o)) ? secSinOT(xs.map(x => x.o)) : 0, xs.map(x => x.o.fIngreso).filter(Boolean).sort()[0] || '', xs.some(x => esPieza(x.o)) ? 1 : 0, xs.some(x => salD(x.o) && salD(x.o) <= hoyS()) ? 1 : 0]);
     niv.push(w.e.nivel); ids.push(o._id); inf.push({ids:xs.map(x => x.o._id), et:[...new Set(xs.map(x => x.o.etapa || ''))], es:[...new Set(xs.map(x => x.o.estado || ''))],
       ft:xs.map(x => x.o.fTerm).filter(Boolean).sort().pop() || '', fg:xs.map(x => x.o.fGilde).filter(Boolean).sort().pop() || ''});
   });
@@ -474,7 +476,7 @@ function rRow(r, niv, id, inf) { // r = fila de 15 columnas, igual que el PDF
     '<td class="c-pl"><b>' + esc(r[0]) + '</b>' + (r[19] ? pzTag({tipoTrabajo:'PIEZA SUELTA'}) : '') + (r[20] ? '<span class="sstag" title="El chofer registró la salida, pero la orden sigue abierta">SALIÓ SIN CERRAR</span>' : '') + '<div class="sm">' + esc([r[2], r[3]].filter(Boolean).join(' · ') || '—') + '</div></td>' +
     '<td class="c-x">' + esc(r[4]) + '<div class="sm">' + esc(r[5]) + '</div></td>' +
     '<td class="c-x">' + (r[6] ? esc(r[6]) + ' · ' + esc(r[7]) + ' h' : '<span class="motivo">—</span>') + '<div class="sm">' + (r[8] ? esc(r[8]) + ' · ' + esc(r[9]) + ' paños' : '') + '</div></td>' +
-    '<td class="c-et">' + (inf && can('et') && !r[17] ? rSelHTML(inf, r[0]) : '<span>' + esc(r[12]) + '</span>') + (r[17] && id ? '<div style="margin-top:6px">' + abrirOtBtn(id, r[0]) + '</div>' : '<div class="sm r-pp">' + esc([r[6], r[8]].filter(Boolean).join(' / ')) + '</div>') + '</td>' +
+    '<td class="c-et">' + (inf && can('et') ? rSelHTML(inf, r[0]) + (r[17] && /\(/.test(r[12]) ? '<div class="sm r-pp">' + esc(r[12]) + '</div>' : '') : '<span>' + esc(r[12]) + '</span>') + (r[17] && id ? '<div style="margin-top:6px">' + abrirOtBtn(id, r[0]) + '</div>' : '<div class="sm r-pp">' + esc([r[6], r[8]].filter(Boolean).join(' / ')) + '</div>') + '</td>' +
     '<td class="nw c-fi">' + (r[18] ? esc(fmt(r[18])) : '<span class="motivo">—</span>') + '</td>' +
     (inf && can('fecha') && !r[17] ? '<td class="c-x nw">' + rFechaIn(inf, r[0], 'f_term') + '</td><td class="nw c-fg">' + rFechaIn(inf, r[0], 'f_gilde') + '</td>'
       : '<td class="c-x nw">' + esc(r[10]) + '</td><td class="nw c-fg">' + (esc(r[11]) || '<span class="motivo">sin fecha</span>') + '</td>') +
@@ -999,7 +1001,7 @@ function pdfHead(doc, W, titulo, sub) { // encabezado blanco: logo a la izquierd
   doc.setDrawColor(...PC.NAVY); doc.setLineWidth(0.9); doc.line(8, 20.2, W - 8, 20.2); doc.setDrawColor(...PC.ORO); doc.setLineWidth(0.35); doc.line(8, 21.4, W - 8, 21.4); doc.setLineWidth(0.2);
 }
 function rondaData() { const {dia, L} = rondaList(), A = rondaAgrupar(L, dia); return {dia, rows:A.rows, niv:A.niv}; }
-const RPDF = [PC.ROJO, PC.AMBAR, PC.NAVY, PC.MORADO, PC.GRIS];
+const RPDF = [PC.ROJO, PC.AMBAR, PC.NAVY, PC.MORADO, PC.GRIS, [176,141,87], [122,31,43], [138,143,152]];
 async function rondaPDF() {
   const R = S.rondaVer || rondaData(), dia = R.dia; if (!R.rows.length) return toast('No hay vehículos para la ronda.');
   if (!window.jspdf) return toast('No se pudo cargar el generador de PDF. Revisa tu conexión.');
