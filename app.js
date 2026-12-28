@@ -333,6 +333,11 @@ function estEntrega(os, hoy) {
 }
 // orden de la ronda: primero los atrasados, luego los que se entregan hoy y después el resto
 // SIN FECHA: carros sin fin de trabajo ni F. Gilde (pendientes, paralizados…); no se mezclan con EN PROCESO
+// carro sin OT real: muestra su etapa del Excel (PRESUPUESTADO (ESPERA RESPUESTA), RECLAMO…); si no hay guía para abrir, SIN INFO
+const sinGuia = e => !e || /^(SININFO|PORABRIR)/.test(norm(e));
+const etapaSinOT = os => { const o = os.find(x => !sinGuia(x.etapa)) || os[0] || {};
+  const et = sinGuia(o.etapa) ? 'SIN INFO' : String(o.etapa).trim();
+  return et + (o.estadoPp && et !== 'SIN INFO' ? ' (' + String(o.estadoPp).trim() + ')' : ''); };
 const RSEC = [['ATRASADOS', 'var(--rojo)', [155,34,38]], ['SE ENTREGAN HOY', 'var(--nara)', [176,112,32]], ['EN PROCESO', 'var(--entr)', [15,35,64]], ['SIN FECHA', 'var(--para)', [94,60,110]], ['FALTA ABRIR OT', 'var(--mute)', [110,120,130]]];
 const rSec = r => r[17] ? 4 : r[13] === 'ATRASADO' ? 0 : r[13] === 'HOY SE ENTREGA' ? 1 : (!r[10] && !r[11]) ? 3 : 2;  // r = fila de la ronda
 // carro que llegó pero aún no tiene su orden: OT provisional o sin OT, y sin horas ni paños (en el Excel dice «SIN INFO»)
@@ -351,7 +356,7 @@ function rondaAgrupar(L, dia) {
     const ult = f => fmt(xs.map(x => f(x.o)).filter(Boolean).sort().pop() || '');
     const es = estEntrega(xs.map(x => x.o), dia);
     rows.push([o.placa, '', o.modelo || '', o.color || '', uno(x => x.sede), uno(x => x.asesorAgp), uno(x => x.planchador), suma(x => x.horas), uno(x => x.pintor), suma(x => x.panos),
-      ult(x => x.fTerm), ult(x => x.fGilde), (porAbrir(xs.map(x => x.o)) ? 'FALTA ABRIR OT' : uno(x => x.etapa)), sitEntrega(o, w.e, dia), NIV[w.e.nivel].t, es ? fmt(es.f) : '', es && es.tarde ? 1 : 0, porAbrir(xs.map(x => x.o)) ? 1 : 0, xs.map(x => x.o.fIngreso).filter(Boolean).sort()[0] || '', xs.some(x => esPieza(x.o)) ? 1 : 0, xs.some(x => salD(x.o) && salD(x.o) <= hoyS()) ? 1 : 0]);
+      ult(x => x.fTerm), ult(x => x.fGilde), (porAbrir(xs.map(x => x.o)) ? etapaSinOT(xs.map(x => x.o)) : uno(x => x.etapa)), sitEntrega(o, w.e, dia), NIV[w.e.nivel].t, es ? fmt(es.f) : '', es && es.tarde ? 1 : 0, porAbrir(xs.map(x => x.o)) ? 1 : 0, xs.map(x => x.o.fIngreso).filter(Boolean).sort()[0] || '', xs.some(x => esPieza(x.o)) ? 1 : 0, xs.some(x => salD(x.o) && salD(x.o) <= hoyS()) ? 1 : 0]);
     niv.push(w.e.nivel); ids.push(o._id); inf.push({ids:xs.map(x => x.o._id), et:[...new Set(xs.map(x => x.o.etapa || ''))], es:[...new Set(xs.map(x => x.o.estado || ''))],
       ft:xs.map(x => x.o.fTerm).filter(Boolean).sort().pop() || '', fg:xs.map(x => x.o.fGilde).filter(Boolean).sort().pop() || ''});
   });
