@@ -143,4 +143,3 @@ Tiene una guarda: no corre si `stg_ordenes` está incompleta.
 - RUC de contratistas (Administración): confirmar el de VICTOR S (en el Excel de administración se repite con el de SANDOVAL) y pedir los de HANSEL, ERSON y ROLANDO si siguen trabajando (Configuración → Listas).
 - Etapa 8 (avisos con la app cerrada).
 - Decidir espacio de fotos (1 GB gratis en Supabase).
-- Borrar Netlify y quitar su URL de Supabase Auth cuando todos usen el link de GitHub.
