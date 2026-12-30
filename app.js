@@ -37,7 +37,7 @@ delete ROLES.ASESOR.rep;  // los repuestos los agrega y recibe almacén (y jefe,
 const ROL_LIST = ['PENDIENTE','DEVELOPER','JEFE','ADMINISTRADOR','ASESOR','CONTROL DE CALIDAD','SUPERVISOR','ALMACEN','PANTALLA','TRABAJADOR','CHOFER','INACTIVO'];
 const VIEWS_ED = ['tablero','atencion','mov','ronda','prod','ot','pre','repuestos','meta','asig','tper','dashboard','historial','config'];
 const viewsOf = r => viewsOf0(r).filter(v => v !== 'config' || !!(ROLES[r] || {}).sis);
-const viewsOf0 = r => r === 'SUPERVISOR' ? ['tablero','atencion','ronda','prod'] : r === 'ALMACEN' ? ['repuestos'] : r === 'PANTALLA' ? ['tv'] : ROLES[r] && ROLES[r].ver ? VIEWS_ED.filter(v => ((v !== 'ot' && v !== 'pre') || ROLES[r].erp) && (v !== 'tper' || ROLES[r].cfg)).flatMap(v => v === 'dashboard' && ROLES[r].liq ? ['liq', v] : [v]) : r === 'TRABAJADOR' ? (S.esChofer ? ['mis','chofer','buscar'] : ['mis','buscar']) : r === 'CHOFER' ? ['chofer','buscar'] : [];
+const viewsOf0 = r => r === 'SUPERVISOR' ? ['tablero','atencion','ronda','prod'] : r === 'ALMACEN' ? ['repuestos'] : r === 'PANTALLA' ? ['tv'] : ROLES[r] && ROLES[r].ver ? VIEWS_ED.filter(v => ((v !== 'ot' && v !== 'pre') || ROLES[r].erp) && (v !== 'tper' || ROLES[r].cfg || r === 'ASESOR')).flatMap(v => v === 'dashboard' && ROLES[r].liq ? ['liq', v] : [v]) : r === 'TRABAJADOR' ? (S.esChofer ? ['mis','chofer','buscar'] : ['mis','buscar']) : r === 'CHOFER' ? ['chofer','buscar'] : [];
 const TIPOS_T = ['ORIGINAL','AMPLIACION','INTERNO','RECLAMO','REPROCESO'];
 const RESP_T = ['PLANCHADOR','PINTOR','MECANICO','OTRO'];
 const DEF_ET = [
@@ -2952,7 +2952,7 @@ async function prPasar(ids, sig) {
   if (S.view === 'tv') tvView(); else prodRender();
 }
 const prNom = e => (PR_ET.find(x => x[0] === e) || [e, e])[1];
-const prMetaEd = () => can('cfg') || S.role === 'SUPERVISOR';
+const prMetaEd = () => can('cfg') || S.role === 'SUPERVISOR' || S.role === 'ASESOR';  // asignar y metas (v117: también ASESOR)
 // asignación: quién hará cada etapa del carro (se borra sola al marcar «Terminó» y avanzar). Una asignación más antigua que el ingreso del carro no cuenta.
 const prAsig = (os, e) => { if (!S.prod || !S.prod.asig) return ''; const a = S.prod.asig.get(norm(os[0].placa) + '|' + e); if (!a) return '';
   const ing = os.map(x => x.fIngreso).filter(Boolean).sort()[0]; return ing && String(a.fecha) < String(ing).slice(0, 10) ? '' : a.persona; };
