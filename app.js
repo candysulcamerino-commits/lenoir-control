@@ -2936,11 +2936,13 @@ function navRole() {
   document.querySelectorAll('#navl a[data-v]').forEach(a => { const on = a.dataset.v === S.view || (S.view === 'atencion' && a.dataset.v === 'tablero'); a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
 }
 // ===== Producción y pintura (preparación → pintura → pulido, con meta diaria) =====
-// orden del taller: planchado → espera preparación → preparación → masillado → base → lijado → espera pintura → pintura → espera pulido → pulido → espera armado → armado → control de calidad
+// orden del taller (v116): espera preparación → preparación → espera pintura → pintado → espera pulido → pulido → espera armado
+// cada columna tiene 2 pasos con «Pasar a … ›»; los carros que quedaron en masillado, base, lijado o pintura siguen saliendo en su columna
+const PR_PASOS = {PREPARACION:['ESPERA PREPARACION','PREPARACION'], PINTURA:['ESPERA PINTURA','PINTADO'], PULIDO:['ESPERA PULIDO','PULIDO']};
 const PREP_PASOS = ['ESPERA PREPARACION','PREPARACION','MASILLADO','EN BASE','LIJADO'];
-const PR_ET = [['PREPARACION','Preparación',PREP_PASOS,'ESPERA PINTURA'],['PINTURA','Pintura',['ESPERA PINTURA','PINTURA'],'ESPERA PULIDO'],['PULIDO','Pulido',['ESPERA PULIDO','PULIDO'],'ESPERA ARMADO']];
-const prPasoHTML = (os, e) => { if (e !== 'PREPARACION') return ''; const et = os[0].etapa, i = PREP_PASOS.indexOf(et), sig = PREP_PASOS[i + 1];
-  return '<div class="prpaso"><span class="prpet">' + esc(et === 'EN BASE' ? 'BASE' : et) + '</span>' + (sig && isEd() ? '<button class="btn s" type="button" data-prpaso="' + esc(os.map(x => x._id).join(',')) + '" data-sig="' + esc(sig) + '">Pasar a ' + ({PREPARACION:'preparación', MASILLADO:'masillado', 'EN BASE':'base', LIJADO:'lijado'}[sig] || sig.toLowerCase()) + ' ›</button>' : '') + '</div>'; };
+const PR_ET = [['PREPARACION','Preparación',PREP_PASOS,'ESPERA PINTURA'],['PINTURA','Pintura',['ESPERA PINTURA','PINTADO','PINTURA'],'ESPERA PULIDO'],['PULIDO','Pulido',['ESPERA PULIDO','PULIDO'],'ESPERA ARMADO']];
+const prPasoHTML = (os, e) => { const P = PR_PASOS[e]; if (!P) return ''; const et = os[0].etapa, i = P.indexOf(et), sig = i >= 0 ? P[i + 1] : '';
+  return '<div class="prpaso"><span class="prpet">' + esc(et === 'EN BASE' ? 'BASE' : et) + '</span>' + (sig && isEd() ? '<button class="btn s" type="button" data-prpaso="' + esc(os.map(x => x._id).join(',')) + '" data-sig="' + esc(sig) + '">Pasar a ' + ({PREPARACION:'preparación'}[sig] || sig.toLowerCase()) + ' ›</button>' : '') + '</div>'; };
 async function prPasar(ids, sig) {
   await guard(async () => { const now = new Date().toISOString(), hoy = hoyS(); let pl = '';
     for (const id of ids.split(',')) { const o = S.ord.get(id); if (!o || o.etapa === sig) continue; pl = o.placa;
