@@ -296,6 +296,8 @@ function atencion() {
 /* ---------- ronda ---------- */
 // asesor Gildemeister con nombre y apellido (el Excel a veces trae «M CORO», «M. CORO» o solo el nombre)
 const ASESOR_ALIAS = {'M CORO':'MIGUEL CORO','M. CORO':'MIGUEL CORO','C ROMERO':'CARLOS ROMERO','C. ROMERO':'CARLOS ROMERO','D MONTERO':'DAVID MONTERO','D. MONTERO':'DAVID MONTERO','CATPO':'CHRISTIAN CATPO','DIEGO':'DIEGO CHACON','QUITO':'EDMUNDO QUITO','E. QUITO':'EDMUNDO QUITO','EDAR':'EDAR NAIRA','JANN':'JANN PIERRE','MARINO':'MARINO RODRIGUEZ','SAMUEL':'SAMUEL ESPINOZA','AYLLIN':'AILLYN'};
+// asesores Gildemeister con nombre y apellido: los mismos del filtro de la Ronda (v115)
+const asesoresGilde = () => [...new Set(activos().map(o => asesorCanon(o.asesorAgp)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
 const asesorCanon = v => { const k = String(v || '').trim().toUpperCase().replace(/\s+/g, ' '); return ASESOR_ALIAS[k] || k; };
 function rondaList() {
   const dia = $('#rDia').value || hoyS(), t = $('#rTipo').value, sd = $('#rSede').value, ff = $('#rFecha').value;
@@ -2521,7 +2523,7 @@ function otEditor() {
         F('Moneda franquicia', 'mon_franq', 'select', opts(['SOLES','DOLARES'], g.mon_franq, '—')) + F('Franquicia', 'franquicia', 'number', ' step="0.01"') + '</div></div>' +
       '<div class="card"><h3>Observaciones y cierre</h3><div class="f2">' + F('Observaciones', 'observaciones', 'textarea', '', 1) + F('% descuento para toda la orden', 'descuento', 'number', ' step="0.01" min="0" max="100"') + F('F. cierre', 'f_cierre', 'date') +
         '<div class="otcierre">' + (T.id ? (ro ? '<button class="btn" type="button" id="otEstado" data-e="ABIERTA">Abrir orden</button>' : '<button class="btn" type="button" id="otEstado" data-e="CERRADA">Cerrar orden</button>') : '') + '</div></div></div>' +
-      dl('lOtSerie', ['CHORRILLOS']) + dl('lOtMarca', ['HYUNDAI','GEELY','VOLVO','MAHINDRA','JAC','BAIC','MITSUBISHI', ...uniqOrd('marca')]) + dl('lOtModelo', catL('MODELO')) + dl('lOtAse', [...catL('ASESOR GM'), ...catL('ALMACEN ASESOR')]) + '</form>';
+      dl('lOtSerie', ['CHORRILLOS']) + dl('lOtMarca', ['HYUNDAI','GEELY','VOLVO','MAHINDRA','JAC','BAIC','MITSUBISHI', ...uniqOrd('marca')]) + dl('lOtModelo', catL('MODELO')) + dl('lOtAse', asesoresGilde()) + '</form>';
   } else if (T.tab === 'mo') {
     // líneas con costo total y precio pero sin cantidad (vienen así del ERP): la cantidad se calcula sola
     if (!ro) T.lin.forEach(l => { const f = 1 - otNum(l.dscto) / 100; if (!otNum(l.cantidad) && otNum(l.costo_total) > 0 && otNum(l.precio) > 0 && f > 0) { l.cantidad = Math.round(otNum(l.costo_total) / (otNum(l.precio) * f) * 10000) / 10000; T.dirty = true; } });
